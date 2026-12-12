@@ -1,0 +1,891 @@
+package manager
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// A managed site's files live in numbered release folders:
+//
+//	<sites>/<site id>/releases/<n>/...
+//	<sites>/<site id>/current -> releases/<n>
+//
+// The engine serves "current". Switching the link and asking the engine to reopen its folders
+// makes a new release live in one step, and going back is the same step in reverse. Every file
+// operation goes through os.Root, so a crafted path or a planted symlink cannot leave the folder.
+
+const starterPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%s</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0B1220; color: #E5EAF3; }
+  main { max-width: 32rem; padding: 2rem; text-align: center; }
+  h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+  p { color: #9AA7BD; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>%s is online</h1>
+  <p>This site has no content yet. Upload your files in the Wabby console under Sites, Files.</p>
+</main>
+</body>
+</html>
+`
+
+func (m *Manager) siteDir(id string) string { return filepath.Join(m.opt.SitesDir, id) }
+
+func htmlEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+// initSiteFiles creates the first release of a new site with a small starter page.
+func (m *Manager) initSiteFiles(ctx context.Context, siteID, author string) error {
+	if !validID(siteID) {
+		return errors.New("invalid site id")
+	}
+	dir := m.siteDir(siteID)
+	if _, err := os.Lstat(filepath.Join(dir, "current")); err == nil {
+		return nil
+	}
+	rel := filepath.Join(dir, "releases", "1")
+	if err := os.MkdirAll(rel, 0o755); err != nil {
+		return err
+	}
+	name := siteID
+	if r, err := m.getResource(ctx, m.db, kindSite, siteID); err == nil {
+		name = r.Name
+	}
+	if entries, _ := os.ReadDir(rel); len(entries) == 0 {
+		os.WriteFile(filepath.Join(rel, "index.html"), []byte(fmt.Sprintf(starterPage, htmlEscape(name), htmlEscape(name))), 0o644)
+	}
+	if err := switchLink(dir, 1); err != nil {
+		return err
+	}
+	m.db.ExecContext(ctx, `INSERT OR IGNORE INTO releases (id, site_id, number, created_at, author, note, source) VALUES (?, ?, 1, ?, ?, 'Starter page', 'system')`,
+		newID(), siteID, now(), author)
+	return nil
+}
+
+// switchLink points "current" at a release in one atomic rename.
+func switchLink(siteDir string, number int) error {
+	tmp := filepath.Join(siteDir, fmt.Sprintf(".current-%s", randomToken(4)))
+	if err := os.Symlink(filepath.Join("releases", strconv.Itoa(number)), tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(siteDir, "current")); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func activeRelease(siteDir string) int {
+	target, err := os.Readlink(filepath.Join(siteDir, "current"))
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(filepath.Base(target))
+	return n
+}
+
+// reapply asks the engine to load the active revision again, which reopens every site folder.
+func (m *Manager) reapply(ctx context.Context) error {
+	m.publishMu.Lock()
+	defer m.publishMu.Unlock()
+	rev, err := m.activeRevision(ctx)
+	if err != nil {
+		return nil
+	}
+	d, err := rev.load()
+	if err != nil {
+		return err
+	}
+	snap, err := m.compile(d, rev.Name)
+	if err != nil {
+		return err
+	}
+	hash, _ := snap.Hash()
+	resp, err := m.engine.Apply(ctx, snap, hash)
+	if err != nil {
+		return err
+	}
+	if !resp.OK {
+		return errors.New(resp.Message)
+	}
+	return nil
+}
+
+// cleanRel turns a path from the client into a clean path relative to the release folder.
+func cleanRel(p string) (string, *apiError) {
+	if strings.ContainsRune(p, 0) || !utf8.ValidString(p) || strings.Contains(p, "\\") {
+		return "", errBad("This path is not allowed.")
+	}
+	c := strings.TrimPrefix(path.Clean("/"+p), "/")
+	if c == "" {
+		return ".", nil
+	}
+	if len(c) > 1024 {
+		return "", errBad("This path is too long.")
+	}
+	return c, nil
+}
+
+// siteRoot opens the folder of a release (the active one when number is 0).
+func (m *Manager) siteRoot(c *ctx, needWrite bool) (*os.Root, string, int, *apiError) {
+	id := c.param("id")
+	if !validID(id) {
+		return nil, "", 0, errMissing
+	}
+	if _, err := m.getResource(c.r.Context(), m.db, kindSite, id); err != nil {
+		return nil, "", 0, errMissing
+	}
+	if needWrite && (c.user == nil || !c.user.CanManageFiles) {
+		return nil, "", 0, errForbidden("Your account may not change site files. An administrator can allow it under Users.")
+	}
+	dir := m.siteDir(id)
+	n := c.queryInt("release", 0, 0, 1<<30)
+	if n == 0 {
+		n = activeRelease(dir)
+	}
+	if n == 0 {
+		if err := m.initSiteFiles(c.r.Context(), id, c.actor()); err != nil {
+			return nil, "", 0, &apiError{Status: 500, Code: "internal", Message: "The site folder could not be created."}
+		}
+		n = activeRelease(dir)
+	}
+	root, err := os.OpenRoot(filepath.Join(dir, "releases", strconv.Itoa(n)))
+	if err != nil {
+		return nil, "", 0, errMissing
+	}
+	return root, id, n, nil
+}
+
+var textExt = map[string]bool{".html": true, ".htm": true, ".css": true, ".js": true, ".mjs": true, ".json": true, ".txt": true, ".md": true,
+	".xml": true, ".svg": true, ".csv": true, ".yml": true, ".yaml": true, ".toml": true, ".ini": true, ".php": true, ".map": true,
+	".webmanifest": true, ".htaccess": true, ".ts": true, ".tsx": true, ".jsx": true, ".vue": true, ".conf": true}
+
+func dirSize(root *os.Root, rel string) (size int64, files int) {
+	fs.WalkDir(root.FS(), rel, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+			size += fi.Size()
+			files++
+		}
+		return nil
+	})
+	return
+}
+
+func (m *Manager) fileRoutes() {
+	m.route("GET", "/sites/{id}/files", roleViewer, "Files", "List a folder of a site", func(c *ctx) error {
+		root, _, n, ae := m.siteRoot(c, false)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		rel, ae := cleanRel(c.query("path"))
+		if ae != nil {
+			return ae
+		}
+		f, err := root.Open(rel)
+		if err != nil {
+			return errMissing
+		}
+		defer f.Close()
+		entries, err := f.ReadDir(5000)
+		if err != nil && err != io.EOF {
+			return errBad("This is not a folder.")
+		}
+		out := []map[string]any{}
+		for _, e := range entries {
+			fi, err := e.Info()
+			if err != nil {
+				continue
+			}
+			kind := "file"
+			if e.IsDir() {
+				kind = "dir"
+			} else if fi.Mode()&os.ModeSymlink != 0 {
+				kind = "link"
+			}
+			out = append(out, map[string]any{"name": e.Name(), "type": kind, "size": fi.Size(), "modTime": fi.ModTime().UTC(),
+				"editable": kind == "file" && (textExt[strings.ToLower(path.Ext(e.Name()))] || strings.HasPrefix(e.Name(), ".")) && fi.Size() <= 2<<20})
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i]["type"] != out[j]["type"] {
+				return out[i]["type"] == "dir"
+			}
+			return strings.ToLower(out[i]["name"].(string)) < strings.ToLower(out[j]["name"].(string))
+		})
+		return c.ok(map[string]any{"path": rel, "release": n, "entries": out})
+	})
+	m.route("GET", "/sites/{id}/files/content", roleViewer, "Files", "Download a file", func(c *ctx) error {
+		root, _, _, ae := m.siteRoot(c, false)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		rel, ae := cleanRel(c.query("path"))
+		if ae != nil {
+			return ae
+		}
+		f, err := root.Open(rel)
+		if err != nil {
+			return errMissing
+		}
+		defer f.Close()
+		fi, err := f.Stat()
+		if err != nil || !fi.Mode().IsRegular() {
+			return errMissing
+		}
+		// Files are sent as downloads or plain text, never as HTML, so a site's own pages
+		// cannot run scripts inside the console.
+		if c.query("text") == "1" {
+			if fi.Size() > 2<<20 {
+				return errBad("This file is too large to edit here. Download it instead.")
+			}
+			c.w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		} else {
+			c.w.Header().Set("Content-Type", "application/octet-stream")
+			c.w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(rel)}))
+		}
+		c.w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(c.w, c.r, "", fi.ModTime(), f)
+		return nil
+	})
+	m.route("PUT", "/sites/{id}/files/content", roleOperator, "Files", "Save a text file", func(c *ctx) error {
+		root, id, _, ae := m.siteRoot(c, true)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		rel, ae := cleanRel(c.query("path"))
+		if ae != nil || rel == "." {
+			return errBad("Choose a file name.")
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 2<<20))
+		if err != nil {
+			return errBad("The file is larger than 2 MB. Upload it instead.")
+		}
+		if err := writeFileAtomic(root, rel, strings.NewReader(string(body)), -1); err != nil {
+			return errBad("The file could not be saved: %v", pathErr(err))
+		}
+		c.audit("file.write", kindSite, id, rel, "File saved")
+		return c.noContent()
+	})
+	m.route("POST", "/sites/{id}/files/upload", roleOperator, "Files", "Upload files into a folder", func(c *ctx) error {
+		root, id, _, ae := m.siteRoot(c, true)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		dir, ae := cleanRel(c.query("path"))
+		if ae != nil {
+			return ae
+		}
+		limit := int64(m.settings(c.r.Context()).UploadMaxMB) << 20
+		c.r.Body = http.MaxBytesReader(c.w, c.r.Body, limit)
+		mr, err := c.r.MultipartReader()
+		if err != nil {
+			return errBad("Send the files as a multipart form.")
+		}
+		count := 0
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if part.FileName() == "" {
+				continue
+			}
+			// A browser may send a relative path for folder uploads; keep it, cleaned.
+			name := part.FileName()
+			if rp := part.Header.Get("X-Relative-Path"); rp != "" {
+				name = rp
+			}
+			rel, ae := cleanRel(path.Join(dir, filepath.ToSlash(name)))
+			if ae != nil || rel == "." {
+				return errBad("The file name %q is not allowed.", part.FileName())
+			}
+			if d := path.Dir(rel); d != "." {
+				if err := root.MkdirAll(d, 0o755); err != nil {
+					return errBad("The folder %s could not be created: %v", d, pathErr(err))
+				}
+			}
+			if err := writeFileAtomic(root, rel, part, -1); err != nil {
+				return err
+			}
+			count++
+		}
+		if count == 0 {
+			return errBad("No file was sent.")
+		}
+		c.audit("file.upload", kindSite, id, dir, fmt.Sprintf("%d files uploaded", count))
+		return c.ok(map[string]any{"files": count})
+	})
+	m.route("POST", "/sites/{id}/files/mkdir", roleOperator, "Files", "Create a folder", func(c *ctx) error {
+		var in struct{ Path string }
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+		root, id, _, ae := m.siteRoot(c, true)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		rel, ae := cleanRel(in.Path)
+		if ae != nil || rel == "." {
+			return errBad("Enter a folder name.")
+		}
+		if err := root.MkdirAll(rel, 0o755); err != nil {
+			return errBad("The folder could not be created: %v", pathErr(err))
+		}
+		c.audit("file.mkdir", kindSite, id, rel, "Folder created")
+		return c.noContent()
+	})
+	m.route("POST", "/sites/{id}/files/rename", roleOperator, "Files", "Rename or move a file or folder", func(c *ctx) error {
+		var in struct{ From, To string }
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+		root, id, _, ae := m.siteRoot(c, true)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		from, ae1 := cleanRel(in.From)
+		to, ae2 := cleanRel(in.To)
+		if ae1 != nil || ae2 != nil || from == "." || to == "." {
+			return errBad("Enter both names.")
+		}
+		if _, err := root.Lstat(to); err == nil {
+			return errConflict("%s already exists.", to)
+		}
+		if err := root.Rename(from, to); err != nil {
+			return errBad("Renaming failed: %v", pathErr(err))
+		}
+		c.audit("file.rename", kindSite, id, from, "Renamed to "+to)
+		return c.noContent()
+	})
+	m.route("DELETE", "/sites/{id}/files", roleOperator, "Files", "Delete a file or folder", func(c *ctx) error {
+		root, id, _, ae := m.siteRoot(c, true)
+		if ae != nil {
+			return ae
+		}
+		defer root.Close()
+		rel, ae := cleanRel(c.query("path"))
+		if ae != nil || rel == "." {
+			return errBad("Choose what to delete.")
+		}
+		if _, err := root.Lstat(rel); err != nil {
+			return errMissing
+		}
+		if err := root.RemoveAll(rel); err != nil {
+			return errBad("Deleting failed: %v", pathErr(err))
+		}
+		c.audit("file.delete", kindSite, id, rel, "Deleted")
+		return c.noContent()
+	})
+
+	m.route("GET", "/sites/{id}/releases", roleViewer, "Releases", "Releases of a site", func(c *ctx) error {
+		id := c.param("id")
+		if _, err := m.getResource(c.r.Context(), m.db, kindSite, id); err != nil || !validID(id) {
+			return errMissing
+		}
+		active := activeRelease(m.siteDir(id))
+		rows, err := m.db.QueryContext(c.r.Context(), "SELECT number, created_at, author, note, size, files, source FROM releases WHERE site_id = ? ORDER BY number DESC", id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		out := []map[string]any{}
+		for rows.Next() {
+			var n, files int
+			var size int64
+			var created, author, note, source string
+			rows.Scan(&n, &created, &author, &note, &size, &files, &source)
+			out = append(out, map[string]any{"number": n, "createdAt": created, "author": author, "note": note, "size": size, "files": files,
+				"source": source, "active": n == active})
+		}
+		return c.ok(out)
+	})
+	m.route("POST", "/sites/{id}/releases", roleOperator, "Releases", "Create a release from a ZIP file, or as a copy of the active one", func(c *ctx) error {
+		id := c.param("id")
+		rctx := c.r.Context()
+		if _, err := m.getResource(rctx, m.db, kindSite, id); err != nil || !validID(id) {
+			return errMissing
+		}
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		note, activate := truncate(c.query("note"), 200), c.query("activate") == "1"
+		var n int
+		var err error
+		if c.query("copy") == "1" {
+			n, err = m.newRelease(rctx, id, c.actor(), note, "copy", func(dst string) error {
+				src := filepath.Join(m.siteDir(id), "releases", strconv.Itoa(activeRelease(m.siteDir(id))))
+				return copyTree(src, dst)
+			})
+		} else {
+			limit := int64(m.settings(rctx).UploadMaxMB) << 20
+			tmp, terr := os.CreateTemp(filepath.Join(m.opt.DataDir, "tmp"), "upload-*.zip")
+			if terr != nil {
+				return terr
+			}
+			defer os.Remove(tmp.Name())
+			defer tmp.Close()
+			size, cerr := io.Copy(tmp, http.MaxBytesReader(c.w, c.r.Body, limit))
+			if cerr != nil {
+				return cerr
+			}
+			n, err = m.newRelease(rctx, id, c.actor(), note, "zip", func(dst string) error {
+				return extractZip(tmp, size, dst, limit*10)
+			})
+		}
+		if err != nil {
+			var ae *apiError
+			if errors.As(err, &ae) {
+				return ae
+			}
+			return errBad("The release could not be created: %v", err)
+		}
+		c.audit("release.create", kindSite, id, fmt.Sprintf("release %d", n), "Release created. "+note)
+		if activate {
+			if err := m.activateRelease(rctx, id, n); err != nil {
+				return errUnavailable("Release %d was created but could not be made live: %v", n, err)
+			}
+			c.audit("release.activate", kindSite, id, fmt.Sprintf("release %d", n), "Release made live")
+		}
+		return c.json(201, map[string]any{"number": n, "active": activate})
+	})
+	m.route("POST", "/sites/{id}/releases/{n}/activate", roleOperator, "Releases", "Make a release live", func(c *ctx) error {
+		id := c.param("id")
+		n, _ := strconv.Atoi(c.param("n"))
+		if _, err := m.getResource(c.r.Context(), m.db, kindSite, id); err != nil || !validID(id) || n < 1 {
+			return errMissing
+		}
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		if fi, err := os.Stat(filepath.Join(m.siteDir(id), "releases", strconv.Itoa(n))); err != nil || !fi.IsDir() {
+			return errMissing
+		}
+		if err := m.activateRelease(c.r.Context(), id, n); err != nil {
+			return errUnavailable("The release could not be made live: %v", err)
+		}
+		c.audit("release.activate", kindSite, id, fmt.Sprintf("release %d", n), "Release made live")
+		return c.noContent()
+	})
+	m.route("DELETE", "/sites/{id}/releases/{n}", roleOperator, "Releases", "Delete a release that is not live", func(c *ctx) error {
+		id := c.param("id")
+		n, _ := strconv.Atoi(c.param("n"))
+		if _, err := m.getResource(c.r.Context(), m.db, kindSite, id); err != nil || !validID(id) || n < 1 {
+			return errMissing
+		}
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		if activeRelease(m.siteDir(id)) == n {
+			return errConflict("This release is live. Make another one live first.")
+		}
+		os.RemoveAll(filepath.Join(m.siteDir(id), "releases", strconv.Itoa(n)))
+		m.db.ExecContext(c.r.Context(), "DELETE FROM releases WHERE site_id = ? AND number = ?", id, n)
+		c.audit("release.delete", kindSite, id, fmt.Sprintf("release %d", n), "Release deleted")
+		return c.noContent()
+	})
+
+	m.route("GET", "/sites/{id}/deploy", roleOperator, "Deployments", "Git settings and the webhook address of a site", func(c *ctx) error {
+		s, err := loadRes[SiteRes](m, c.r.Context(), kindSite, c.param("id"))
+		if err != nil {
+			return errMissing
+		}
+		if s.Deploy == nil {
+			return c.ok(map[string]any{"configured": false})
+		}
+		secret, _ := m.unseal(s.Deploy.WebhookSecret)
+		_, gitErr := exec.LookPath("git")
+		return c.ok(map[string]any{"configured": true, "repo": s.Deploy.Repo, "branch": s.Deploy.Branch, "subdir": s.Deploy.Subdir,
+			"webhookPath": "/api/v1/hooks/deploy/" + s.ID, "webhookSecret": secret, "gitAvailable": gitErr == nil})
+	})
+	m.route("POST", "/sites/{id}/deploy", roleOperator, "Deployments", "Fetch the repository now and create a release", func(c *ctx) error {
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		job, ae := m.startDeploy(c.r.Context(), c.param("id"), c.actor())
+		if ae != nil {
+			return ae
+		}
+		c.audit("deploy.start", kindSite, c.param("id"), "", "Deployment started")
+		return c.json(202, job)
+	})
+	// The webhook is public by nature: the forge calls it. It is protected by the per-site
+	// secret, and a delivery id is accepted only once.
+	m.route("POST", "/hooks/deploy/{id}", rolePublic, "Deployments", "Webhook for GitHub, GitLab, Gitea or Forgejo", func(c *ctx) error {
+		rctx := c.r.Context()
+		body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 5<<20))
+		if err != nil {
+			return errBad("The request is too large.")
+		}
+		s, err := loadRes[SiteRes](m, rctx, kindSite, c.param("id"))
+		if err != nil || s.Deploy == nil {
+			return errMissing
+		}
+		secret, _ := m.unseal(s.Deploy.WebhookSecret)
+		ok := false
+		if sig := c.r.Header.Get("X-Hub-Signature-256"); sig != "" && secret != "" {
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(body)
+			ok = hmac.Equal([]byte(sig), []byte("sha256="+hex.EncodeToString(mac.Sum(nil))))
+		} else if tok := c.r.Header.Get("X-Gitlab-Token"); tok != "" && secret != "" {
+			ok = constEq(tok, secret)
+		}
+		if !ok {
+			m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "denied", "Webhook with a wrong or missing signature")
+			return &apiError{Status: 401, Code: "unauthorized", Message: "The signature is not valid."}
+		}
+		delivery := c.r.Header.Get("X-GitHub-Delivery") + c.r.Header.Get("X-Gitea-Delivery") + c.r.Header.Get("X-Gitlab-Event-UUID")
+		if delivery != "" {
+			if _, err := m.db.ExecContext(rctx, "INSERT INTO webhook_deliveries (id, site_id, time) VALUES (?, ?, ?)", truncate(delivery, 100), s.ID, now()); isUnique(err) {
+				return c.json(200, map[string]any{"status": "This delivery was already handled."})
+			}
+		}
+		job, ae := m.startDeploy(rctx, s.ID, "webhook")
+		if ae != nil {
+			return ae
+		}
+		m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "ok", "Deployment started by webhook")
+		return c.json(202, map[string]any{"job": job.ID})
+	})
+}
+
+func pathErr(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
+// writeFileAtomic writes to a temporary name and renames, so a half-written file is never served.
+func writeFileAtomic(root *os.Root, rel string, src io.Reader, limit int64) error {
+	tmp := path.Join(path.Dir(rel), ".wabby-upload-"+randomToken(6))
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if limit >= 0 {
+		src = io.LimitReader(src, limit)
+	}
+	_, err = io.Copy(f, src)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = root.Rename(tmp, rel)
+	}
+	if err != nil {
+		root.Remove(tmp)
+	}
+	return err
+}
+
+// newRelease creates the next numbered folder and fills it with fill.
+func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source string, fill func(dst string) error) (int, error) {
+	dir := m.siteDir(siteID)
+	if err := os.MkdirAll(filepath.Join(dir, "releases"), 0o755); err != nil {
+		return 0, err
+	}
+	var n int
+	m.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(number), 0) FROM releases WHERE site_id = ?", siteID).Scan(&n)
+	for {
+		n++
+		if _, err := os.Lstat(filepath.Join(dir, "releases", strconv.Itoa(n))); os.IsNotExist(err) {
+			break
+		}
+	}
+	staging := filepath.Join(dir, "releases", fmt.Sprintf(".staging-%d-%s", n, randomToken(4)))
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return 0, err
+	}
+	if err := fill(staging); err != nil {
+		os.RemoveAll(staging)
+		return 0, err
+	}
+	final := filepath.Join(dir, "releases", strconv.Itoa(n))
+	if err := os.Rename(staging, final); err != nil {
+		os.RemoveAll(staging)
+		return 0, err
+	}
+	var size int64
+	files := 0
+	filepath.WalkDir(final, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if fi, err := d.Info(); err == nil {
+				size += fi.Size()
+				files++
+			}
+		}
+		return nil
+	})
+	_, err := m.db.ExecContext(ctx, `INSERT INTO releases (id, site_id, number, created_at, author, note, size, files, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newID(), siteID, n, now(), author, note, size, files, source)
+	return n, err
+}
+
+func (m *Manager) activateRelease(ctx context.Context, siteID string, n int) error {
+	dir := m.siteDir(siteID)
+	prev := activeRelease(dir)
+	if err := switchLink(dir, n); err != nil {
+		return err
+	}
+	if !m.engineOnline.Load() {
+		// The link is switched; the engine picks it up when it next loads the configuration.
+		return nil
+	}
+	if err := m.reapply(ctx); err != nil {
+		if prev > 0 {
+			switchLink(dir, prev)
+		}
+		return err
+	}
+	m.hub.publish("releases", map[string]any{"site": siteID})
+	return nil
+}
+
+// extractZip unpacks an uploaded archive. It refuses anything that would leave the folder,
+// links, device files, and archives that unpack to far more than they claim.
+func extractZip(f *os.File, size int64, dst string, maxBytes int64) error {
+	zr, err := zip.NewReader(f, size)
+	if err != nil {
+		return errBad("This is not a valid ZIP file.")
+	}
+	if len(zr.File) > 100000 {
+		return errBad("The archive holds more than 100,000 entries.")
+	}
+	// If everything sits in one top folder (as most archives do), that folder is dropped.
+	prefix := ""
+	for i, zf := range zr.File {
+		name := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(zf.Name, "\\", "/")), "/")
+		if strings.HasPrefix(name, "__MACOSX/") || name == "" {
+			continue
+		}
+		top, _, found := strings.Cut(name, "/")
+		if !found && !zf.FileInfo().IsDir() {
+			prefix = ""
+			break
+		}
+		if i == 0 || prefix == "" {
+			prefix = top
+		} else if prefix != top {
+			prefix = ""
+			break
+		}
+	}
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var written int64
+	count := 0
+	for _, zf := range zr.File {
+		raw := strings.ReplaceAll(zf.Name, "\\", "/")
+		if strings.HasPrefix(raw, "/") || strings.Contains("/"+raw+"/", "/../") {
+			return errBad("The archive contains a path that points outside the site folder (%s).", truncate(zf.Name, 80))
+		}
+		name := path.Clean(raw)
+		if strings.HasPrefix(name, "__MACOSX/") || path.Base(name) == ".DS_Store" || name == "." {
+			continue
+		}
+		if prefix != "" {
+			if name == prefix {
+				continue
+			}
+			name = strings.TrimPrefix(name, prefix+"/")
+		}
+		mode := zf.Mode()
+		switch {
+		case mode.IsDir():
+			if err := root.MkdirAll(name, 0o755); err != nil {
+				return err
+			}
+			continue
+		case mode&os.ModeSymlink != 0:
+			return errBad("The archive contains a link (%s). Links are not allowed in a site.", truncate(name, 80))
+		case !mode.IsRegular():
+			return errBad("The archive contains a special file (%s).", truncate(name, 80))
+		}
+		if d := path.Dir(name); d != "." {
+			if err := root.MkdirAll(d, 0o755); err != nil {
+				return err
+			}
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			return errBad("The archive is damaged (%s).", truncate(name, 80))
+		}
+		out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		n, err := io.Copy(out, io.LimitReader(rc, maxBytes-written+1))
+		out.Close()
+		rc.Close()
+		if err != nil {
+			return errBad("The archive is damaged (%s).", truncate(name, 80))
+		}
+		written += n
+		if written > maxBytes {
+			return errBad("The archive unpacks to more than %d MB, which is over the limit.", maxBytes>>20)
+		}
+		count++
+	}
+	if count == 0 {
+		return errBad("The archive holds no files.")
+	}
+	return nil
+}
+
+// copyTree copies regular files and folders. Links and special files are left out.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if rel == "." {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(filepath.Join(dst, rel), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	})
+}
+
+// startDeploy fetches a site's repository and turns it into a release. Nothing from the
+// repository is executed: no hooks, no build step, no submodules.
+func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job, *apiError) {
+	s, err := loadRes[SiteRes](m, ctx, kindSite, siteID)
+	if err != nil {
+		return nil, errMissing
+	}
+	if s.Deploy == nil {
+		return nil, errConflict("This site has no repository configured.")
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		return nil, errUnavailable("Git is not installed in the console, so repositories cannot be fetched.")
+	}
+	var busy int
+	m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE kind = 'deploy.git' AND status = 'running' AND target_id = ?", siteID).Scan(&busy)
+	if busy > 0 {
+		return nil, errConflict("A deployment of this site is already running.")
+	}
+	dep := *s.Deploy
+	token, _ := m.unseal(dep.Token)
+	job, err := m.startJob("deploy.git", siteID, author, "", func(ctx context.Context, j *jobRun) error {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		work, err := os.MkdirTemp(filepath.Join(m.opt.DataDir, "tmp"), "git-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(work)
+		j.logf("Fetching %s (branch %s)", dep.Repo, dep.Branch)
+		j.progress(10, "Fetching the repository")
+		cmd := exec.CommandContext(ctx, gitPath, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "core.symlinks=false",
+			"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "clone", "--depth", "1", "--single-branch", "--no-tags",
+			"--no-recurse-submodules", "--branch", dep.Branch, "--", dep.Repo, filepath.Join(work, "repo"))
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_ASKPASS=/bin/false", "LC_ALL=C"}
+		if token != "" {
+			// The token travels in the environment, not on the command line, so it does not
+			// show up in the process list or in the job log.
+			cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
+				"GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := string(out)
+			if token != "" {
+				msg = strings.ReplaceAll(msg, token, "***")
+			}
+			j.logf("%s", truncate(strings.TrimSpace(msg), 2000))
+			return errors.New("the repository could not be fetched; the job log has git's answer")
+		}
+		rev, _ := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "rev-parse", "--short", "HEAD").Output()
+		commit := strings.TrimSpace(string(rev))
+		src := filepath.Join(work, "repo", filepath.FromSlash(dep.Subdir))
+		if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
+			return fmt.Errorf("the folder %q does not exist in the repository", dep.Subdir)
+		}
+		j.progress(60, "Creating the release")
+		n, err := m.newRelease(ctx, siteID, author, "Commit "+commit, "git", func(dst string) error { return copyTree(src, dst) })
+		if err != nil {
+			return err
+		}
+		j.logf("Release %d created from commit %s", n, commit)
+		if dep.AutoActivate {
+			j.progress(90, "Making the release live")
+			if err := m.activateRelease(ctx, siteID, n); err != nil {
+				return fmt.Errorf("release %d was created but could not be made live: %v", n, err)
+			}
+			j.logf("Release %d is live", n)
+		}
+		m.notify(ctx, "info", "deploy", fmt.Sprintf("%s deployed (release %d)", s.Name, n), "Commit "+commit, "")
+		return nil
+	})
+	if err != nil {
+		return nil, &apiError{Status: 500, Code: "internal", Message: "The deployment could not be started."}
+	}
+	return job, nil
+}

@@ -172,24 +172,24 @@ var LatencyBoundsMs = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 
 
 // Bucket is one minute of traffic for one site and route.
 type Bucket struct {
-	Minute         int64   `json:"minute"` // Unix time divided by 60
-	SiteID         string  `json:"siteId"`
-	RouteID        string  `json:"routeId"`
-	Requests       int64   `json:"requests"`
-	BytesIn        int64   `json:"bytesIn"`
-	BytesOut       int64   `json:"bytesOut"`
+	Minute         int64    `json:"minute"` // Unix time divided by 60
+	SiteID         string   `json:"siteId"`
+	RouteID        string   `json:"routeId"`
+	Requests       int64    `json:"requests"`
+	BytesIn        int64    `json:"bytesIn"`
+	BytesOut       int64    `json:"bytesOut"`
 	Status         [6]int64 `json:"status"` // index 1-5 is the status class, 0 anything else
-	Latency        []int64 `json:"latency"`
-	LatencySumMs   float64 `json:"latencySumMs"`
-	WAFDetected    int64   `json:"wafDetected"`
-	WAFBlocked     int64   `json:"wafBlocked"`
-	RateLimited    int64   `json:"rateLimited"`
-	BotBlocked     int64   `json:"botBlocked"`
-	IPBlocked      int64   `json:"ipBlocked"`
-	GeoBlocked     int64   `json:"geoBlocked"`
-	AuthDenied     int64   `json:"authDenied"`
-	UpstreamErrors int64   `json:"upstreamErrors"`
-	Visitors       []byte  `json:"visitors,omitempty"` // HyperLogLog registers
+	Latency        []int64  `json:"latency"`
+	LatencySumMs   float64  `json:"latencySumMs"`
+	WAFDetected    int64    `json:"wafDetected"`
+	WAFBlocked     int64    `json:"wafBlocked"`
+	RateLimited    int64    `json:"rateLimited"`
+	BotBlocked     int64    `json:"botBlocked"`
+	IPBlocked      int64    `json:"ipBlocked"`
+	GeoBlocked     int64    `json:"geoBlocked"`
+	AuthDenied     int64    `json:"authDenied"`
+	UpstreamErrors int64    `json:"upstreamErrors"`
+	Visitors       []byte   `json:"visitors,omitempty"` // HyperLogLog registers
 }
 
 // StatsResponse returns complete minutes after a cursor.

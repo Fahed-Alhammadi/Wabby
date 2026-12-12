@@ -1,0 +1,944 @@
+package manager
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
+)
+
+// Configuration objects are stored as typed JSON documents in one table, one row per object.
+// Every write is checked against the whole configuration first, so the draft can always be
+// published. See docs/adr/0003-configuration-storage.md.
+
+const (
+	kindSite     = "site"
+	kindRedirect = "redirect"
+	kindPool     = "pool"
+	kindStream   = "stream"
+	kindProfile  = "profile"
+	kindPolicy   = "accessPolicy"
+	kindIPRule   = "ipRule"
+	kindDNS      = "dnsProvider"
+	kindChannel  = "channel"
+)
+
+// managedRoot marks "the files Wabby manages for this site" in a static or PHP route.
+const managedRoot = "@managed"
+
+// SiteRes is a website as the administrator edits it.
+type SiteRes struct {
+	ID                  string            `json:"id"`
+	Name                string            `json:"name"`
+	Enabled             bool              `json:"enabled"`
+	Type                string            `json:"type"` // static, proxy, php or mixed: only a hint for the interface
+	Domains             []string          `json:"domains"`
+	TLS                 config.SiteTLS    `json:"tls"`
+	CertMode            string            `json:"certMode"`      // auto, internal, manual or none
+	ACMEChallenge       string            `json:"acmeChallenge"` // http-01, tls-alpn-01, dns-01
+	DNSProviderID       string            `json:"dnsProviderId"`
+	Routes              []config.Route    `json:"routes"`
+	ProfileID           string            `json:"profileId"`
+	AccessPolicyID      string            `json:"accessPolicyId"`
+	ResponseHeaders     map[string]string `json:"responseHeaders,omitempty"`
+	AllowEncodedSlashes bool              `json:"allowEncodedSlashes"`
+	AccessLog           bool              `json:"accessLog"`
+	Notes               string            `json:"notes"`
+	Deploy              *DeployRes        `json:"deploy,omitempty"`
+}
+
+// DeployRes connects a site to a Git repository that holds its ready-to-serve files.
+type DeployRes struct {
+	Repo          string `json:"repo"`
+	Branch        string `json:"branch"`
+	Subdir        string `json:"subdir"`
+	Token         string `json:"token"`
+	WebhookSecret string `json:"webhookSecret"`
+	AutoActivate  bool   `json:"autoActivate"`
+}
+
+// RedirectRes sends whole domains somewhere else.
+type RedirectRes struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Enabled       bool     `json:"enabled"`
+	Domains       []string `json:"domains"`
+	To            string   `json:"to"`
+	Code          int      `json:"code"`
+	PreservePath  bool     `json:"preservePath"`
+	PreserveQuery bool     `json:"preserveQuery"`
+	TLS           bool     `json:"tls"`
+	CertMode      string   `json:"certMode"`
+	ACMEChallenge string   `json:"acmeChallenge"`
+	DNSProviderID string   `json:"dnsProviderId"`
+}
+
+type StreamRes struct {
+	config.Stream
+	Enabled bool `json:"enabled"`
+}
+
+type AccessUser struct {
+	Username    string `json:"username"`
+	Password    string `json:"password,omitempty"`
+	Hash        string `json:"hash,omitempty"`
+	HasPassword bool   `json:"hasPassword,omitempty"`
+}
+
+type AccessPolicyRes struct {
+	ID      string              `json:"id"`
+	Name    string              `json:"name"`
+	Type    string              `json:"type"`
+	Realm   string              `json:"realm"`
+	Users   []AccessUser        `json:"users"`
+	Forward *config.ForwardAuth `json:"forward,omitempty"`
+}
+
+type IPRuleRes struct {
+	ID        string     `json:"id"`
+	CIDR      string     `json:"cidr"`
+	Action    string     `json:"action"`
+	SiteID    string     `json:"siteId"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Reason    string     `json:"reason"`
+	CreatedBy string     `json:"createdBy"`
+}
+
+type DNSProviderRes struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Type  string `json:"type"` // cloudflare
+	Token string `json:"token"`
+}
+
+type ChannelRes struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type"` // smtp, ntfy, webhook
+	Enabled     bool     `json:"enabled"`
+	MinSeverity string   `json:"minSeverity"` // info, warning, critical
+	Kinds       []string `json:"kinds"`       // empty means every kind
+	SMTP        *struct {
+		Host     string   `json:"host"`
+		Port     int      `json:"port"`
+		Security string   `json:"security"` // starttls, tls, none
+		Username string   `json:"username"`
+		Password string   `json:"password"`
+		From     string   `json:"from"`
+		To       []string `json:"to"`
+	} `json:"smtp,omitempty"`
+	Ntfy *struct {
+		URL   string `json:"url"`
+		Topic string `json:"topic"`
+		Token string `json:"token"`
+	} `json:"ntfy,omitempty"`
+	Webhook *struct {
+		URL    string `json:"url"`
+		Secret string `json:"secret"`
+	} `json:"webhook,omitempty"`
+}
+
+type kindDef struct {
+	kind      string
+	path      string
+	label     string
+	published bool     // part of the published configuration (and of revisions)
+	secrets   []string // JSON paths that hold secrets
+}
+
+var kinds = []kindDef{
+	{kindSite, "sites", "Site", true, []string{"deploy.token", "deploy.webhookSecret"}},
+	{kindRedirect, "redirects", "Redirect", true, nil},
+	{kindPool, "pools", "Upstream pool", true, []string{"tls.clientKeyPem"}},
+	{kindStream, "streams", "Stream", true, nil},
+	{kindProfile, "profiles", "Security profile", true, nil},
+	{kindPolicy, "access-policies", "Access policy", true, nil},
+	{kindIPRule, "ip-rules", "IP rule", false, nil},
+	{kindDNS, "dns-providers", "DNS provider", false, []string{"token"}},
+	{kindChannel, "channels", "Notification channel", false, []string{"smtp.password", "ntfy.token", "webhook.secret"}},
+}
+
+func kindByName(k string) *kindDef {
+	for i := range kinds {
+		if kinds[i].kind == k {
+			return &kinds[i]
+		}
+	}
+	return nil
+}
+
+// Resource is a stored configuration object.
+type Resource struct {
+	Kind      string          `json:"kind"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Version   int             `json:"version"`
+	CreatedAt string          `json:"createdAt"`
+	UpdatedAt string          `json:"updatedAt"`
+	Data      json.RawMessage `json:"data"`
+}
+
+func (m *Manager) getResource(ctx context.Context, q querier, kind, id string) (*Resource, error) {
+	r := Resource{Kind: kind, ID: id}
+	var data string
+	err := q.QueryRowContext(ctx, "SELECT name, data, version, created_at, updated_at FROM resources WHERE kind = ? AND id = ?", kind, id).
+		Scan(&r.Name, &data, &r.Version, &r.CreatedAt, &r.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	r.Data = json.RawMessage(data)
+	return &r, err
+}
+
+func (m *Manager) listResources(ctx context.Context, q querier, kind string) ([]Resource, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id, name, data, version, created_at, updated_at FROM resources WHERE kind = ? ORDER BY name COLLATE NOCASE, id", kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Resource{}
+	for rows.Next() {
+		r := Resource{Kind: kind}
+		var data string
+		if err := rows.Scan(&r.ID, &r.Name, &data, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		r.Data = json.RawMessage(data)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// load decodes a stored object into its type.
+func loadRes[T any](m *Manager, ctx context.Context, kind, id string) (*T, error) {
+	r, err := m.getResource(ctx, m.db, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	var v T
+	if err := json.Unmarshal(r.Data, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func listRes[T any](m *Manager, ctx context.Context, kind string) ([]T, error) {
+	rs, err := m.listResources(ctx, m.db, kind)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]T, 0, len(rs))
+	for _, r := range rs {
+		var v T
+		if err := json.Unmarshal(r.Data, &v); err != nil {
+			return nil, fmt.Errorf("%s %s: %v", kind, r.ID, err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// ---- secret fields inside a document ----
+
+func getPath(doc map[string]any, path string) (string, bool) {
+	parts := strings.Split(path, ".")
+	cur := doc
+	for i, p := range parts {
+		if i == len(parts)-1 {
+			s, ok := cur[p].(string)
+			return s, ok
+		}
+		next, ok := cur[p].(map[string]any)
+		if !ok {
+			return "", false
+		}
+		cur = next
+	}
+	return "", false
+}
+
+func setPath(doc map[string]any, path, value string, alsoSet *bool) {
+	parts := strings.Split(path, ".")
+	cur := doc
+	for i, p := range parts {
+		if i == len(parts)-1 {
+			cur[p] = value
+			if alsoSet != nil {
+				cur[p+"Set"] = *alsoSet
+			}
+			return
+		}
+		next, ok := cur[p].(map[string]any)
+		if !ok {
+			return
+		}
+		cur = next
+	}
+}
+
+func dropSetKeys(doc map[string]any, path string) {
+	parts := strings.Split(path, ".")
+	cur := doc
+	for i, p := range parts {
+		if i == len(parts)-1 {
+			delete(cur, p+"Set")
+			return
+		}
+		next, ok := cur[p].(map[string]any)
+		if !ok {
+			return
+		}
+		cur = next
+	}
+}
+
+// redact prepares a stored document for the API: secrets are blanked and marked as "set".
+func redact(def *kindDef, data json.RawMessage) json.RawMessage {
+	var doc map[string]any
+	if json.Unmarshal(data, &doc) != nil {
+		return data
+	}
+	for _, p := range def.secrets {
+		if v, ok := getPath(doc, p); ok {
+			set := v != ""
+			setPath(doc, p, "", &set)
+		}
+	}
+	if def.kind == kindPolicy {
+		if users, ok := doc["users"].([]any); ok {
+			for _, u := range users {
+				if um, ok := u.(map[string]any); ok {
+					um["hasPassword"] = um["hash"] != nil && um["hash"] != ""
+					delete(um, "hash")
+					delete(um, "password")
+				}
+			}
+		}
+	}
+	out, _ := json.Marshal(doc)
+	return out
+}
+
+// ---- preparing a document for storage ----
+
+func fe(field, format string, a ...any) fieldError {
+	return fieldError{Field: field, Message: fmt.Sprintf(format, a...)}
+}
+
+func normDomains(in []string, f *[]fieldError) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for i, d := range in {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		n, err := config.NormalizeDomain(d)
+		if err != nil {
+			*f = append(*f, fe(fmt.Sprintf("domains[%d]", i), "%v", err))
+			continue
+		}
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func checkCertMode(mode, challenge, dnsID *string, domains []string, tls bool, f *[]fieldError) {
+	if !tls {
+		*mode = "none"
+		return
+	}
+	switch *mode {
+	case "auto":
+		switch *challenge {
+		case "":
+			*challenge = "http-01"
+		case "http-01", "tls-alpn-01", "dns-01":
+		default:
+			*f = append(*f, fe("acmeChallenge", "Choose http-01, tls-alpn-01 or dns-01."))
+		}
+		for _, d := range domains {
+			if strings.HasPrefix(d, "*.") && *challenge != "dns-01" {
+				*f = append(*f, fe("acmeChallenge", "A wildcard domain (%s) can only be proven through DNS. Choose DNS-01 and a DNS provider.", d))
+				break
+			}
+		}
+		if *challenge == "dns-01" && *dnsID == "" {
+			*f = append(*f, fe("dnsProviderId", "Choose the DNS provider that hosts these domains."))
+		}
+	case "internal", "manual":
+	case "", "none":
+		*mode = "manual"
+	default:
+		*f = append(*f, fe("certMode", "Choose auto, internal or manual."))
+	}
+}
+
+// prepare turns the JSON a client sent into the document that is stored. old is the stored
+// version when the object already exists.
+func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json.RawMessage, old *Resource, actor string) (name string, out []byte, apiErr *apiError) {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+		return "", nil, errBad("The data must be a JSON object.")
+	}
+	var oldDoc map[string]any
+	if old != nil {
+		json.Unmarshal(old.Data, &oldDoc)
+	}
+	// Secrets: an empty value keeps what is stored, a new value is sealed.
+	for _, p := range def.secrets {
+		dropSetKeys(doc, p)
+		v, ok := getPath(doc, p)
+		if !ok {
+			continue
+		}
+		if v == "" {
+			if ov, ok := getPath(oldDoc, p); ok {
+				setPath(doc, p, ov, nil)
+			}
+		} else {
+			setPath(doc, p, m.seal(v), nil)
+		}
+	}
+	doc["id"] = id
+	clean, _ := json.Marshal(doc)
+	var f []fieldError
+	var v any
+	switch def.kind {
+	case kindSite:
+		var s SiteRes
+		if err := json.Unmarshal(clean, &s); err != nil {
+			return "", nil, errBad("The site data is not valid: %v", err)
+		}
+		s.Name = strings.TrimSpace(s.Name)
+		s.Domains = normDomains(s.Domains, &f)
+		checkCertMode(&s.CertMode, &s.ACMEChallenge, &s.DNSProviderID, s.Domains, s.TLS.Enabled, &f)
+		if s.CertMode == "auto" && s.ACMEChallenge == "dns-01" && s.DNSProviderID != "" {
+			if _, err := m.getResource(ctx, m.db, kindDNS, s.DNSProviderID); err != nil {
+				f = append(f, fe("dnsProviderId", "This DNS provider does not exist."))
+			}
+		}
+		ids := map[string]bool{}
+		for i := range s.Routes {
+			r := &s.Routes[i]
+			if r.ID == "" || ids[r.ID] {
+				r.ID = newID()[:10]
+			}
+			ids[r.ID] = true
+			if r.Match.PathType == "" {
+				r.Match.PathType = config.PathPrefix
+			}
+			if r.Match.Path == "" {
+				r.Match.Path = "/"
+			}
+		}
+		if s.Routes == nil {
+			s.Routes = []config.Route{}
+		}
+		if d := s.Deploy; d != nil {
+			d.Repo = strings.TrimSpace(d.Repo)
+			if d.Repo == "" {
+				s.Deploy = nil
+			} else {
+				u, err := url.Parse(d.Repo)
+				if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+					f = append(f, fe("deploy.repo", "Enter an https:// repository address without a username or password in it."))
+				}
+				if d.Branch == "" {
+					d.Branch = "main"
+				}
+				if !safeRef(d.Branch) {
+					f = append(f, fe("deploy.branch", "This branch name is not allowed."))
+				}
+				d.Subdir = strings.Trim(filepath.ToSlash(filepath.Clean("/"+d.Subdir)), "/")
+				if d.WebhookSecret == "" {
+					d.WebhookSecret = m.seal(randomToken(24))
+				}
+			}
+		}
+		name, v = s.Name, &s
+	case kindRedirect:
+		var r RedirectRes
+		if err := json.Unmarshal(clean, &r); err != nil {
+			return "", nil, errBad("The redirect data is not valid: %v", err)
+		}
+		r.Name = strings.TrimSpace(r.Name)
+		r.Domains = normDomains(r.Domains, &f)
+		if r.Code == 0 {
+			r.Code = 308
+		}
+		checkCertMode(&r.CertMode, &r.ACMEChallenge, &r.DNSProviderID, r.Domains, r.TLS, &f)
+		name, v = r.Name, &r
+	case kindPool:
+		var p config.Pool
+		if err := json.Unmarshal(clean, &p); err != nil {
+			return "", nil, errBad("The pool data is not valid: %v", err)
+		}
+		p.Name = strings.TrimSpace(p.Name)
+		if p.Strategy == "" {
+			p.Strategy = "round_robin"
+		}
+		ids := map[string]bool{}
+		for i := range p.Upstreams {
+			u := &p.Upstreams[i]
+			u.URL = strings.TrimSpace(u.URL)
+			if u.ID == "" || ids[u.ID] {
+				u.ID = newID()[:10]
+			}
+			ids[u.ID] = true
+		}
+		name, v = p.Name, &p
+	case kindStream:
+		var s StreamRes
+		if err := json.Unmarshal(clean, &s); err != nil {
+			return "", nil, errBad("The stream data is not valid: %v", err)
+		}
+		s.Name = strings.TrimSpace(s.Name)
+		name, v = s.Name, &s
+	case kindProfile:
+		var p config.SecurityProfile
+		if err := json.Unmarshal(clean, &p); err != nil {
+			return "", nil, errBad("The profile data is not valid: %v", err)
+		}
+		p.Name = strings.TrimSpace(p.Name)
+		ids := map[string]bool{}
+		for i := range p.RateLimits {
+			if p.RateLimits[i].ID == "" || ids[p.RateLimits[i].ID] {
+				p.RateLimits[i].ID = newID()[:10]
+			}
+			ids[p.RateLimits[i].ID] = true
+		}
+		for i, c := range p.Geo.Countries {
+			p.Geo.Countries[i] = strings.ToUpper(strings.TrimSpace(c))
+		}
+		name, v = p.Name, &p
+	case kindPolicy:
+		var p AccessPolicyRes
+		if err := json.Unmarshal(clean, &p); err != nil {
+			return "", nil, errBad("The access policy data is not valid: %v", err)
+		}
+		p.Name = strings.TrimSpace(p.Name)
+		var prev AccessPolicyRes
+		if old != nil {
+			json.Unmarshal(old.Data, &prev)
+		}
+		oldHash := map[string]string{}
+		for _, u := range prev.Users {
+			oldHash[u.Username] = u.Hash
+		}
+		for i := range p.Users {
+			u := &p.Users[i]
+			u.Username = strings.TrimSpace(u.Username)
+			u.HasPassword = false
+			switch {
+			case u.Password != "":
+				if len(u.Password) < 8 || len(u.Password) > 72 {
+					f = append(f, fe(fmt.Sprintf("users[%d].password", i), "Use 8 to 72 characters."))
+					continue
+				}
+				h, err := bcrypt.GenerateFromPassword([]byte(u.Password), 10)
+				if err != nil {
+					return "", nil, errBad("The password could not be stored.")
+				}
+				u.Hash, u.Password = string(h), ""
+			case oldHash[u.Username] != "":
+				u.Hash = oldHash[u.Username]
+			default:
+				f = append(f, fe(fmt.Sprintf("users[%d].password", i), "Enter a password for %s.", u.Username))
+			}
+		}
+		if p.Users == nil {
+			p.Users = []AccessUser{}
+		}
+		name, v = p.Name, &p
+	case kindIPRule:
+		var r IPRuleRes
+		if err := json.Unmarshal(clean, &r); err != nil {
+			return "", nil, errBad("The rule data is not valid: %v", err)
+		}
+		pfx, err := config.ParseCIDR(r.CIDR)
+		if err != nil {
+			f = append(f, fe("cidr", "Enter an IP address or a range like 203.0.113.0/24."))
+		} else {
+			r.CIDR = pfx.String()
+		}
+		if r.Action != "allow" && r.Action != "deny" {
+			f = append(f, fe("action", "Choose allow or deny."))
+		}
+		if r.SiteID != "" {
+			if _, err := m.getResource(ctx, m.db, kindSite, r.SiteID); err != nil {
+				f = append(f, fe("siteId", "This site does not exist."))
+			}
+		}
+		if r.ExpiresAt != nil && r.ExpiresAt.Before(time.Now()) {
+			f = append(f, fe("expiresAt", "The end time is in the past."))
+		}
+		if len(r.Reason) > 300 {
+			f = append(f, fe("reason", "Use at most 300 characters."))
+		}
+		if old == nil {
+			r.CreatedBy = actor
+		} else {
+			var prev IPRuleRes
+			json.Unmarshal(old.Data, &prev)
+			r.CreatedBy = prev.CreatedBy
+		}
+		name, v = r.CIDR+" "+r.Action+" "+r.SiteID, &r
+	case kindDNS:
+		var d DNSProviderRes
+		if err := json.Unmarshal(clean, &d); err != nil {
+			return "", nil, errBad("The provider data is not valid: %v", err)
+		}
+		d.Name = strings.TrimSpace(d.Name)
+		if d.Type != "cloudflare" {
+			f = append(f, fe("type", "Cloudflare is the DNS provider supported in this version."))
+		}
+		if d.Token == "" {
+			f = append(f, fe("token", "Enter the API token."))
+		}
+		name, v = d.Name, &d
+	case kindChannel:
+		var c ChannelRes
+		if err := json.Unmarshal(clean, &c); err != nil {
+			return "", nil, errBad("The channel data is not valid: %v", err)
+		}
+		c.Name = strings.TrimSpace(c.Name)
+		switch c.MinSeverity {
+		case "":
+			c.MinSeverity = "warning"
+		case "info", "warning", "critical":
+		default:
+			f = append(f, fe("minSeverity", "Choose info, warning or critical."))
+		}
+		if c.Kinds == nil {
+			c.Kinds = []string{}
+		}
+		switch c.Type {
+		case "smtp":
+			c.Ntfy, c.Webhook = nil, nil
+			if c.SMTP == nil || c.SMTP.Host == "" {
+				f = append(f, fe("smtp.host", "Enter the mail server."))
+				break
+			}
+			if c.SMTP.Port == 0 {
+				c.SMTP.Port = 587
+			}
+			if c.SMTP.Security == "" {
+				c.SMTP.Security = "starttls"
+			}
+			if c.SMTP.Security != "starttls" && c.SMTP.Security != "tls" && c.SMTP.Security != "none" {
+				f = append(f, fe("smtp.security", "Choose starttls, tls or none."))
+			}
+			if !strings.Contains(c.SMTP.From, "@") || strings.ContainsAny(c.SMTP.From, "\r\n") {
+				f = append(f, fe("smtp.from", "Enter the sender address."))
+			}
+			if len(c.SMTP.To) == 0 {
+				f = append(f, fe("smtp.to", "Enter at least one recipient."))
+			}
+			for i, to := range c.SMTP.To {
+				if !strings.Contains(to, "@") || strings.ContainsAny(to, "\r\n,; ") {
+					f = append(f, fe(fmt.Sprintf("smtp.to[%d]", i), "This is not an email address."))
+				}
+			}
+		case "ntfy":
+			c.SMTP, c.Webhook = nil, nil
+			if c.Ntfy == nil || !httpURL(c.Ntfy.URL) {
+				f = append(f, fe("ntfy.url", "Enter the address of the ntfy server."))
+			} else if c.Ntfy.Topic == "" || strings.ContainsAny(c.Ntfy.Topic, "/ ?#") {
+				f = append(f, fe("ntfy.topic", "Enter the topic name."))
+			}
+		case "webhook":
+			c.SMTP, c.Ntfy = nil, nil
+			if c.Webhook == nil || !httpURL(c.Webhook.URL) {
+				f = append(f, fe("webhook.url", "Enter an http:// or https:// address."))
+			}
+		default:
+			f = append(f, fe("type", "Choose smtp, ntfy or webhook."))
+		}
+		name, v = c.Name, &c
+	}
+	if def.kind != kindIPRule && (name == "" || len(name) > 100) {
+		f = append(f, fe("name", "Enter a name (up to 100 characters)."))
+	}
+	if len(f) > 0 {
+		return "", nil, errInvalid(f, "Check the marked fields.")
+	}
+	out, _ = json.Marshal(v)
+	return name, out, nil
+}
+
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func safeRef(s string) bool {
+	if s == "" || len(s) > 200 || strings.HasPrefix(s, "-") || strings.Contains(s, "..") {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_' || r == '/') {
+			return false
+		}
+	}
+	return true
+}
+
+// usedBy lists what refers to an object, so it is not deleted from under them.
+func (m *Manager) usedBy(ctx context.Context, kind, id string) []string {
+	var out []string
+	sites, _ := listRes[SiteRes](m, ctx, kindSite)
+	for _, s := range sites {
+		hit := false
+		switch kind {
+		case kindProfile:
+			hit = s.ProfileID == id
+		case kindPolicy:
+			hit = s.AccessPolicyID == id
+		case kindDNS:
+			hit = s.DNSProviderID == id
+		}
+		for _, r := range s.Routes {
+			switch kind {
+			case kindPool:
+				hit = hit || (r.Action.Proxy != nil && r.Action.Proxy.PoolID == id)
+			case kindProfile:
+				hit = hit || r.ProfileID == id
+			case kindPolicy:
+				hit = hit || r.AccessPolicyID == id
+			}
+		}
+		if hit {
+			out = append(out, "site "+s.Name)
+		}
+	}
+	if kind == kindDNS {
+		reds, _ := listRes[RedirectRes](m, ctx, kindRedirect)
+		for _, r := range reds {
+			if r.DNSProviderID == id {
+				out = append(out, "redirect "+r.Name)
+			}
+		}
+	}
+	if kind == kindSite {
+		rules, _ := listRes[IPRuleRes](m, ctx, kindIPRule)
+		n := 0
+		for _, r := range rules {
+			if r.SiteID == id {
+				n++
+			}
+		}
+		if n > 0 {
+			out = append(out, fmt.Sprintf("%d IP rules", n))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ---- API ----
+
+type resourceInput struct {
+	Version int             `json:"version"`
+	Data    json.RawMessage `json:"data"`
+}
+
+func (m *Manager) resourceRoutes() {
+	for i := range kinds {
+		def := &kinds[i]
+		write := roleOperator
+		if def.kind == kindDNS || def.kind == kindChannel {
+			write = roleAdmin
+		}
+		m.route("GET", "/"+def.path, roleViewer, def.label, "List", func(c *ctx) error {
+			rs, err := m.listResources(c.r.Context(), m.db, def.kind)
+			if err != nil {
+				return err
+			}
+			for i := range rs {
+				rs[i].Data = redact(def, rs[i].Data)
+			}
+			return c.ok(rs)
+		})
+		m.route("GET", "/"+def.path+"/{id}", roleViewer, def.label, "Get one", func(c *ctx) error {
+			r, err := m.getResource(c.r.Context(), m.db, def.kind, c.param("id"))
+			if err != nil {
+				return err
+			}
+			r.Data = redact(def, r.Data)
+			return c.ok(r)
+		})
+		m.route("POST", "/"+def.path, write, def.label, "Create", func(c *ctx) error {
+			var in resourceInput
+			if err := c.bind(&in); err != nil {
+				return err
+			}
+			r, ae := m.saveResource(c.r.Context(), def, "", in, c.actor())
+			if ae != nil {
+				return ae
+			}
+			c.audit(def.kind+".create", def.kind, r.ID, r.Name, def.label+" created")
+			r.Data = redact(def, r.Data)
+			return c.json(201, r)
+		})
+		m.route("PUT", "/"+def.path+"/{id}", write, def.label, "Change", func(c *ctx) error {
+			var in resourceInput
+			if err := c.bind(&in); err != nil {
+				return err
+			}
+			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor())
+			if ae != nil {
+				return ae
+			}
+			c.audit(def.kind+".update", def.kind, r.ID, r.Name, def.label+" changed")
+			r.Data = redact(def, r.Data)
+			return c.ok(r)
+		})
+		m.route("DELETE", "/"+def.path+"/{id}", write, def.label, "Delete", func(c *ctx) error {
+			r, ae := m.deleteResource(c.r.Context(), def, c.param("id"), c.query("deleteFiles") == "1")
+			if ae != nil {
+				return ae
+			}
+			c.audit(def.kind+".delete", def.kind, r.ID, r.Name, def.label+" deleted")
+			return c.noContent()
+		})
+	}
+}
+
+// saveResource creates (id empty) or changes an object after checking the whole draft.
+func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in resourceInput, actor string) (*Resource, *apiError) {
+	m.editMu.Lock()
+	defer m.editMu.Unlock()
+	var old *Resource
+	if id != "" {
+		var err error
+		if old, err = m.getResource(ctx, m.db, def.kind, id); err != nil {
+			return nil, errMissing
+		}
+		if in.Version != 0 && in.Version != old.Version {
+			return nil, errConflict("Someone else changed this %s in the meantime. Reload it and apply your change again.", strings.ToLower(def.label))
+		}
+	} else {
+		id = newID()
+	}
+	name, data, ae := m.prepare(ctx, def, id, in.Data, old, actor)
+	if ae != nil {
+		return nil, ae
+	}
+	if def.published {
+		d, err := m.loadDraft(ctx, m.db)
+		if err != nil {
+			return nil, &apiError{Status: 500, Code: "internal", Message: "The configuration could not be read."}
+		}
+		d.put(def.kind, DumpRes{ID: id, Name: name, Data: data})
+		if ae := m.checkDump(d); ae != nil {
+			return nil, ae
+		}
+	}
+	t := now()
+	var err error
+	if old == nil {
+		_, err = m.db.ExecContext(ctx, "INSERT INTO resources (kind, id, name, data, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+			def.kind, id, name, string(data), t, t)
+	} else {
+		_, err = m.db.ExecContext(ctx, "UPDATE resources SET name = ?, data = ?, version = version + 1, updated_at = ? WHERE kind = ? AND id = ?",
+			name, string(data), t, def.kind, id)
+	}
+	if isUnique(err) {
+		return nil, errInvalid([]fieldError{{"name", "This name is already used."}}, "This name is already used.")
+	}
+	if err != nil {
+		m.log.Error("cannot save", "kind", def.kind, "error", err.Error())
+		return nil, &apiError{Status: 500, Code: "internal", Message: "The change could not be saved."}
+	}
+	if def.kind == kindSite && old == nil {
+		if err := m.initSiteFiles(ctx, id, actor); err != nil {
+			m.log.Error("cannot create the site folder", "site", id, "error", err.Error())
+		}
+	}
+	m.afterChange(def.kind)
+	r, _ := m.getResource(ctx, m.db, def.kind, id)
+	return r, nil
+}
+
+func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, deleteFiles bool) (*Resource, *apiError) {
+	m.editMu.Lock()
+	defer m.editMu.Unlock()
+	old, err := m.getResource(ctx, m.db, def.kind, id)
+	if err != nil {
+		return nil, errMissing
+	}
+	if def.kind != kindSite {
+		if users := m.usedBy(ctx, def.kind, id); len(users) > 0 {
+			return nil, errConflict("%s \"%s\" is still used by %s.", def.label, old.Name, strings.Join(users, ", "))
+		}
+	}
+	if def.published {
+		d, err := m.loadDraft(ctx, m.db)
+		if err != nil {
+			return nil, &apiError{Status: 500, Code: "internal", Message: "The configuration could not be read."}
+		}
+		d.remove(def.kind, id)
+		if ae := m.checkDump(d); ae != nil {
+			return nil, ae
+		}
+	}
+	if _, err := m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", def.kind, id); err != nil {
+		return nil, &apiError{Status: 500, Code: "internal", Message: "The object could not be deleted."}
+	}
+	if def.kind == kindSite {
+		// IP rules of the site go with it; its files only when asked.
+		rules, _ := m.listResources(ctx, m.db, kindIPRule)
+		for _, r := range rules {
+			var ir IPRuleRes
+			if json.Unmarshal(r.Data, &ir) == nil && ir.SiteID == id {
+				m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID)
+			}
+		}
+		m.rulesDirty.Store(true)
+		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
+		if deleteFiles && validID(id) {
+			os.RemoveAll(filepath.Join(m.opt.SitesDir, id))
+		}
+	}
+	m.afterChange(def.kind)
+	return old, nil
+}
+
+func (m *Manager) afterChange(kind string) {
+	switch kind {
+	case kindIPRule:
+		m.rulesDirty.Store(true)
+		m.kick()
+	case kindSite, kindRedirect:
+		m.hub.publish("config", nil)
+	default:
+		m.hub.publish("config", nil)
+	}
+}
+
+func validID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}

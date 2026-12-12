@@ -1,0 +1,917 @@
+package manager
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/argon2"
+)
+
+const sessionCookie = "wabby_session"
+
+// placeholderPassword is the value in .env.example. It is refused so that nobody runs with it.
+const placeholderPassword = "change-me-to-a-long-password"
+
+const minPasswordLen = 12
+
+// User is a console account.
+type User struct {
+	ID             string `json:"id"`
+	Username       string `json:"username"`
+	Name           string `json:"name"`
+	Email          string `json:"email"`
+	Role           string `json:"role"`
+	TOTPEnabled    bool   `json:"totpEnabled"`
+	Disabled       bool   `json:"disabled"`
+	CanExportCerts bool   `json:"canExportCerts"`
+	CanManageFiles bool   `json:"canManageFiles"`
+	Theme          string `json:"theme"`
+	SSO            bool   `json:"sso"`
+	CreatedAt      string `json:"createdAt"`
+	LastLoginAt    string `json:"lastLoginAt"`
+
+	passwordHash  string
+	totpSecret    string
+	recoveryCodes []string
+}
+
+type session struct {
+	IDHash     string
+	UserID     string
+	CSRF       string
+	MFAPending bool
+	CreatedAt  string
+	ExpiresAt  time.Time
+	LastSeen   string
+	IP         string
+	UserAgent  string
+}
+
+type apiToken struct {
+	ID, Name, UserID, Role string
+	CreatedAt, LastUsedAt  string
+	ExpiresAt              string
+}
+
+// ---- passwords ----
+
+func (m *Manager) hashPassword(pw string) string {
+	m.hashGate <- struct{}{}
+	defer func() { <-m.hashGate }()
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	const mem, iter, par = 64 << 10, 2, 2
+	h := argon2.IDKey([]byte(pw), salt, iter, mem, par, 32)
+	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", mem, iter, par,
+		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(h))
+}
+
+func (m *Manager) checkPassword(hash, pw string) bool {
+	parts := strings.Split(hash, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false
+	}
+	var mem, iter uint32
+	var par uint8
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &iter, &par); err != nil || mem > 1<<20 || iter > 16 {
+		return false
+	}
+	salt, err1 := base64.RawStdEncoding.DecodeString(parts[4])
+	want, err2 := base64.RawStdEncoding.DecodeString(parts[5])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	m.hashGate <- struct{}{}
+	defer func() { <-m.hashGate }()
+	got := argon2.IDKey([]byte(pw), salt, iter, mem, par, uint32(len(want)))
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
+
+func checkPasswordPolicy(pw string) *apiError {
+	if pw == placeholderPassword {
+		return errInvalid([]fieldError{{"password", "This is the example password. Choose your own."}}, "Choose your own password.")
+	}
+	if len(pw) < minPasswordLen {
+		return errInvalid([]fieldError{{"password", fmt.Sprintf("Use at least %d characters.", minPasswordLen)}}, "The password is too short.")
+	}
+	if len(pw) > 256 {
+		return errInvalid([]fieldError{{"password", "Use at most 256 characters."}}, "The password is too long.")
+	}
+	return nil
+}
+
+func sha256hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// ---- first administrator ----
+
+// bootstrapAdmin creates the first administrator from the environment while no user exists.
+// If the values are missing or still the example, the console starts anyway and explains on
+// its first page what to change, rather than creating an account with a known password.
+func (m *Manager) bootstrapAdmin(ctx context.Context) error {
+	var n int
+	if err := m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	problem := ""
+	switch {
+	case m.opt.AdminUsername == "" || m.opt.AdminPassword == "":
+		problem = "Set WABBY_ADMIN_USERNAME and WABBY_ADMIN_PASSWORD in the .env file, then start Wabby again."
+	case m.opt.AdminPassword == placeholderPassword:
+		problem = "WABBY_ADMIN_PASSWORD in the .env file is still the example value. Change it to your own password, then start Wabby again."
+	case len(m.opt.AdminPassword) < minPasswordLen:
+		problem = fmt.Sprintf("WABBY_ADMIN_PASSWORD in the .env file is too short. Use at least %d characters, then start Wabby again.", minPasswordLen)
+	case !validUsername(m.opt.AdminUsername):
+		problem = "WABBY_ADMIN_USERNAME may only contain letters, digits, dot, dash and underscore (2 to 64 characters)."
+	}
+	if problem != "" {
+		m.setupProblem.Store(&problem)
+		m.log.Error("no administrator account exists yet", "fix", problem)
+		return nil
+	}
+	t := now()
+	_, err := m.db.ExecContext(ctx, `INSERT INTO users (id, username, name, password_hash, role, can_export_certs, created_at, updated_at)
+		VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)`, newID(), m.opt.AdminUsername, m.opt.AdminUsername, m.hashPassword(m.opt.AdminPassword), t, t)
+	if err != nil {
+		return err
+	}
+	m.auditRaw(ctx, "system", "", "", "user.create", "user", "", m.opt.AdminUsername, "ok", "First administrator created from the .env file")
+	m.log.Info("first administrator created", "username", m.opt.AdminUsername)
+	return nil
+}
+
+func validUsername(u string) bool {
+	if len(u) < 2 || len(u) > 64 {
+		return false
+	}
+	for _, r := range u {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_' || r == '@') {
+			return false
+		}
+	}
+	return true
+}
+
+// ---- users ----
+
+const userCols = `id, username, name, email, password_hash, role, totp_secret, totp_enabled, recovery_codes, disabled,
+	can_export_certs, can_manage_files, theme, oidc_subject, created_at, last_login_at`
+
+func scanUser(row interface{ Scan(...any) error }) (*User, error) {
+	var u User
+	var codes, sub string
+	err := row.Scan(&u.ID, &u.Username, &u.Name, &u.Email, &u.passwordHash, &u.Role, &u.totpSecret, &u.TOTPEnabled, &codes,
+		&u.Disabled, &u.CanExportCerts, &u.CanManageFiles, &u.Theme, &sub, &u.CreatedAt, &u.LastLoginAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	json.Unmarshal([]byte(codes), &u.recoveryCodes)
+	u.SSO = sub != ""
+	return &u, nil
+}
+
+func (m *Manager) userByID(ctx context.Context, id string) (*User, error) {
+	return scanUser(m.db.QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE id = ?", id))
+}
+
+func (m *Manager) userByName(ctx context.Context, name string) (*User, error) {
+	return scanUser(m.db.QueryRowContext(ctx, "SELECT "+userCols+" FROM users WHERE username = ?", name))
+}
+
+// ---- sessions ----
+
+func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, u *User, mfaPending bool) (*session, error) {
+	raw := randomToken(32)
+	st := m.settings(ctx)
+	ttl := time.Duration(st.SessionHours) * time.Hour
+	if mfaPending {
+		ttl = 5 * time.Minute
+	}
+	s := &session{IDHash: sha256hex(raw), UserID: u.ID, CSRF: randomToken(24), MFAPending: mfaPending,
+		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.clientIP(r), UserAgent: truncate(r.UserAgent(), 200)}
+	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
+		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent)
+	if err != nil {
+		return nil, err
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
+		SameSite: http.SameSiteStrictMode, Expires: s.ExpiresAt})
+	return s, nil
+}
+
+func (m *Manager) clearCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
+		SameSite: http.SameSiteStrictMode, MaxAge: -1})
+}
+
+func (m *Manager) sessionUser(ctx context.Context, raw string) (*session, *User) {
+	if len(raw) != 64 {
+		return nil, nil
+	}
+	var s session
+	var exp string
+	err := m.db.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent
+		FROM sessions WHERE id_hash = ?`, sha256hex(raw)).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent)
+	if err != nil {
+		return nil, nil
+	}
+	s.ExpiresAt = parseTime(exp)
+	if time.Now().After(s.ExpiresAt) {
+		m.db.ExecContext(ctx, "DELETE FROM sessions WHERE id_hash = ?", s.IDHash)
+		return nil, nil
+	}
+	u, err := m.userByID(ctx, s.UserID)
+	if err != nil || u.Disabled {
+		return nil, nil
+	}
+	if time.Since(parseTime(s.LastSeen)) > time.Minute {
+		m.db.ExecContext(ctx, "UPDATE sessions SET last_seen = ? WHERE id_hash = ?", now(), s.IDHash)
+	}
+	return &s, u
+}
+
+func (m *Manager) tokenUser(ctx context.Context, raw string) (*apiToken, *User, error) {
+	if !strings.HasPrefix(raw, "wby_") {
+		return nil, nil, errNotFound
+	}
+	var t apiToken
+	err := m.db.QueryRowContext(ctx, `SELECT id, name, user_id, role, created_at, last_used_at, expires_at FROM api_tokens WHERE token_hash = ?`,
+		sha256hex(raw)).Scan(&t.ID, &t.Name, &t.UserID, &t.Role, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
+	if err != nil {
+		return nil, nil, errNotFound
+	}
+	if t.ExpiresAt != "" && time.Now().After(parseTime(t.ExpiresAt)) {
+		return nil, nil, errNotFound
+	}
+	u, err := m.userByID(ctx, t.UserID)
+	if err != nil || u.Disabled {
+		return nil, nil, errNotFound
+	}
+	// A token never has more rights than its owner has today.
+	if roleRank(t.Role) > roleRank(u.Role) {
+		t.Role = u.Role
+	}
+	if time.Since(parseTime(t.LastUsedAt)) > time.Minute {
+		m.db.ExecContext(ctx, "UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now(), t.ID)
+	}
+	return &t, u, nil
+}
+
+// ---- sign-in attempt limiter ----
+
+type loginLimiter struct {
+	mu      sync.Mutex
+	entries map[string]*loginEntry
+}
+
+type loginEntry struct {
+	fails  int
+	first  time.Time
+	locked time.Time
+}
+
+func newLoginLimiter() *loginLimiter { return &loginLimiter{entries: map[string]*loginEntry{}} }
+
+// blocked returns how long the key is still locked.
+func (l *loginLimiter) blocked(key string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if e := l.entries[key]; e != nil && time.Now().Before(e.locked) {
+		return time.Until(e.locked)
+	}
+	return 0
+}
+
+func (l *loginLimiter) fail(key string, max int, window, lock time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.entries) > 50000 { // bounded: drop everything that is not locked
+		for k, e := range l.entries {
+			if time.Now().After(e.locked) {
+				delete(l.entries, k)
+			}
+		}
+	}
+	e := l.entries[key]
+	if e == nil || time.Since(e.first) > window {
+		e = &loginEntry{first: time.Now()}
+		l.entries[key] = e
+	}
+	e.fails++
+	if e.fails >= max {
+		e.locked = time.Now().Add(lock)
+		e.fails = 0
+		e.first = time.Now()
+	}
+}
+
+func (l *loginLimiter) reset(key string) {
+	l.mu.Lock()
+	delete(l.entries, key)
+	l.mu.Unlock()
+}
+
+// ---- TOTP (RFC 6238, SHA-1, 6 digits, 30 seconds) ----
+
+func totpCode(secret string, t time.Time) string {
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(secret))
+	if err != nil {
+		return ""
+	}
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(t.Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	off := sum[len(sum)-1] & 0x0f
+	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
+	return fmt.Sprintf("%06d", v%1000000)
+}
+
+func totpValid(secret, code string) bool {
+	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
+	if len(code) != 6 {
+		return false
+	}
+	ok := false
+	for _, d := range []time.Duration{-30 * time.Second, 0, 30 * time.Second} {
+		if subtle.ConstantTimeCompare([]byte(totpCode(secret, time.Now().Add(d))), []byte(code)) == 1 {
+			ok = true
+		}
+	}
+	return ok
+}
+
+// ---- handlers ----
+
+func (m *Manager) authRoutes() {
+	m.route("GET", "/system/state", rolePublic, "System", "What the sign-in page needs to know", m.hState)
+	m.route("POST", "/auth/login", rolePublic, "Sign-in", "Sign in with username and password", m.hLogin)
+	m.route("POST", "/auth/mfa", rolePublic, "Sign-in", "Finish sign-in with a two-factor or recovery code", m.hMFA)
+	m.route("POST", "/auth/logout", rolePublic, "Sign-in", "Sign out", m.hLogout)
+	m.route("GET", "/auth/me", roleAny, "Account", "The signed-in user", m.hMe)
+	m.route("PUT", "/auth/profile", roleAny, "Account", "Change name, email or theme", m.hProfile)
+	m.route("PUT", "/auth/password", roleAny, "Account", "Change your password", m.hPassword)
+	m.route("POST", "/auth/totp/setup", roleAny, "Account", "Start two-factor setup", m.hTOTPSetup)
+	m.route("POST", "/auth/totp/enable", roleAny, "Account", "Confirm two-factor setup", m.hTOTPEnable)
+	m.route("POST", "/auth/totp/disable", roleAny, "Account", "Turn two-factor off", m.hTOTPDisable)
+	m.route("GET", "/auth/sessions", roleAny, "Account", "Your active sessions", m.hSessions)
+	m.route("DELETE", "/auth/sessions/{id}", roleAny, "Account", "End one of your sessions", m.hSessionDelete)
+	m.route("DELETE", "/auth/account", roleAny, "Account", "Delete your own account", m.hDeleteSelf)
+	m.route("GET", "/tokens", roleAny, "API tokens", "Your API tokens", m.hTokens)
+	m.route("POST", "/tokens", roleAny, "API tokens", "Create an API token", m.hTokenCreate)
+	m.route("DELETE", "/tokens/{id}", roleAny, "API tokens", "Revoke an API token", m.hTokenDelete)
+	m.route("GET", "/users", roleAdmin, "Users", "List users", m.hUsers)
+	m.route("POST", "/users", roleAdmin, "Users", "Create a user", m.hUserCreate)
+	m.route("PUT", "/users/{id}", roleAdmin, "Users", "Change a user", m.hUserUpdate)
+	m.route("DELETE", "/users/{id}", roleAdmin, "Users", "Delete a user", m.hUserDelete)
+}
+
+func (m *Manager) hState(c *ctx) error {
+	st := m.settings(c.r.Context())
+	out := map[string]any{"version": versionString(), "signedIn": c.user != nil && (c.sess == nil || !c.sess.MFAPending),
+		"oidc": st.OIDC.Enabled && st.OIDC.Issuer != "", "oidcName": st.OIDC.ButtonLabel}
+	if p := m.setupProblem.Load(); p != nil {
+		out["setup"] = *p
+	}
+	return c.ok(out)
+}
+
+func (m *Manager) hLogin(c *ctx) error {
+	var in struct{ Username, Password string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	rctx := c.r.Context()
+	if p := m.setupProblem.Load(); p != nil {
+		return errUnavailable("%s", *p)
+	}
+	st := m.settings(rctx)
+	ipKey, userKey := "ip:"+c.ip, "user:"+strings.ToLower(in.Username)
+	for _, k := range []string{ipKey, userKey} {
+		if d := m.limiter.blocked(k); d > 0 {
+			c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
+			return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(d.Minutes())+1)}
+		}
+	}
+	u, err := m.userByName(rctx, in.Username)
+	ok := false
+	if err == nil && !u.Disabled && u.passwordHash != "" {
+		ok = m.checkPassword(u.passwordHash, in.Password)
+	} else {
+		// Spend the same time for unknown users, so the answer does not reveal who exists.
+		m.checkPassword("$argon2id$v=19$m=65536,t=2,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", in.Password)
+	}
+	if !ok {
+		window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
+		m.limiter.fail(ipKey, st.LoginMaxFailures*4, window, lock)
+		m.limiter.fail(userKey, st.LoginMaxFailures, window, lock)
+		m.auditRaw(rctx, in.Username, "", c.ip, "auth.login", "user", "", truncate(in.Username, 64), "denied", "Wrong username or password")
+		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
+	}
+	m.limiter.reset(userKey)
+	s, err := m.newSession(rctx, c.w, c.r, u, u.TOTPEnabled)
+	if err != nil {
+		return err
+	}
+	if u.TOTPEnabled {
+		return c.ok(map[string]any{"mfaRequired": true})
+	}
+	m.loginDone(rctx, u, c.ip, "password")
+	return c.ok(map[string]any{"user": u, "csrf": s.CSRF})
+}
+
+func (m *Manager) loginDone(ctx context.Context, u *User, ip, how string) {
+	m.db.ExecContext(ctx, "UPDATE users SET last_login_at = ? WHERE id = ?", now(), u.ID)
+	m.auditRaw(ctx, u.Username, u.ID, ip, "auth.login", "user", u.ID, u.Username, "ok", "Signed in ("+how+")")
+}
+
+func (m *Manager) hMFA(c *ctx) error {
+	var in struct{ Code string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.sess == nil || !c.sess.MFAPending || c.user == nil {
+		return &apiError{Status: 401, Code: "unauthorized", Message: "Sign in with your password first."}
+	}
+	if !sameOrigin(c.r) {
+		return errForbidden("The request came from another website and was refused.")
+	}
+	rctx := c.r.Context()
+	key := "mfa:" + c.user.ID
+	if d := m.limiter.blocked(key); d > 0 {
+		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong codes. Try again later."}
+	}
+	secret, _ := m.unseal(c.user.totpSecret)
+	code := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(in.Code), " ", ""))
+	ok := totpValid(secret, code)
+	how := "two-factor code"
+	if !ok && len(code) >= 10 {
+		h := sha256hex(strings.ReplaceAll(code, "-", ""))
+		for i, rc := range c.user.recoveryCodes {
+			if constEq(rc, h) {
+				ok, how = true, "recovery code"
+				rest := append(append([]string{}, c.user.recoveryCodes[:i]...), c.user.recoveryCodes[i+1:]...)
+				m.db.ExecContext(rctx, "UPDATE users SET recovery_codes = ? WHERE id = ?", mustJSON(rest), c.user.ID)
+				break
+			}
+		}
+	}
+	if !ok {
+		m.limiter.fail(key, 5, 10*time.Minute, 15*time.Minute)
+		m.auditRaw(rctx, c.user.Username, c.user.ID, c.ip, "auth.mfa", "user", c.user.ID, c.user.Username, "denied", "Wrong two-factor code")
+		return &apiError{Status: 401, Code: "bad_code", Message: "That code is not correct."}
+	}
+	m.limiter.reset(key)
+	// A new session replaces the half-finished one, so the cookie value changes at sign-in.
+	m.db.ExecContext(rctx, "DELETE FROM sessions WHERE id_hash = ?", c.sess.IDHash)
+	s, err := m.newSession(rctx, c.w, c.r, c.user, false)
+	if err != nil {
+		return err
+	}
+	m.loginDone(rctx, c.user, c.ip, how)
+	return c.ok(map[string]any{"user": c.user, "csrf": s.CSRF})
+}
+
+func (m *Manager) hLogout(c *ctx) error {
+	if c.sess != nil {
+		if !sameOrigin(c.r) {
+			return errForbidden("The request came from another website and was refused.")
+		}
+		m.db.ExecContext(c.r.Context(), "DELETE FROM sessions WHERE id_hash = ?", c.sess.IDHash)
+		c.audit("auth.logout", "user", c.user.ID, c.user.Username, "Signed out")
+	}
+	m.clearCookie(c.w, c.r)
+	return c.noContent()
+}
+
+func (m *Manager) hMe(c *ctx) error {
+	out := map[string]any{"user": c.user, "role": c.role()}
+	if c.sess != nil {
+		out["csrf"] = c.sess.CSRF
+	}
+	return c.ok(out)
+}
+
+func (m *Manager) hProfile(c *ctx) error {
+	var in struct{ Name, Email, Theme string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if in.Theme != "light" && in.Theme != "dark" && in.Theme != "system" {
+		in.Theme = "system"
+	}
+	if len(in.Name) > 100 || len(in.Email) > 200 {
+		return errBad("Name or email is too long.")
+	}
+	_, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET name = ?, email = ?, theme = ?, updated_at = ? WHERE id = ?",
+		in.Name, in.Email, in.Theme, now(), c.user.ID)
+	if err != nil {
+		return err
+	}
+	u, _ := m.userByID(c.r.Context(), c.user.ID)
+	return c.ok(u)
+}
+
+func (m *Manager) hPassword(c *ctx) error {
+	var in struct{ Current, New string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.token != nil {
+		return errForbidden("An API token cannot change a password.")
+	}
+	if !m.checkPassword(c.user.passwordHash, in.Current) {
+		return errInvalid([]fieldError{{"current", "The current password is not correct."}}, "The current password is not correct.")
+	}
+	if err := checkPasswordPolicy(in.New); err != nil {
+		return err
+	}
+	rctx := c.r.Context()
+	if _, err := m.db.ExecContext(rctx, "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", m.hashPassword(in.New), now(), c.user.ID); err != nil {
+		return err
+	}
+	// Every other session ends: whoever knew the old password is signed out.
+	m.db.ExecContext(rctx, "DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?", c.user.ID, c.sess.IDHash)
+	c.audit("user.password", "user", c.user.ID, c.user.Username, "Password changed")
+	return c.noContent()
+}
+
+func (m *Manager) hTOTPSetup(c *ctx) error {
+	if c.token != nil {
+		return errForbidden("An API token cannot change two-factor settings.")
+	}
+	if c.user.TOTPEnabled {
+		return errConflict("Two-factor sign-in is already on.")
+	}
+	raw := make([]byte, 20)
+	rand.Read(raw)
+	secret := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
+	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET totp_secret = ? WHERE id = ?", m.seal(secret), c.user.ID); err != nil {
+		return err
+	}
+	uri := "otpauth://totp/" + url.PathEscape("Wabby:"+c.user.Username) + "?secret=" + secret + "&issuer=Wabby&algorithm=SHA1&digits=6&period=30"
+	return c.ok(map[string]any{"secret": secret, "uri": uri})
+}
+
+func (m *Manager) hTOTPEnable(c *ctx) error {
+	var in struct{ Code string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.token != nil {
+		return errForbidden("An API token cannot change two-factor settings.")
+	}
+	secret, _ := m.unseal(c.user.totpSecret)
+	if c.user.TOTPEnabled || secret == "" {
+		return errConflict("Start the setup first.")
+	}
+	if !totpValid(secret, in.Code) {
+		return errInvalid([]fieldError{{"code", "That code is not correct. Check the clock of your phone."}}, "That code is not correct.")
+	}
+	codes, hashes := make([]string, 10), make([]string, 10)
+	for i := range codes {
+		raw := randomToken(5)
+		codes[i] = raw[:5] + "-" + raw[5:]
+		hashes[i] = sha256hex(raw)
+	}
+	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET totp_enabled = 1, recovery_codes = ?, updated_at = ? WHERE id = ?",
+		mustJSON(hashes), now(), c.user.ID); err != nil {
+		return err
+	}
+	c.audit("user.totp", "user", c.user.ID, c.user.Username, "Two-factor sign-in turned on")
+	return c.ok(map[string]any{"recoveryCodes": codes})
+}
+
+func (m *Manager) hTOTPDisable(c *ctx) error {
+	var in struct{ Password string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.token != nil {
+		return errForbidden("An API token cannot change two-factor settings.")
+	}
+	if !m.checkPassword(c.user.passwordHash, in.Password) {
+		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
+	}
+	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET totp_enabled = 0, totp_secret = '', recovery_codes = '[]', updated_at = ? WHERE id = ?",
+		now(), c.user.ID); err != nil {
+		return err
+	}
+	c.audit("user.totp", "user", c.user.ID, c.user.Username, "Two-factor sign-in turned off")
+	return c.noContent()
+}
+
+func (m *Manager) hSessions(c *ctx) error {
+	rows, err := m.db.QueryContext(c.r.Context(), `SELECT id_hash, created_at, last_seen, ip, user_agent FROM sessions
+		WHERE user_id = ? AND mfa_pending = 0 ORDER BY last_seen DESC`, c.user.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, created, seen, ip, ua string
+		rows.Scan(&id, &created, &seen, &ip, &ua)
+		out = append(out, map[string]any{"id": id[:16], "createdAt": created, "lastSeen": seen, "ip": ip, "userAgent": ua,
+			"current": c.sess != nil && c.sess.IDHash == id})
+	}
+	return c.ok(out)
+}
+
+func (m *Manager) hSessionDelete(c *ctx) error {
+	id := c.param("id")
+	if len(id) != 16 {
+		return errMissing
+	}
+	res, err := m.db.ExecContext(c.r.Context(), "DELETE FROM sessions WHERE user_id = ? AND substr(id_hash, 1, 16) = ?", c.user.ID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errMissing
+	}
+	return c.noContent()
+}
+
+// hDeleteSelf lets a user remove their own account. The last administrator cannot leave,
+// because nobody could manage Wabby afterwards.
+func (m *Manager) hDeleteSelf(c *ctx) error {
+	var in struct{ Password string }
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.token != nil {
+		return errForbidden("An API token cannot delete an account.")
+	}
+	if c.user.passwordHash != "" && !m.checkPassword(c.user.passwordHash, in.Password) {
+		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
+	}
+	if err := m.deleteUser(c, c.user); err != nil {
+		return err
+	}
+	m.clearCookie(c.w, c.r)
+	return c.noContent()
+}
+
+func (m *Manager) deleteUser(c *ctx, u *User) error {
+	rctx := c.r.Context()
+	if u.Role == roleAdmin && !u.Disabled {
+		var admins int
+		m.db.QueryRowContext(rctx, "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0").Scan(&admins)
+		if admins <= 1 {
+			return errConflict("This is the only administrator. Make another user an administrator first.")
+		}
+	}
+	if _, err := m.db.ExecContext(rctx, "DELETE FROM users WHERE id = ?", u.ID); err != nil {
+		return err
+	}
+	c.audit("user.delete", "user", u.ID, u.Username, "Account deleted")
+	return nil
+}
+
+func (m *Manager) hTokens(c *ctx) error {
+	q := "SELECT t.id, t.name, t.role, t.created_at, t.last_used_at, t.expires_at, u.username FROM api_tokens t JOIN users u ON u.id = t.user_id"
+	args := []any{}
+	if c.role() != roleAdmin {
+		q += " WHERE t.user_id = ?"
+		args = append(args, c.user.ID)
+	}
+	rows, err := m.db.QueryContext(c.r.Context(), q+" ORDER BY t.created_at DESC", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, name, role, created, used, exp, owner string
+		rows.Scan(&id, &name, &role, &created, &used, &exp, &owner)
+		out = append(out, map[string]any{"id": id, "name": name, "role": role, "createdAt": created, "lastUsedAt": used, "expiresAt": exp, "owner": owner})
+	}
+	return c.ok(out)
+}
+
+func (m *Manager) hTokenCreate(c *ctx) error {
+	var in struct {
+		Name, Role  string
+		ExpiresDays int
+	}
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if c.token != nil {
+		return errForbidden("An API token cannot create another token.")
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 80 {
+		return errInvalid([]fieldError{{"name", "Give the token a name (up to 80 characters)."}}, "The token needs a name.")
+	}
+	if roleRank(in.Role) == 0 || roleRank(in.Role) > roleRank(c.user.Role) {
+		return errInvalid([]fieldError{{"role", "Choose a role that is not higher than your own."}}, "That role is not allowed.")
+	}
+	raw := "wby_" + randomToken(24)
+	exp := ""
+	if in.ExpiresDays > 0 {
+		exp = time.Now().AddDate(0, 0, in.ExpiresDays).UTC().Format(time.RFC3339Nano)
+	}
+	id := newID()
+	if _, err := m.db.ExecContext(c.r.Context(), `INSERT INTO api_tokens (id, name, token_hash, user_id, role, created_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, id, in.Name, sha256hex(raw), c.user.ID, in.Role, now(), exp); err != nil {
+		return err
+	}
+	c.audit("token.create", "token", id, in.Name, "API token created with role "+in.Role)
+	return c.json(201, map[string]any{"id": id, "name": in.Name, "role": in.Role, "expiresAt": exp, "token": raw})
+}
+
+func (m *Manager) hTokenDelete(c *ctx) error {
+	q, args := "DELETE FROM api_tokens WHERE id = ?", []any{c.param("id")}
+	if c.role() != roleAdmin {
+		q += " AND user_id = ?"
+		args = append(args, c.user.ID)
+	}
+	res, err := m.db.ExecContext(c.r.Context(), q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errMissing
+	}
+	c.audit("token.delete", "token", c.param("id"), "", "API token revoked")
+	return c.noContent()
+}
+
+func (m *Manager) hUsers(c *ctx) error {
+	rows, err := m.db.QueryContext(c.r.Context(), "SELECT "+userCols+" FROM users ORDER BY username")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []*User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return err
+		}
+		out = append(out, u)
+	}
+	return c.ok(out)
+}
+
+type userInput struct {
+	Username, Name, Email, Role, Password string
+	Disabled, CanExportCerts              bool
+	CanManageFiles                        *bool
+	ResetTOTP                             bool
+}
+
+func (in *userInput) check(create bool) *apiError {
+	var f []fieldError
+	if create && !validUsername(in.Username) {
+		f = append(f, fieldError{"username", "Use 2 to 64 letters, digits, dot, dash or underscore."})
+	}
+	if roleRank(in.Role) == 0 {
+		f = append(f, fieldError{"role", "Choose viewer, operator or admin."})
+	}
+	if len(f) > 0 {
+		return errInvalid(f, "Check the marked fields.")
+	}
+	if create || in.Password != "" {
+		return checkPasswordPolicy(in.Password)
+	}
+	return nil
+}
+
+func (m *Manager) hUserCreate(c *ctx) error {
+	var in userInput
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	if err := in.check(true); err != nil {
+		return err
+	}
+	files := in.CanManageFiles == nil || *in.CanManageFiles
+	id, t := newID(), now()
+	_, err := m.db.ExecContext(c.r.Context(), `INSERT INTO users (id, username, name, email, password_hash, role, disabled, can_export_certs, can_manage_files, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Username, in.Name, in.Email, m.hashPassword(in.Password), in.Role, in.Disabled, in.CanExportCerts, files, t, t)
+	if isUnique(err) {
+		return errInvalid([]fieldError{{"username", "This username is taken."}}, "This username is taken.")
+	}
+	if err != nil {
+		return err
+	}
+	c.audit("user.create", "user", id, in.Username, "User created with role "+in.Role)
+	u, _ := m.userByID(c.r.Context(), id)
+	return c.json(201, u)
+}
+
+func (m *Manager) hUserUpdate(c *ctx) error {
+	var in userInput
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	rctx := c.r.Context()
+	u, err := m.userByID(rctx, c.param("id"))
+	if err != nil {
+		return err
+	}
+	if err := in.check(false); err != nil {
+		return err
+	}
+	if u.Role == roleAdmin && !u.Disabled && (in.Role != roleAdmin || in.Disabled) {
+		var admins int
+		m.db.QueryRowContext(rctx, "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0").Scan(&admins)
+		if admins <= 1 {
+			return errConflict("This is the only administrator. Make another user an administrator first.")
+		}
+	}
+	files := u.CanManageFiles
+	if in.CanManageFiles != nil {
+		files = *in.CanManageFiles
+	}
+	if _, err := m.db.ExecContext(rctx, `UPDATE users SET name = ?, email = ?, role = ?, disabled = ?, can_export_certs = ?, can_manage_files = ?, updated_at = ? WHERE id = ?`,
+		in.Name, in.Email, in.Role, in.Disabled, in.CanExportCerts, files, now(), u.ID); err != nil {
+		return err
+	}
+	detail := "User changed"
+	if in.Password != "" {
+		m.db.ExecContext(rctx, "UPDATE users SET password_hash = ? WHERE id = ?", m.hashPassword(in.Password), u.ID)
+		m.db.ExecContext(rctx, "DELETE FROM sessions WHERE user_id = ?", u.ID)
+		detail += ", password reset"
+	}
+	if in.ResetTOTP {
+		m.db.ExecContext(rctx, "UPDATE users SET totp_enabled = 0, totp_secret = '', recovery_codes = '[]' WHERE id = ?", u.ID)
+		detail += ", two-factor reset"
+	}
+	if in.Disabled || in.Role != u.Role {
+		m.db.ExecContext(rctx, "DELETE FROM sessions WHERE user_id = ?", u.ID)
+	}
+	c.audit("user.update", "user", u.ID, u.Username, detail)
+	u, _ = m.userByID(rctx, u.ID)
+	return c.ok(u)
+}
+
+func (m *Manager) hUserDelete(c *ctx) error {
+	u, err := m.userByID(c.r.Context(), c.param("id"))
+	if err != nil {
+		return err
+	}
+	if err := m.deleteUser(c, u); err != nil {
+		return err
+	}
+	return c.noContent()
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+// ResetPassword is the recovery path for a locked-out user, run from the command line inside
+// the container. It also turns two-factor sign-in off and ends the user's sessions.
+func (m *Manager) ResetPassword(ctx context.Context, username, password string) error {
+	if ae := checkPasswordPolicy(password); ae != nil {
+		if len(ae.Fields) > 0 {
+			return errors.New(ae.Fields[0].Message)
+		}
+		return errors.New(ae.Message)
+	}
+	u, err := m.userByName(ctx, username)
+	if err != nil {
+		return fmt.Errorf("there is no user named %q", username)
+	}
+	if _, err := m.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, totp_enabled = 0, totp_secret = '', recovery_codes = '[]', disabled = 0, updated_at = ? WHERE id = ?`,
+		m.hashPassword(password), now(), u.ID); err != nil {
+		return err
+	}
+	m.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", u.ID)
+	m.auditRaw(ctx, "command line", "", "", "user.password", "user", u.ID, u.Username, "ok", "Password reset from the command line")
+	return nil
+}

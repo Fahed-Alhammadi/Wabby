@@ -1,0 +1,300 @@
+package manager
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/oschwald/maxminddb-golang/v2"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/version"
+)
+
+// Settings are the console's own behaviour and limits. They live in the database, are changed
+// in the web interface and apply without a restart.
+type Settings struct {
+	SessionHours     int    `json:"sessionHours"`
+	LoginMaxFailures int    `json:"loginMaxFailures"`
+	LockoutMinutes   int    `json:"lockoutMinutes"`
+	UploadMaxMB      int    `json:"uploadMaxMB"`
+	PublicURL        string `json:"publicUrl"`
+	Retention        struct {
+		MinuteDays int `json:"minuteDays"`
+		HourDays   int `json:"hourDays"`
+		EventDays  int `json:"eventDays"`
+		AuditDays  int `json:"auditDays"`
+	} `json:"retention"`
+	ACME struct {
+		Email     string `json:"email"`
+		Directory string `json:"directory"` // letsencrypt, letsencrypt-staging, custom
+		CustomURL string `json:"customUrl"`
+		RenewDays int    `json:"renewDays"`
+		AgreeTOS  bool   `json:"agreeTos"`
+	} `json:"acme"`
+	Backup struct {
+		Enabled       bool   `json:"enabled"`
+		Hour          int    `json:"hour"`
+		Keep          int    `json:"keep"`
+		IncludeSites  bool   `json:"includeSites"`
+		Passphrase    string `json:"passphrase"`
+		PassphraseSet bool   `json:"passphraseSet"`
+	} `json:"backup"`
+	OIDC struct {
+		Enabled         bool     `json:"enabled"`
+		Issuer          string   `json:"issuer"`
+		ClientID        string   `json:"clientId"`
+		ClientSecret    string   `json:"clientSecret"`
+		ClientSecretSet bool     `json:"clientSecretSet"`
+		ButtonLabel     string   `json:"buttonLabel"`
+		DefaultRole     string   `json:"defaultRole"` // "" means: only users that already exist may sign in
+		AdminEmails     []string `json:"adminEmails"`
+	} `json:"oidc"`
+	Alerts struct {
+		CertExpiryDays  int     `json:"certExpiryDays"`
+		ErrorRatePct    float64 `json:"errorRatePct"`
+		DiskFreePct     float64 `json:"diskFreePct"`
+		UpstreamDown    bool    `json:"upstreamDown"`
+		EngineOffline   bool    `json:"engineOffline"`
+		SecuritySpike   int     `json:"securitySpike"`
+		FailedSignIns   bool    `json:"failedSignIns"`
+		ConfigPublished bool    `json:"configPublished"`
+	} `json:"alerts"`
+}
+
+func defaultSettings() Settings {
+	var s Settings
+	s.SessionHours, s.LoginMaxFailures, s.LockoutMinutes, s.UploadMaxMB = 24, 5, 15, 512
+	s.Retention.MinuteDays, s.Retention.HourDays, s.Retention.EventDays, s.Retention.AuditDays = 7, 365, 30, 365
+	s.ACME.Directory, s.ACME.RenewDays = "letsencrypt", 30
+	s.Backup.Hour, s.Backup.Keep = 3, 14
+	s.OIDC.ButtonLabel = "Single sign-on"
+	s.OIDC.AdminEmails = []string{}
+	s.Alerts.CertExpiryDays, s.Alerts.ErrorRatePct, s.Alerts.DiskFreePct = 14, 20, 10
+	s.Alerts.UpstreamDown, s.Alerts.EngineOffline, s.Alerts.SecuritySpike = true, true, 200
+	return s
+}
+
+func (s *Settings) clamp() {
+	cl := func(v *int, lo, hi int) {
+		if *v < lo {
+			*v = lo
+		}
+		if *v > hi {
+			*v = hi
+		}
+	}
+	cl(&s.SessionHours, 1, 24*90)
+	cl(&s.LoginMaxFailures, 3, 50)
+	cl(&s.LockoutMinutes, 1, 24*60)
+	cl(&s.UploadMaxMB, 1, 16384)
+	cl(&s.Retention.MinuteDays, 1, 90)
+	cl(&s.Retention.HourDays, 7, 3650)
+	cl(&s.Retention.EventDays, 1, 3650)
+	cl(&s.Retention.AuditDays, 30, 3650)
+	cl(&s.ACME.RenewDays, 5, 60)
+	cl(&s.Backup.Hour, 0, 23)
+	cl(&s.Backup.Keep, 1, 365)
+	cl(&s.Alerts.CertExpiryDays, 1, 60)
+	if s.OIDC.AdminEmails == nil {
+		s.OIDC.AdminEmails = []string{}
+	}
+}
+
+// EngineSettings are the global options of the public engine. They are part of the published
+// configuration, so a change is reviewed and can be rolled back like any other.
+type EngineSettings struct {
+	TrustedProxies       []string         `json:"trustedProxies"`
+	HTTP3                bool             `json:"http3"`
+	MaxHeaderKB          int              `json:"maxHeaderKB"`
+	ReadHeaderTimeoutSec int              `json:"readHeaderTimeoutSec"`
+	IdleTimeoutSec       int              `json:"idleTimeoutSec"`
+	MaxConnections       int              `json:"maxConnections"`
+	DefaultMaxBodyMB     int              `json:"defaultMaxBodyMB"`
+	AccessLog            config.AccessLog `json:"accessLog"`
+	GeoIP                bool             `json:"geoip"`
+	CrowdSec             struct {
+		Enabled     bool   `json:"enabled"`
+		URL         string `json:"url"`
+		APIKey      string `json:"apiKey"`
+		APIKeySet   bool   `json:"apiKeySet"`
+		IntervalSec int    `json:"intervalSec"`
+	} `json:"crowdsec"`
+}
+
+func defaultEngineSettings() EngineSettings {
+	e := EngineSettings{TrustedProxies: []string{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100}
+	e.AccessLog = config.AccessLog{Enabled: true, MaxSizeMB: 50, MaxFiles: 10}
+	e.CrowdSec.IntervalSec = 30
+	return e
+}
+
+func (m *Manager) loadSetting(ctx context.Context, q querier, key string, v any) {
+	var raw string
+	if err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", key).Scan(&raw); err == nil {
+		json.Unmarshal([]byte(raw), v)
+	}
+}
+
+func (m *Manager) saveSetting(ctx context.Context, q querier, key string, v any) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, mustJSON(v))
+	return err
+}
+
+// settings returns the stored console settings; secrets inside are still sealed.
+func (m *Manager) settings(ctx context.Context) Settings {
+	s := defaultSettings()
+	m.loadSetting(ctx, m.db, "console", &s)
+	s.clamp()
+	return s
+}
+
+func (m *Manager) engineSettings(ctx context.Context, q querier) EngineSettings {
+	e := defaultEngineSettings()
+	m.loadSetting(ctx, q, "engine", &e)
+	if e.TrustedProxies == nil {
+		e.TrustedProxies = []string{}
+	}
+	return e
+}
+
+func (m *Manager) geoipPath() string {
+	return filepath.Join(filepath.Dir(m.opt.ControlSocket), "geoip.mmdb")
+}
+
+func (m *Manager) settingsRoutes() {
+	m.route("GET", "/settings", roleAdmin, "Settings", "Console settings", func(c *ctx) error {
+		s := m.settings(c.r.Context())
+		s.Backup.PassphraseSet, s.Backup.Passphrase = s.Backup.Passphrase != "", ""
+		s.OIDC.ClientSecretSet, s.OIDC.ClientSecret = s.OIDC.ClientSecret != "", ""
+		return c.ok(s)
+	})
+	m.route("PUT", "/settings", roleAdmin, "Settings", "Change console settings", func(c *ctx) error {
+		old := m.settings(c.r.Context())
+		in := old
+		in.OIDC.ClientSecret, in.Backup.Passphrase = "", ""
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+		in.clamp()
+		in.PublicURL = strings.TrimRight(strings.TrimSpace(in.PublicURL), "/")
+		if in.OIDC.DefaultRole != "" && roleRank(in.OIDC.DefaultRole) == 0 {
+			return errInvalid([]fieldError{{"oidc.defaultRole", "Choose viewer, operator, admin or none."}}, "Check the single sign-on role.")
+		}
+		if in.ACME.Directory != "letsencrypt" && in.ACME.Directory != "letsencrypt-staging" && in.ACME.Directory != "custom" {
+			in.ACME.Directory = "letsencrypt"
+		}
+		if in.ACME.Directory == "custom" && !strings.HasPrefix(in.ACME.CustomURL, "https://") {
+			return errInvalid([]fieldError{{"acme.customUrl", "Enter the https:// address of the ACME directory."}}, "Check the certificate authority address.")
+		}
+		keep := func(newVal *string, oldSealed string, clear bool) {
+			switch {
+			case *newVal != "":
+				*newVal = m.seal(*newVal)
+			case clear:
+				*newVal = ""
+			default:
+				*newVal = oldSealed
+			}
+		}
+		keep(&in.OIDC.ClientSecret, old.OIDC.ClientSecret, false)
+		keep(&in.Backup.Passphrase, old.Backup.Passphrase, c.query("clearBackupPassphrase") == "1")
+		in.Backup.PassphraseSet, in.OIDC.ClientSecretSet = false, false
+		if err := m.saveSetting(c.r.Context(), m.db, "console", in); err != nil {
+			return err
+		}
+		c.audit("settings.update", "settings", "console", "Console settings", "Console settings changed")
+		return c.noContent()
+	})
+	m.route("GET", "/settings/engine", roleViewer, "Settings", "Global engine settings (draft)", func(c *ctx) error {
+		e := m.engineSettings(c.r.Context(), m.db)
+		e.CrowdSec.APIKeySet, e.CrowdSec.APIKey = e.CrowdSec.APIKey != "", ""
+		_, err := os.Stat(m.geoipPath())
+		return c.ok(map[string]any{"settings": e, "geoipInstalled": err == nil})
+	})
+	m.route("PUT", "/settings/geoip", roleAdmin, "Settings", "Install a country database (MaxMind or DB-IP .mmdb file)", func(c *ctx) error {
+		tmp := m.geoipPath() + ".upload"
+		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(f, http.MaxBytesReader(c.w, c.r.Body, 256<<20))
+		f.Close()
+		if err != nil {
+			os.Remove(tmp)
+			return err
+		}
+		db, err := maxminddb.Open(tmp)
+		if err != nil {
+			os.Remove(tmp)
+			return errBad("This is not a country database in .mmdb format.")
+		}
+		kind := db.Metadata.DatabaseType
+		db.Close()
+		if !strings.Contains(kind, "Country") && !strings.Contains(kind, "City") {
+			os.Remove(tmp)
+			return errBad("This database (%s) has no countries. Use a Country or City database.", truncate(kind, 60))
+		}
+		if err := os.Rename(tmp, m.geoipPath()); err != nil {
+			return err
+		}
+		c.audit("settings.geoip", "settings", "geoip", "Country database", "Country database installed ("+truncate(kind, 60)+")")
+		m.kick()
+		return c.ok(map[string]any{"type": kind})
+	})
+	m.route("DELETE", "/settings/geoip", roleAdmin, "Settings", "Remove the country database", func(c *ctx) error {
+		if m.engineSettings(c.r.Context(), m.db).GeoIP {
+			return errConflict("Turn country filtering off and publish before removing the database.")
+		}
+		os.Remove(m.geoipPath())
+		c.audit("settings.geoip", "settings", "geoip", "Country database", "Country database removed")
+		return c.noContent()
+	})
+	m.route("PUT", "/settings/engine", roleOperator, "Settings", "Change global engine settings (takes effect on publish)", func(c *ctx) error {
+		rctx := c.r.Context()
+		old := m.engineSettings(rctx, m.db)
+		in := old
+		in.CrowdSec.APIKey = ""
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+		if in.CrowdSec.APIKey != "" {
+			in.CrowdSec.APIKey = m.seal(in.CrowdSec.APIKey)
+		} else {
+			in.CrowdSec.APIKey = old.CrowdSec.APIKey
+		}
+		in.CrowdSec.APIKeySet = false
+		if in.TrustedProxies == nil {
+			in.TrustedProxies = []string{}
+		}
+		if in.GeoIP {
+			if _, err := os.Stat(m.geoipPath()); err != nil {
+				return errInvalid([]fieldError{{"geoip", "Upload a country database first."}}, "No country database is installed.")
+			}
+		}
+		d, err := m.loadDraft(rctx, m.db)
+		if err != nil {
+			return err
+		}
+		d.Engine = in
+		if ae := m.checkDump(d); ae != nil {
+			return ae
+		}
+		if err := m.saveSetting(rctx, m.db, "engine", in); err != nil {
+			return err
+		}
+		c.audit("settings.engine", "settings", "engine", "Engine settings", "Global engine settings changed (not yet published)")
+		m.hub.publish("config", nil)
+		return c.noContent()
+	})
+	m.route("GET", "/system/about", roleAny, "System", "Version, links and license", func(c *ctx) error {
+		return c.ok(map[string]any{"name": "Wabby", "version": version.Version, "build": version.Build, "copyright": version.Copyright,
+			"license": "MIT", "website": version.Website, "help": version.Help, "feedback": version.Feedback, "privacy": version.Privacy})
+	})
+}
+
+func versionString() string { return version.Version }

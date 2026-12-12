@@ -9,3 +9,11 @@ var Build = "dev"
 
 // Copyright is the line shown in About and in the footer of the website.
 const Copyright = "© 2026 Fahed Alhammadi. All rights reserved."
+
+// Links shown on the About screen. They point to the public project pages.
+const (
+	Website  = "https://fahed-alhammadi.github.io/wabby/"
+	Help     = "https://github.com/fahed-alhammadi/wabby#readme"
+	Feedback = "https://github.com/fahed-alhammadi/wabby/issues"
+	Privacy  = "https://fahed-alhammadi.github.io/wabby/privacy.html"
+)

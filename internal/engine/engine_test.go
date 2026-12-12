@@ -989,15 +989,15 @@ func TestHostAndAddressParsing(t *testing.T) {
 		want    string
 		trusted bool
 	}{
-		{req("1.2.3.4:5", "9.9.9.9"), "1.2.3.4", false},                  // untrusted peer: header ignored
-		{req("10.0.0.1:5", "9.9.9.9"), "9.9.9.9", true},                  // trusted peer
-		{req("10.0.0.1:5", "6.6.6.6, 9.9.9.9"), "9.9.9.9", true},         // the client can prepend anything; rightmost wins
-		{req("10.0.0.1:5", "9.9.9.9, 10.0.0.2"), "9.9.9.9", true},        // trusted hops are skipped
-		{req("10.0.0.1:5", "9.9.9.9", "10.0.0.2"), "9.9.9.9", true},      // several header lines
-		{req("10.0.0.1:5"), "10.0.0.1", true},                            // no header
-		{req("10.0.0.1:5", "garbage"), "10.0.0.1", true},                 // unparsable
-		{req("[::ffff:1.2.3.4]:5", "9.9.9.9"), "1.2.3.4", false},         // mapped IPv4
-		{req("10.0.0.1:5", "10.0.0.3, 10.0.0.2"), "10.0.0.3", true},      // all trusted: the farthest one
+		{req("1.2.3.4:5", "9.9.9.9"), "1.2.3.4", false},             // untrusted peer: header ignored
+		{req("10.0.0.1:5", "9.9.9.9"), "9.9.9.9", true},             // trusted peer
+		{req("10.0.0.1:5", "6.6.6.6, 9.9.9.9"), "9.9.9.9", true},    // the client can prepend anything; rightmost wins
+		{req("10.0.0.1:5", "9.9.9.9, 10.0.0.2"), "9.9.9.9", true},   // trusted hops are skipped
+		{req("10.0.0.1:5", "9.9.9.9", "10.0.0.2"), "9.9.9.9", true}, // several header lines
+		{req("10.0.0.1:5"), "10.0.0.1", true},                       // no header
+		{req("10.0.0.1:5", "garbage"), "10.0.0.1", true},            // unparsable
+		{req("[::ffff:1.2.3.4]:5", "9.9.9.9"), "1.2.3.4", false},    // mapped IPv4
+		{req("10.0.0.1:5", "10.0.0.3, 10.0.0.2"), "10.0.0.3", true}, // all trusted: the farthest one
 	}
 	for i, c := range cases {
 		got, tr := clientAddr(c.r, trusted)

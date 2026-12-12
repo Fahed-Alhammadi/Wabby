@@ -1,0 +1,121 @@
+// wabby-console is the control plane: the web interface, the API, the configuration database
+// and the certificate jobs. It is reachable on the local network only and never serves public
+// traffic; the engine keeps running when the console is stopped.
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/manager"
+	"github.com/fahed-alhammadi/wabby/internal/version"
+)
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	addr := flag.String("addr", env("WABBY_CONSOLE_ADDR", ":8080"), "address of the web interface")
+	dataDir := flag.String("data", env("WABBY_DATA_DIR", "/data/console"), "folder for the database, the master key and backups")
+	sitesDir := flag.String("sites", env("WABBY_SITES_DIR", "/sites"), "folder for website files (shared with the engine)")
+	mountsDir := flag.String("mounts", env("WABBY_MOUNTS_DIR", "/mounts"), "folder with the user's own mounted folders")
+	sock := flag.String("control", env("WABBY_CONTROL_SOCKET", "/run/wabby/control.sock"), "path of the engine's control socket")
+	logDir := flag.String("logs", env("WABBY_LOG_DIR", "/data/logs"), "the engine's log folder")
+	logLevel := flag.String("log-level", env("WABBY_LOG_LEVEL", "info"), "debug, info, warn or error")
+	flag.Parse()
+
+	var level slog.Level
+	_ = level.UnmarshalText([]byte(*logLevel))
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+
+	switch flag.Arg(0) {
+	case "version":
+		fmt.Printf("wabby-console %s (%s)\n", version.Version, version.Build)
+		return
+	case "healthcheck":
+		port := (*addr)[strings.LastIndex(*addr, ":")+1:]
+		c := http.Client{Timeout: 5 * time.Second}
+		resp, err := c.Get("http://127.0.0.1:" + port + "/api/healthz")
+		if err != nil || resp.StatusCode != 200 {
+			fmt.Fprintln(os.Stderr, "unhealthy")
+			os.Exit(1)
+		}
+		fmt.Println("healthy")
+		return
+	}
+
+	if err := manager.ApplyPendingRestore(*dataDir, *sitesDir, func(msg string) { log.Info(msg) }); err != nil {
+		log.Error("a prepared restore could not be applied", "error", err.Error())
+		os.Exit(1)
+	}
+	var trusted []string
+	for _, p := range strings.Split(os.Getenv("WABBY_TRUSTED_PROXIES"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			trusted = append(trusted, p)
+		}
+	}
+	restart := make(chan struct{}, 1)
+	opt := manager.Options{Addr: *addr, DataDir: *dataDir, SitesDir: *sitesDir, MountsDir: *mountsDir, ControlSocket: *sock, LogDir: *logDir,
+		AdminUsername: os.Getenv("WABBY_ADMIN_USERNAME"), AdminPassword: os.Getenv("WABBY_ADMIN_PASSWORD"), TrustedProxies: trusted, Logger: log,
+		OnRestart: func() {
+			select {
+			case restart <- struct{}{}:
+			default:
+			}
+		}}
+	m, err := manager.New(opt)
+	if err != nil {
+		log.Error("cannot start", "error", err.Error())
+		os.Exit(1)
+	}
+
+	if flag.Arg(0) == "reset-password" {
+		// Recovery for a locked-out administrator: run inside the container, type the new password.
+		user := flag.Arg(1)
+		if user == "" {
+			fmt.Fprintln(os.Stderr, "usage: wabby-console reset-password <username>   (the new password is read from standard input)")
+			os.Exit(2)
+		}
+		fmt.Fprint(os.Stderr, "New password: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err := m.ResetPassword(context.Background(), user, strings.TrimRight(line, "\r\n")); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			m.Close()
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "Password changed. Two-factor sign-in was turned off for this user and all their sessions were ended.")
+		m.Close()
+		return
+	}
+
+	if err := m.Start(); err != nil {
+		log.Error("cannot listen", "address", *addr, "error", err.Error())
+		os.Exit(1)
+	}
+	log.Info("wabby-console is ready", "version", version.Version, "address", *addr)
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case <-sig:
+		log.Info("shutting down")
+	case <-restart:
+		// A restore was prepared. Exiting lets the container runtime start the console again,
+		// and the restore is applied before the database is opened.
+		log.Info("restarting to apply the restore")
+	}
+	m.Close()
+}

@@ -313,13 +313,13 @@ func TestBots(t *testing.T) {
 		s.Global.BotLists = config.BotLists{Version: "t", AICrawlers: []string{"GPTBot", "ClaudeBot"}, Scanners: []string{"sqlmap", "nikto", "Scanner"}}
 	}))
 	cases := map[string]int{
-		"Mozilla/5.0 (Macintosh) Safari/605.1.15":            200,
-		"Mozilla/5.0 (compatible; GPTBot/1.2)":               403,
-		"sqlmap/1.7":                                         403,
-		"my badbot 2.0":                                      403,
-		"FriendlyScanner/1.0":                                200,
-		"Cloudy/1.20 (iOS)":                                  200,
-		"Microsoft-WebDAV-MiniRedir/10.0":                    200,
+		"Mozilla/5.0 (Macintosh) Safari/605.1.15": 200,
+		"Mozilla/5.0 (compatible; GPTBot/1.2)":    403,
+		"sqlmap/1.7":                              403,
+		"my badbot 2.0":                           403,
+		"FriendlyScanner/1.0":                     200,
+		"Cloudy/1.20 (iOS)":                       200,
+		"Microsoft-WebDAV-MiniRedir/10.0":         200,
 	}
 	for ua, want := range cases {
 		if resp, _ := te.get("http://s.test/", "User-Agent", ua); resp.StatusCode != want {

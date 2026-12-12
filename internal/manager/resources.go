@@ -597,7 +597,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			json.Unmarshal(old.Data, &prev)
 			r.CreatedBy = prev.CreatedBy
 		}
-		name, v = r.CIDR+" "+r.Action+" "+r.SiteID, &r
+		name, v = strings.TrimSpace(r.CIDR+" "+r.Action+" "+r.SiteID), &r
 	case kindDNS:
 		var d DNSProviderRes
 		if err := json.Unmarshal(clean, &d); err != nil {

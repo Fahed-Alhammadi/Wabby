@@ -3,7 +3,7 @@ VERSION ?= 0.1.0
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 
-.PHONY: all web build test lint images smoke
+.PHONY: all web build test lint images smoke run
 
 all: web build
 
@@ -19,7 +19,7 @@ test:           ## run every test with the race detector
 
 lint:           ## the checks CI runs besides the tests
 	test -z "$$(gofmt -l cmd internal)"
-	shellcheck docker/entrypoint.sh
+	shellcheck docker/entrypoint.sh tests/smoke.sh scripts/run-local.sh
 	cd web && pnpm typecheck
 
 images:         ## build both container images locally
@@ -27,3 +27,5 @@ images:         ## build both container images locally
 	docker build -f docker/Dockerfile.console --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) -t wabby-console:local .
 smoke:          ## container smoke test (needs `make images` first)
 	tests/smoke.sh wabby-engine:local wabby-console:local
+run:            ## run engine and console on this machine without Docker (see scripts/run-local.sh)
+	scripts/run-local.sh

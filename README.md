@@ -191,6 +191,7 @@ web/                  the web interface (React)
 docker/               Dockerfiles and the entrypoint
 docs/                 architecture decisions and the implementation status
 tests/                container smoke test
+scripts/              run-local.sh: engine and console without Docker
 Website/              the project website (GitHub Pages)
 screenshots/          screenshots used here and on the website
 ```
@@ -206,7 +207,15 @@ make lint       # gofmt, shellcheck, TypeScript
 make images     # both container images
 ```
 
-To work on the web interface with live reload, start an engine and a console locally, then run `pnpm dev` in `web/` (it forwards `/api` to `http://127.0.0.1:8090`; set `WABBY_DEV_API` for another address).
+To run Wabby on your machine without Docker (data goes to `./.dev`):
+
+```bash
+WABBY_ADMIN_PASSWORD='YOUR_OWN_LONG_PASSWORD' make run
+```
+
+The console is then at `http://127.0.0.1:8090`, websites at ports 8080 and 8443. The password is only needed the first time.
+
+To work on the web interface with live reload, keep that running and start `pnpm dev` in `web/` (it forwards `/api` to `http://127.0.0.1:8090`; set `WABBY_DEV_API` for another address).
 
 ## Known limitations
 

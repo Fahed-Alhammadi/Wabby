@@ -80,7 +80,7 @@ Not covered: there are **no automated browser tests**. Forms other than the wiza
 
 ## `wabby-cli`
 
-Run by hand against a running console: `status`, `validate`, `revisions`, `cert status`, `version`, `config export`. Not run: `config apply`, `publish`, `rollback`, `backup create`, `backup restore` (their API endpoints are covered by the manager tests). The CLI has no tests of its own.
+Run by hand against a running console on 13 December 2026: `status`, `validate`, `config export`, `config apply`, `publish`, `revisions`, `rollback`, `cert status`, `backup verify` (right and wrong passphrase), `version`. The CLI has no automated tests of its own.
 
 ## Containers
 

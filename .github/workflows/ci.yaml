@@ -60,7 +60,7 @@ jobs:
           docker compose config --quiet
           rm .env
       - name: Shell scripts
-        run: shellcheck docker/entrypoint.sh tests/smoke.sh
+        run: shellcheck docker/entrypoint.sh tests/smoke.sh scripts/run-local.sh
       - name: Build both images
         run: |
           docker build -f docker/Dockerfile.engine  -t wabby-engine:local .

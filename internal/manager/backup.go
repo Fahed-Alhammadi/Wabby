@@ -785,3 +785,20 @@ func (m *Manager) scheduledBackup(ctx context.Context, st Settings) {
 		return nil
 	})
 }
+
+// BackupInfo is what a backup file says about itself once it has been read completely.
+type BackupInfo struct {
+	CreatedAt string
+	Version   string
+	Sites     bool
+}
+
+// VerifyBackupFile decrypts and reads a whole backup file without writing anything. It is what
+// the command-line tool uses to check a backup away from the server.
+func VerifyBackupFile(file, passphrase string) (*BackupInfo, error) {
+	man, err := readBackup(file, passphrase, "", "")
+	if err != nil {
+		return nil, err
+	}
+	return &BackupInfo{CreatedAt: man.CreatedAt, Version: man.Version, Sites: man.Sites}, nil
+}

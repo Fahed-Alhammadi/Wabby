@@ -56,6 +56,9 @@ type Engine struct {
 	ipRules    *ipRuleStore
 	bans       *banList
 	geo        *geoDB
+	limiter    *tokenLimiter
+	eventGate  *tokenLimiter
+	perIP      *perIPCounter
 
 	applyMu       sync.Mutex
 	inFlight      atomic.Int64
@@ -92,7 +95,7 @@ func New(opt Options) (*Engine, error) {
 	e := &Engine{opt: opt, log: opt.Logger, instance: hex.EncodeToString(id[:]),
 		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(),
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
-		bans: newBanList(), geo: &geoDB{}, startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
+		bans: newBanList(), geo: &geoDB{}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
 
 	var certs []config.Certificate

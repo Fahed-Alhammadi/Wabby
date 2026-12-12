@@ -2,24 +2,16 @@ package engine
 
 import (
 	"log/slog"
+	"net/netip"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 )
-
-type ipRuleStore struct{}
-
-func newIPRuleStore() *ipRuleStore                    { return &ipRuleStore{} }
-func (s *ipRuleStore) set(rules []config.IPRule) error { return nil }
-
-type banList struct{}
-
-func newBanList() *banList    { return &banList{} }
-func (b *banList) count() int { return 0 }
 
 type geoDB struct{}
 
 func (g *geoDB) load(path string, log *slog.Logger) {}
 func (g *geoDB) loaded() bool                       { return false }
+func (g *geoDB) country(ip netip.Addr) string       { return "" }
 
 type http3Server struct{}
 
@@ -34,6 +26,6 @@ func (m *streamManager) closeAll()                                   {}
 
 type crowdsecClient struct{}
 
-func (e *Engine) reconcileCrowdSec(cfg *config.CrowdSec) {}
+func (c *crowdsecClient) blocked(ip netip.Addr) bool { return false }
 
-func (e *Engine) controlExtra(mux interface{}) {}
+func (e *Engine) reconcileCrowdSec(cfg *config.CrowdSec) {}

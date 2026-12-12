@@ -153,6 +153,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // finish writes the access log entry and the metrics for one request. It runs even when the
 // handler aborts.
 func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start time.Time) {
+	for _, f := range info.done {
+		f()
+	}
 	status := rec.status
 	if status == 0 {
 		status = http.StatusOK

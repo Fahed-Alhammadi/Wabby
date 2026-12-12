@@ -35,6 +35,7 @@ type reqInfo struct {
 	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth
 	Country        string
 	BytesIn        int64
+	done           []func()
 }
 
 func infoFrom(r *http.Request) *reqInfo {

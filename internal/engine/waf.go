@@ -1,0 +1,202 @@
+package engine
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	coreruleset "github.com/corazawaf/coraza-coreruleset/v4"
+	"github.com/corazawaf/coraza/v3"
+	"github.com/corazawaf/coraza/v3/types"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
+)
+
+// wafRT is one compiled Coraza instance with the OWASP Core Rule Set.
+type wafRT struct {
+	waf   coraza.WAF
+	cfg   *config.WAF
+	block bool
+}
+
+// CRSVersion is the Core Rule Set release built into this binary.
+const CRSVersion = "4.25.0"
+
+// buildWAF compiles the rule set for a profile. Compiling happens before activation, so a bad
+// exclusion can never take a running site down.
+func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
+	c := &p.WAF
+	var d strings.Builder
+	d.WriteString("Include @coraza.conf-recommended\n")
+	if c.Mode == "block" {
+		d.WriteString("SecRuleEngine On\n")
+	} else {
+		d.WriteString("SecRuleEngine DetectionOnly\n")
+	}
+	d.WriteString("SecRequestBodyAccess On\nSecResponseBodyAccess Off\nSecAuditEngine Off\n")
+	fmt.Fprintf(&d, "SecRequestBodyLimit %d\nSecRequestBodyInMemoryLimit %d\nSecRequestBodyLimitAction ProcessPartial\n",
+		c.BodyLimitBytes, c.BodyLimitBytes)
+	d.WriteString("Include @crs-setup.conf.example\n")
+	fmt.Fprintf(&d, "SecAction \"id:1000001,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level=%d,setvar:tx.detection_paranoia_level=%d\"\n",
+		c.ParanoiaLevel, c.ParanoiaLevel)
+	fmt.Fprintf(&d, "SecAction \"id:1000002,phase:1,pass,t:none,nolog,setvar:tx.inbound_anomaly_score_threshold=%d\"\n", c.InboundThreshold)
+	for i, ex := range c.Exclusions {
+		fmt.Fprintf(&d, "SecRule REQUEST_URI \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",
+			ex.PathPrefix, 1001000+i, ex.RuleID)
+	}
+	d.WriteString("Include @owasp_crs/*.conf\n")
+	for _, id := range c.DisabledRules {
+		fmt.Fprintf(&d, "SecRuleRemoveById %d\n", id)
+	}
+	w, err := coraza.NewWAF(coraza.NewWAFConfig().WithRootFS(coreruleset.FS).WithDirectives(d.String()))
+	if err != nil {
+		return nil, fmt.Errorf("firewall rules do not compile: %v", err)
+	}
+	return &wafRT{waf: w, cfg: c, block: c.Mode == "block"}, nil
+}
+
+// check inspects one request. It returns false when the request was blocked and answered.
+func (w *wafRT) check(rw http.ResponseWriter, r *http.Request, info *reqInfo, p *policyRT) bool {
+	tx := w.waf.NewTransactionWithID(info.ID)
+	defer func() {
+		tx.ProcessLogging()
+		tx.Close()
+	}()
+	if tx.IsRuleEngineOff() {
+		return true
+	}
+	peer := peerAddr(r.RemoteAddr)
+	client := info.ClientIP.String()
+	if !info.ClientIP.IsValid() {
+		client = peer.String()
+	}
+	tx.ProcessConnection(client, 0, "", 0)
+	tx.ProcessURI(r.URL.String(), r.Method, r.Proto)
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			tx.AddRequestHeader(k, v)
+		}
+	}
+	if r.Host != "" {
+		tx.AddRequestHeader("Host", r.Host)
+		tx.SetServerName(r.Host)
+	}
+	for _, te := range r.TransferEncoding {
+		tx.AddRequestHeader("Transfer-Encoding", te)
+	}
+	it := tx.ProcessRequestHeaders()
+
+	// Upgraded connections (WebSocket) and bodiless requests have nothing more to inspect.
+	// Frames sent after an upgrade are not HTTP and are never seen by the firewall.
+	if it == nil && r.Body != nil && r.Body != http.NoBody && r.Header.Get("Upgrade") == "" {
+		limit := w.cfg.BodyLimitBytes
+		oversize := r.ContentLength > limit
+		var buf []byte
+		if !oversize {
+			var err error
+			buf, err = io.ReadAll(io.LimitReader(r.Body, limit+1))
+			if err != nil {
+				var mbe *http.MaxBytesError
+				if asMaxBytes(err, &mbe) {
+					plainError(rw, r, http.StatusRequestEntityTooLarge, "")
+				} else {
+					plainError(rw, r, http.StatusBadRequest, "")
+				}
+				return false
+			}
+			oversize = int64(len(buf)) > limit
+		}
+		switch {
+		case oversize && w.cfg.OversizeAction == "reject":
+			p.emit(r, info, "waf", "block", "notice", "body-limit",
+				"Request body is larger than the inspection limit of "+strconv.FormatInt(limit, 10)+" bytes", true)
+			p.deny(rw, r, info, "block", http.StatusRequestEntityTooLarge, "")
+			return false
+		case oversize:
+			// The body is passed on without inspection and the log says so.
+			info.Shield = "waf-skip"
+			if buf != nil {
+				r.Body = struct {
+					io.Reader
+					io.Closer
+				}{io.MultiReader(bytes.NewReader(buf), r.Body), r.Body}
+			}
+		default:
+			var err error
+			if it, _, err = tx.WriteRequestBody(buf); err == nil && it == nil {
+				it, err = tx.ProcessRequestBody()
+			}
+			if err != nil {
+				plainError(rw, r, http.StatusBadRequest, "")
+				return false
+			}
+			r.Body = io.NopCloser(bytes.NewReader(buf))
+		}
+	} else if it == nil {
+		it, _ = tx.ProcessRequestBody()
+	}
+
+	rules, msg, hit := summarize(tx.MatchedRules())
+	if it == nil && !hit {
+		return true
+	}
+	if it != nil && w.block {
+		p.emit(r, info, "waf", "block", "warning", rules, msg, false)
+		code := it.Status
+		if code < 400 {
+			code = http.StatusForbidden
+		}
+		p.deny(rw, r, info, "block", code, "")
+		return false
+	}
+	if info.Shield == "" {
+		info.Shield = "detect"
+	}
+	p.emit(r, info, "waf", "detect", "notice", rules, msg, false)
+	return true
+}
+
+func asMaxBytes(err error, target **http.MaxBytesError) bool {
+	for err != nil {
+		if m, ok := err.(*http.MaxBytesError); ok {
+			*target = m
+			return true
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}
+
+// summarize turns the matched rules into the ids and message of an event. hit is true when the
+// request crossed the anomaly threshold (rule 949110) even though detection mode let it pass.
+// Request bodies and credentials never appear: only rule ids and the rules' own messages.
+func summarize(matched []types.MatchedRule) (ids, msg string, hit bool) {
+	var list []string
+	for _, m := range matched {
+		id := m.Rule().ID()
+		if id == 949110 || id == 949111 {
+			hit = true
+			continue
+		}
+		if id >= 1000000 || id < 910000 || m.Message() == "" {
+			continue // setup and bookkeeping rules
+		}
+		if len(list) < 6 {
+			list = append(list, strconv.Itoa(id))
+		}
+		if msg == "" {
+			msg = m.Message()
+		}
+	}
+	if msg == "" {
+		msg = "Anomaly score threshold exceeded"
+	}
+	return strings.Join(list, ","), msg, hit
+}

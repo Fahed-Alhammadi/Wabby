@@ -1,0 +1,106 @@
+# Implementation status
+
+Version 0.1.0. Last checked: 13 December 2026.
+
+This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
+
+## How to repeat the checks
+
+| Check | Command | Result on 13 December 2026 |
+| --- | --- | --- |
+| Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1) |
+| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass |
+| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh` | clean |
+| Compose files | `cp .env.example .env && docker compose config -q` | valid |
+| Containers | `make images && make smoke` | pass (linux/arm64, Docker in Colima) |
+
+The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
+
+## Engine
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Host and path routing, unknown hosts | tested | `TestTwoDomainsStaticProxyAndMixed`, `TestRouting`, `TestUnknownHostIsNeutral` |
+| Static files, ranges, compression, SPA fallback, traversal protection | tested | `TestStaticFiles`, `TestSPAFallback`, `TestMalformedRequests` |
+| Reverse proxy, forwarded headers, trusted proxies | tested | `TestProxyForwarding`, `TestProxyTrustedProxyChain`, `TestProxyFailures` |
+| WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
+| Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
+| TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
+| HTTP/3 | tested | `TestHTTP3` |
+| Redirects | tested | `TestRelativeRedirectStaysOnHost`, `TestRouting` |
+| TCP, UDP, TLS passthrough by server name | tested | `TestTCPStreams`, `TestUDPStream`, `TestTLSPassthroughByServerName` |
+| PHP through FastCGI | tested against a FastCGI server written for the test, not against php-fpm | `TestFastCGI` |
+| Atomic configuration switch, refusal of a bad one, last good on restart | tested | `TestInvalidConfigIsRejectedAndOldStays`, `TestSwapUnderTraffic`, `TestLastGoodSurvivesRestart` |
+| Control socket | tested | `TestControlSocket` |
+| Access log, statistics | tested | `TestLogsAndStats` |
+| Firewall (Coraza, OWASP Core Rule Set) | tested | `TestWAF`; manual run: SQL injection, XSS, path traversal and command injection each answered 403 |
+| Rate limits, connection limits, automatic bans | tested | `TestRateLimitAndAutoBan`, `TestPerClientConcurrency`, `TestTokenLimiterIsBounded` |
+| IP rules, country rules, bot rules | tested (country rules with a database generated in the test) | `TestIPRules`, `TestIPDenyRuleBlocks`, `TestGeoIP`, `TestBots` |
+| Sign-in in front of a site: basic auth, forward-auth | tested against a test auth server, not against Authelia or Authentik | `TestBasicAuth`, `TestForwardAuth` |
+| Security headers, CORS | tested | `TestSecurityHeadersAndCORS` |
+| CrowdSec decisions | tested against a test server that speaks the decision API, not against a real CrowdSec | `TestCrowdSecDecisions` |
+
+## Console
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| First administrator from `.env`, example password refused | tested | `TestFirstRunRefusesExamplePassword`, container smoke test |
+| Sign-in, sessions, CSRF, lockout, Secure cookie only over HTTPS | tested | `TestSignInSessionAndCSRF`, `TestSignInLockout`, `TestSecureCookieBehindTrustedProxy`, container smoke test |
+| Roles, API tokens | tested | `TestRolesAndTokens` |
+| Two-factor sign-in | tested | `TestTwoFactor` |
+| Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
+| Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
+| Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |
+| File manager, ZIP upload, releases | tested | `TestSiteFilesAndReleases` |
+| Certificates: internal CA, import, renewal logic, validation of requests | tested | `TestCertificates` |
+| Certificates: issuing from an ACME service | **not tested end to end** | The request path is tested up to the call into lego. No certificate has been issued from Let's Encrypt, its staging service or a local ACME server yet. |
+| DNS-01 through Cloudflare | **not tested end to end** | Needs a real zone and token. |
+| IP rules that act at once, security events | tested | `TestIPRulesAndSecurityEvents` |
+| Secrets never returned by the API | tested | `TestSecretsStayInside` |
+| Backups: create, verify, restore | tested | `TestBackupVerifyRestore` |
+| Notifications: webhook, ntfy | tested against test servers | `TestNotificationChannels` |
+| Notifications: email | **not tested against a mail server** | The message is built and sent with `net/smtp`; no delivery was observed. |
+| Importers: Nginx Proxy Manager, Traefik, Caddy | tested with sample files written for the tests, not with exports from real installations | `TestImporters` |
+| Export and import of the configuration | tested | `TestExportImportRoundTrip`; manual run with `wabby-cli config export` |
+| Country database upload | tested | `TestCountryDatabaseUpload` |
+| API document, health | tested | `TestAPIDocumentAndHealth` |
+| Git deploy | tested by hand, no automated test | Manual run on 13 December 2026: a small public repository was fetched over HTTPS, became release 2 ("Commit 7fd1a60"), was made live and served by the engine, then release 1 was made live again. The webhook trigger was not exercised. |
+| Alerts (certificate expiry, engine offline, upstream down, repeated sign-in failures) | partly tested | Certificate and channel paths are covered by the tests above; the other alert kinds were not triggered in a test. |
+
+## Web interface
+
+Checked by hand in a browser against a running engine and console with sample data (13 December 2026):
+
+- All 39 routes render with their heading and without JavaScript errors.
+- Sign-in, the new website wizard, review and publish, the resulting site served by the engine.
+- Dark and light theme, and a phone-sized viewport for the dashboard.
+
+Not covered: there are **no automated browser tests**. Forms other than the wizard were exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reachable controls) but not audited with a tool.
+
+## `wabby-cli`
+
+Run by hand against a running console: `status`, `validate`, `revisions`, `cert status`, `version`, `config export`. Not run: `config apply`, `publish`, `rollback`, `backup create`, `backup restore` (their API endpoints are covered by the manager tests). The CLI has no tests of its own.
+
+## Containers
+
+`tests/smoke.sh`, run on 13 December 2026 with the project's `docker-compose.yaml` and the hardened flags:
+
+- the example password is refused; a real one creates the administrator
+- both main processes run as user 1000 with an empty capability set and `no-new-privileges`
+- both health checks report healthy
+- sign-in over plain HTTP; the cookie is not marked Secure
+- a website is created and published, then served over HTTP and over HTTPS with a certificate from the internal CA
+- a script-injection request is answered 403
+- the engine keeps serving with the console stopped, and after its own restart while the console is stopped
+- `wabby-console reset-password` through `docker exec`
+
+Only linux/arm64 was run. The release workflow also builds linux/amd64; that image has not been started yet.
+
+## Not built
+
+Listed in the README under Known limitations: DNS providers other than Cloudflare, build steps in Git deploy, clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
+
+## CI and release
+
+The workflows in `.github/workflows` have never run: the project has no GitHub repository yet. Their YAML parses and the commands in `ci.yaml` were run locally with the results above. `container.yaml` (multi-architecture build, SBOM, provenance, tag promotion) and `pages.yaml` are unproven until the first push and the first tag.

@@ -1,0 +1,14 @@
+# Architecture decisions
+
+Short records of decisions that are expensive to change. Add a new numbered file for a new decision; do not rewrite an old one, mark it superseded.
+
+| No. | Decision |
+| --- | --- |
+| [0001](0001-two-processes.md) | Engine and console are separate processes and images |
+| [0002](0002-control-channel.md) | The control channel is a Unix socket with full-snapshot apply |
+| [0003](0003-configuration-storage.md) | Configuration is stored as typed resources with drafts and revisions |
+| [0004](0004-libraries.md) | Which libraries are used, and what is written in-house |
+| [0005](0005-certificates.md) | The console owns certificates; the engine only receives them |
+| [0006](0006-crash-recovery.md) | Last-known-good configuration and restart behaviour |
+| [0007](0007-secrets.md) | Secrets are encrypted with a key Wabby creates itself |
+| [0008](0008-container-user.md) | Containers start as root and drop to PUID:PGID |

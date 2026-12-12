@@ -1,0 +1,51 @@
+Wabby
+Copyright (c) 2026 Fahed Alhammadi
+
+Wabby is released under the MIT License (see LICENSE).
+
+It includes or is built with the following third-party software. Each remains
+under its own license; the full texts are in the linked repositories and are
+included in the module cache used to build the release.
+
+Go modules (built into wabby-engine, wabby-console, wabby-cli)
+
+  Coraza v3                      Apache-2.0     https://github.com/corazawaf/coraza
+  OWASP Core Rule Set (for
+    Coraza) v4                   Apache-2.0     https://github.com/corazawaf/coraza-coreruleset
+  lego v4                        MIT            https://github.com/go-acme/lego
+  quic-go                        MIT            https://github.com/quic-go/quic-go
+  maxminddb-golang v2            ISC            https://github.com/oschwald/maxminddb-golang
+  modernc.org/sqlite             BSD-3-Clause   https://gitlab.com/cznic/sqlite
+  go.yaml.in/yaml v3             MIT and Apache-2.0   https://github.com/yaml/go-yaml
+  golang.org/x/crypto, x/net     BSD-3-Clause   https://go.googlesource.com
+  The Go standard library        BSD-3-Clause   https://go.dev
+
+  These modules bring further modules with them. `go list -m all` prints the
+  complete list for a given commit, and the SBOM attached to each release image
+  lists every one with its version and license.
+
+Web interface (built into wabby-console)
+
+  React, React DOM               MIT            https://react.dev
+  React Router                   MIT            https://reactrouter.com
+  TanStack Query                 MIT            https://tanstack.com/query
+  Apache ECharts                 Apache-2.0     https://echarts.apache.org
+  Lucide icons                   ISC            https://lucide.dev
+  Tailwind CSS                   MIT            https://tailwindcss.com
+  Inter typeface (Fontsource)    OFL-1.1        https://rsms.me/inter
+  qrcode-generator               MIT            https://github.com/kazuhikoarase/qrcode-generator
+
+Container images
+
+  Alpine Linux and its packages (ca-certificates, tzdata, util-linux setpriv,
+  and git in the console image), each under its own license.
+  https://alpinelinux.org
+
+Not included
+
+  Wabby does not bundle a country (GeoIP) database. One you upload yourself
+  stays under the license of its publisher.
+
+Wabby is an independent project. It is not affiliated with or endorsed by the
+projects named above, by Let's Encrypt, Cloudflare, CrowdSec or any other
+service it can talk to.

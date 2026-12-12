@@ -3,7 +3,7 @@ VERSION ?= 0.1.0
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 
-.PHONY: all web build test lint images
+.PHONY: all web build test lint images smoke
 
 all: web build
 
@@ -25,3 +25,5 @@ lint:           ## the checks CI runs besides the tests
 images:         ## build both container images locally
 	docker build -f docker/Dockerfile.engine  --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) -t wabby-engine:local .
 	docker build -f docker/Dockerfile.console --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) -t wabby-console:local .
+smoke:          ## container smoke test (needs `make images` first)
+	tests/smoke.sh wabby-engine:local wabby-console:local

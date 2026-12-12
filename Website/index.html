@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wabby: self-hosted web server, reverse proxy and security gateway</title>
+<meta name="description" content="Wabby is a self-hosted web server, reverse proxy and security gateway with a web interface. Websites, automatic HTTPS and a web application firewall, started with Docker Compose.">
+<meta name="theme-color" content="#0b1220">
+<meta property="og:title" content="Wabby: Serve. Route. Protect.">
+<meta property="og:description" content="A self-hosted web server, reverse proxy and security gateway with a web interface.">
+<meta property="og:image" content="https://fahed-alhammadi.github.io/wabby/assets/dashboard.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="favicon.svg" alt="" width="30" height="30">Wabby</a>
+    <nav class="main" aria-label="Main">
+      <a class="opt" href="#features">Features</a>
+      <a class="opt" href="#how">How it works</a>
+      <a class="opt" href="#screens">Screenshots</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/fahed-alhammadi/wabby">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <h1>Serve. Route. <span>Protect.</span></h1>
+    <p class="lead">Wabby is a web server, reverse proxy and security gateway for your own server. Start it with Docker Compose, open the console in a browser, and set up websites, HTTPS and protection from there.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install with Docker</a>
+      <a class="btn" href="https://github.com/fahed-alhammadi/wabby">View on GitHub</a>
+    </div>
+    <ul class="facts">
+      <li>Open source, MIT License</li>
+      <li>No telemetry</li>
+      <li>Its own engine, written in Go</li>
+    </ul>
+    <div class="shot flush"><img src="assets/dashboard.png" width="1680" height="1050" alt="The Wabby dashboard: requests, blocked threats, certificates and upstream health"></div>
+  </div>
+</div>
+
+<section class="alt" id="features">
+  <div class="wrap">
+    <h2>One place for everything in front of your apps</h2>
+    <p class="sub">What usually takes a web server, a proxy manager, a certificate tool and a firewall, with one configuration you can review and roll back.</p>
+    <div class="three">
+      <div>
+        <h3>Serve</h3>
+        <h4>Websites and proxies</h4>
+        <ul>
+          <li>Static sites and single-page apps</li>
+          <li>Reverse proxy with HTTP/2 and HTTP/3</li>
+          <li>WebSocket, server-sent events, gRPC</li>
+          <li>Load balancing with health checks</li>
+          <li>PHP, redirects, TCP and UDP forwarding</li>
+          <li>Upload files, or deploy from Git</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Route</h3>
+        <h4>HTTPS without the work</h4>
+        <ul>
+          <li>Let's Encrypt certificates, renewed for you</li>
+          <li>Wildcards through DNS validation</li>
+          <li>A built-in authority for local names</li>
+          <li>Your own certificates, mutual TLS</li>
+          <li>Expiry warnings before it matters</li>
+          <li>Import from Nginx Proxy Manager, Traefik, Caddy</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Protect</h3>
+        <h4>Shield</h4>
+        <ul>
+          <li>Firewall with the OWASP Core Rule Set</li>
+          <li>Rate limits and automatic bans</li>
+          <li>IP, country and bot rules</li>
+          <li>Sign-in in front of any website</li>
+          <li>Security headers per profile</li>
+          <li>Monitor first, then block</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="split">
+      <div class="text">
+        <h2>A website in five steps</h2>
+        <p>Choose what to serve, enter the domain, choose HTTPS and a security profile. Wabby checks the whole configuration before anything goes live.</p>
+        <p>Changes collect in a draft. You see a diff, publish in one step, and can go back to any earlier revision.</p>
+      </div>
+      <div class="shot"><img loading="lazy" src="assets/new-website.png" width="1680" height="1050" alt="The new website wizard"></div>
+    </div>
+    <div class="split rev">
+      <div class="text">
+        <h2>See what was blocked, and why</h2>
+        <p>Every request the protection acted on is listed with the rule that matched. A false alarm becomes an exclusion with one click, from the event itself.</p>
+        <p>Start a new app in monitor mode. Switch to blocking when the list is quiet.</p>
+      </div>
+      <div class="shot"><img loading="lazy" src="assets/security-events.png" width="1680" height="1050" alt="Security events with blocked SQL injection and path traversal attempts"></div>
+    </div>
+    <div class="split">
+      <div class="text">
+        <h2>Know your traffic</h2>
+        <p>Requests, response times, status codes, top pages and visitors per website. A live access log with filters. Counted on your server and kept there.</p>
+      </div>
+      <div class="shot"><img loading="lazy" src="assets/insights.png" width="1680" height="1050" alt="Traffic statistics"></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="how">
+  <div class="wrap">
+    <h2>The console can stop. Your websites do not.</h2>
+    <p class="sub">Wabby runs as two containers. The one facing the internet is small and has no database, no web interface and no accounts.</p>
+    <div class="flow">
+      <div class="box">
+        <h3>wabby-engine</h3>
+        <p>Listens on ports 80 and 443. Serves, proxies, terminates TLS and runs the firewall.</p>
+        <p>Keeps the last configuration that worked and starts with it, even when the console is away.</p>
+      </div>
+      <div class="link">private socket<br>never on the network</div>
+      <div class="box">
+        <h3>wabby-console</h3>
+        <p>The web interface and API. Holds the database, certificates, backups and statistics.</p>
+        <p>Sends the engine a complete, checked configuration. A configuration the engine refuses changes nothing.</p>
+      </div>
+    </div>
+    <ul class="plain" style="margin-top:44px">
+      <li><b>Runs without root.</b> Both containers drop to your user with no Linux capabilities.</li>
+      <li><b>No secrets to generate.</b> Wabby creates its own keys on first start.</li>
+      <li><b>Encrypted backups.</b> Scheduled or by hand, with restore.</li>
+      <li><b>Accounts done properly.</b> Roles, two-factor sign-in, single sign-on, audit log.</li>
+      <li><b>API and command line.</b> Everything the console does, <code>wabby-cli</code> can do.</li>
+      <li><b>Nothing phones home.</b> No telemetry and no update checks.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="sub">You need Docker with the Compose plugin. Two short files, one password to choose.</p>
+    <ol class="steps">
+      <li><div>
+        <b>Get the files</b>
+        <p>The compose file and an example <code>.env</code>.</p>
+<pre><code>mkdir wabby &amp;&amp; cd wabby
+curl -fsSLO https://raw.githubusercontent.com/fahed-alhammadi/wabby/main/docker-compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/fahed-alhammadi/wabby/main/.env.example</code></pre>
+      </div></li>
+      <li><div>
+        <b>Choose your password</b>
+        <p>Edit <code>.env</code>. Wabby does not start with the example password.</p>
+<pre><code>PUID=1000
+PGID=1000
+WABBY_ADMIN_USERNAME=admin
+WABBY_ADMIN_PASSWORD=YOUR_OWN_LONG_PASSWORD</code></pre>
+      </div></li>
+      <li><div>
+        <b>Start</b>
+        <p>Then open <code>http://YOUR_SERVER:8090</code> and follow Getting started.</p>
+<pre><code>docker compose up -d</code></pre>
+      </div></li>
+    </ol>
+    <p class="sub" style="margin:36px 0 0">Wabby is at version 0.1. Read the <a href="https://github.com/fahed-alhammadi/wabby#known-limitations">known limitations</a> before you rely on it.</p>
+  </div>
+</section>
+
+<section class="alt" id="screens">
+  <div class="wrap">
+    <h2>Screenshots</h2>
+    <p class="sub">Taken from a running installation. Dark and light, desktop and phone.</p>
+    <div class="gallery">
+      <figure><div class="shot"><img loading="lazy" src="assets/websites.png" width="1680" height="1050" alt="List of websites"></div><figcaption>Websites, with HTTPS and protection at a glance</figcaption></figure>
+      <figure><div class="shot"><img loading="lazy" src="assets/shield.png" width="1680" height="1050" alt="Shield overview"></div><figcaption>Shield: what was allowed, blocked and banned</figcaption></figure>
+      <figure><div class="shot"><img loading="lazy" src="assets/certificates.png" width="1680" height="1050" alt="Certificates"></div><figcaption>Certificates and when they expire</figcaption></figure>
+      <figure><div class="shot"><img loading="lazy" src="assets/revisions.png" width="1680" height="1050" alt="Revisions"></div><figcaption>Every published revision, with rollback</figcaption></figure>
+      <figure><div class="shot"><img loading="lazy" src="assets/backups.png" width="1680" height="1050" alt="Backups"></div><figcaption>Encrypted backups</figcaption></figure>
+      <figure><div class="shot"><img loading="lazy" src="assets/dashboard-light.png" width="1680" height="1050" alt="The dashboard in light mode"></div><figcaption>Light mode</figcaption></figure>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Fahed Alhammadi</span>
+    <div class="links">
+      <a href="https://github.com/fahed-alhammadi/wabby">GitHub</a>
+      <a href="https://github.com/fahed-alhammadi/wabby/issues">Feedback</a>
+      <a href="https://github.com/fahed-alhammadi/wabby/blob/main/SECURITY.md">Security</a>
+      <a href="privacy.html">Privacy</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

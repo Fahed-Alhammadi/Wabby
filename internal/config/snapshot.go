@@ -1,0 +1,462 @@
+// Package config defines the typed configuration snapshot that the console compiles and the
+// engine runs. A snapshot is immutable: the engine validates it, builds every handler from it
+// and then swaps it in as a whole.
+package config
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"time"
+)
+
+// SchemaVersion is the snapshot format this build reads and writes.
+const SchemaVersion = 1
+
+// Route action types.
+const (
+	ActionStatic   = "static"
+	ActionProxy    = "proxy"
+	ActionRedirect = "redirect"
+	ActionFixed    = "fixed"
+	ActionFastCGI  = "fastcgi"
+)
+
+// Path match types.
+const (
+	PathPrefix = "prefix"
+	PathExact  = "exact"
+	PathRegex  = "regex"
+)
+
+// Snapshot is the complete desired state of the engine. Certificates and IP rules are not part
+// of it: they change on their own schedule (renewals, bans) and are pushed separately.
+type Snapshot struct {
+	SchemaVersion  int               `json:"schemaVersion"`
+	Revision       string            `json:"revision"`
+	Global         Global            `json:"global"`
+	Sites          []Site            `json:"sites"`
+	Pools          []Pool            `json:"pools"`
+	Profiles       []SecurityProfile `json:"profiles"`
+	AccessPolicies []AccessPolicy    `json:"accessPolicies"`
+	Streams        []Stream          `json:"streams"`
+}
+
+// Global holds settings that apply to every listener and site.
+type Global struct {
+	TrustedProxies       []string  `json:"trustedProxies"`
+	HTTP3                bool      `json:"http3"`
+	MaxHeaderBytes       int       `json:"maxHeaderBytes"`
+	ReadHeaderTimeoutSec int       `json:"readHeaderTimeoutSec"`
+	IdleTimeoutSec       int       `json:"idleTimeoutSec"`
+	MaxConnections       int       `json:"maxConnections"`
+	DefaultMaxBodyBytes  int64     `json:"defaultMaxBodyBytes"`
+	AccessLog            AccessLog `json:"accessLog"`
+	BotLists             BotLists  `json:"botLists"`
+	GeoIPFile            string    `json:"geoipFile,omitempty"`
+	CrowdSec             *CrowdSec `json:"crowdsec,omitempty"`
+}
+
+// AccessLog controls the engine's request log files.
+type AccessLog struct {
+	Enabled   bool `json:"enabled"`
+	MaxSizeMB int  `json:"maxSizeMB"`
+	MaxFiles  int  `json:"maxFiles"`
+	MaskIPs   bool `json:"maskIPs"`
+}
+
+// BotLists are the versioned User-Agent lists the bot policies refer to.
+type BotLists struct {
+	Version    string   `json:"version"`
+	AICrawlers []string `json:"aiCrawlers"`
+	Scanners   []string `json:"scanners"`
+}
+
+// CrowdSec configures the optional decision stream from a CrowdSec Local API.
+type CrowdSec struct {
+	URL         string `json:"url"`
+	APIKey      string `json:"apiKey"`
+	IntervalSec int    `json:"intervalSec"`
+}
+
+// Site is one website: a set of domains and the routes served for them.
+type Site struct {
+	ID                  string            `json:"id"`
+	Name                string            `json:"name"`
+	Domains             []string          `json:"domains"`
+	TLS                 SiteTLS           `json:"tls"`
+	Routes              []Route           `json:"routes"`
+	ProfileID           string            `json:"profileId,omitempty"`
+	AccessPolicyID      string            `json:"accessPolicyId,omitempty"`
+	ResponseHeaders     map[string]string `json:"responseHeaders,omitempty"`
+	AllowEncodedSlashes bool              `json:"allowEncodedSlashes,omitempty"`
+	AccessLog           bool              `json:"accessLog"`
+}
+
+// SiteTLS says how a site uses HTTPS. The certificate itself is looked up by server name in
+// the engine's certificate store at handshake time.
+type SiteTLS struct {
+	Enabled      bool        `json:"enabled"`
+	RedirectHTTP bool        `json:"redirectHttp"`
+	HSTS         *HSTS       `json:"hsts,omitempty"`
+	MinVersion   string      `json:"minVersion,omitempty"` // "1.2" (default) or "1.3"
+	ClientAuth   *ClientAuth `json:"clientAuth,omitempty"`
+}
+
+// HSTS is the Strict-Transport-Security policy of a site.
+type HSTS struct {
+	MaxAgeSec         int  `json:"maxAgeSec"`
+	IncludeSubdomains bool `json:"includeSubdomains"`
+	Preload           bool `json:"preload"`
+}
+
+// ClientAuth turns on mutual TLS for a site.
+type ClientAuth struct {
+	Mode  string `json:"mode"` // "require" or "optional"
+	CAPEM string `json:"caPem"`
+}
+
+// Route matches requests inside a site and says what to do with them.
+type Route struct {
+	ID              string            `json:"id"`
+	Name            string            `json:"name,omitempty"`
+	Priority        int               `json:"priority"`
+	Match           Match             `json:"match"`
+	Action          Action            `json:"action"`
+	ProfileID       string            `json:"profileId,omitempty"`      // overrides the site profile
+	AccessPolicyID  string            `json:"accessPolicyId,omitempty"` // overrides the site policy; "none" turns it off
+	MaxBodyBytes    int64             `json:"maxBodyBytes,omitempty"`
+	RequestHeaders  *HeaderOps        `json:"requestHeaders,omitempty"`
+	ResponseHeaders *HeaderOps        `json:"responseHeaders,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
+}
+
+// Match selects requests by path, method and headers.
+type Match struct {
+	Path     string        `json:"path"`
+	PathType string        `json:"pathType"`
+	Methods  []string      `json:"methods,omitempty"`
+	Headers  []HeaderMatch `json:"headers,omitempty"`
+}
+
+// HeaderMatch requires a request header; an empty value only requires it to be present.
+type HeaderMatch struct {
+	Name  string `json:"name"`
+	Value string `json:"value,omitempty"`
+}
+
+// HeaderOps sets and removes headers.
+type HeaderOps struct {
+	Set    map[string]string `json:"set,omitempty"`
+	Remove []string          `json:"remove,omitempty"`
+}
+
+// Action is what a route does. Exactly the field matching Type is set.
+type Action struct {
+	Type     string          `json:"type"`
+	Static   *StaticAction   `json:"static,omitempty"`
+	Proxy    *ProxyAction    `json:"proxy,omitempty"`
+	Redirect *RedirectAction `json:"redirect,omitempty"`
+	Fixed    *FixedAction    `json:"fixed,omitempty"`
+	FastCGI  *FastCGIAction  `json:"fastcgi,omitempty"`
+}
+
+// StaticAction serves files from a folder.
+type StaticAction struct {
+	Root          string   `json:"root"`
+	Index         []string `json:"index,omitempty"`
+	SPA           bool     `json:"spa,omitempty"`
+	ErrorDocument string   `json:"errorDocument,omitempty"`
+	CacheControl  string   `json:"cacheControl,omitempty"`
+	Precompressed bool     `json:"precompressed,omitempty"`
+	Compress      bool     `json:"compress,omitempty"`
+	StripPrefix   bool     `json:"stripPrefix,omitempty"`
+}
+
+// ProxyAction forwards requests to an upstream pool.
+type ProxyAction struct {
+	PoolID                   string `json:"poolId"`
+	StripPrefix              bool   `json:"stripPrefix,omitempty"`
+	HostPolicy               string `json:"hostPolicy,omitempty"` // preserve (default), upstream, custom
+	CustomHost               string `json:"customHost,omitempty"`
+	ConnectTimeoutSec        int    `json:"connectTimeoutSec,omitempty"`
+	ResponseHeaderTimeoutSec int    `json:"responseHeaderTimeoutSec,omitempty"`
+	IdleTimeoutSec           int    `json:"idleTimeoutSec,omitempty"`
+	Retries                  int    `json:"retries,omitempty"`
+}
+
+// RedirectAction answers with a redirect.
+type RedirectAction struct {
+	To            string `json:"to"`
+	Code          int    `json:"code"`
+	PreservePath  bool   `json:"preservePath,omitempty"`
+	PreserveQuery bool   `json:"preserveQuery,omitempty"`
+}
+
+// FixedAction answers with a fixed status and body.
+type FixedAction struct {
+	Status      int    `json:"status"`
+	Body        string `json:"body,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+}
+
+// FastCGIAction runs scripts through a separate FastCGI server such as PHP-FPM and serves the
+// other files of the folder itself.
+type FastCGIAction struct {
+	Address    string            `json:"address"`    // host:port or unix:/path
+	ScriptRoot string            `json:"scriptRoot"` // document root as the FastCGI server sees it
+	Root       string            `json:"root"`       // the same folder as the engine sees it
+	Index      string            `json:"index,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	TimeoutSec int               `json:"timeoutSec,omitempty"`
+}
+
+// Pool is a group of upstream servers with one balancing strategy.
+type Pool struct {
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	Strategy  string       `json:"strategy"` // round_robin, weighted, least_conn, ip_hash
+	Upstreams []Upstream   `json:"upstreams"`
+	Health    *HealthCheck `json:"health,omitempty"`
+	Passive   *Passive     `json:"passive,omitempty"`
+	TLS       *UpstreamTLS `json:"tls,omitempty"`
+	H2C       bool         `json:"h2c,omitempty"`
+	Sticky    *Sticky      `json:"sticky,omitempty"`
+}
+
+// Upstream is one server of a pool.
+type Upstream struct {
+	ID     string `json:"id"`
+	URL    string `json:"url"`
+	Weight int    `json:"weight,omitempty"`
+	Backup bool   `json:"backup,omitempty"`
+	Drain  bool   `json:"drain,omitempty"`
+}
+
+// HealthCheck is an active probe of each upstream.
+type HealthCheck struct {
+	Path               string `json:"path"`
+	Host               string `json:"host,omitempty"`
+	IntervalSec        int    `json:"intervalSec"`
+	TimeoutSec         int    `json:"timeoutSec"`
+	ExpectMin          int    `json:"expectMin"`
+	ExpectMax          int    `json:"expectMax"`
+	UnhealthyThreshold int    `json:"unhealthyThreshold"`
+	HealthyThreshold   int    `json:"healthyThreshold"`
+}
+
+// Passive marks an upstream down after failed real requests.
+type Passive struct {
+	MaxFails    int `json:"maxFails"`
+	CooldownSec int `json:"cooldownSec"`
+}
+
+// UpstreamTLS configures HTTPS to the upstreams of a pool. Verification is on unless
+// InsecureSkipVerify is set explicitly.
+type UpstreamTLS struct {
+	ServerName         string `json:"serverName,omitempty"`
+	CAPEM              string `json:"caPem,omitempty"`
+	InsecureSkipVerify bool   `json:"insecureSkipVerify,omitempty"`
+	ClientCertPEM      string `json:"clientCertPem,omitempty"`
+	ClientKeyPEM       string `json:"clientKeyPem,omitempty"`
+}
+
+// Sticky pins a client to one upstream with a cookie.
+type Sticky struct {
+	CookieName string `json:"cookieName"`
+	TTLSec     int    `json:"ttlSec"`
+}
+
+// SecurityProfile bundles the Shield settings a site or route uses.
+type SecurityProfile struct {
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	WAF           WAF          `json:"waf"`
+	RateLimits    []RateLimit  `json:"rateLimits,omitempty"`
+	MaxConnsPerIP int          `json:"maxConnsPerIp,omitempty"`
+	Bots          BotPolicy    `json:"bots"`
+	Geo           GeoPolicy    `json:"geo"`
+	Headers       HeaderPolicy `json:"headers"`
+	AutoBan       *AutoBan     `json:"autoBan,omitempty"`
+}
+
+// WAF configures the Coraza web application firewall with the OWASP Core Rule Set.
+type WAF struct {
+	Mode             string         `json:"mode"` // off, detect, block
+	ParanoiaLevel    int            `json:"paranoiaLevel"`
+	InboundThreshold int            `json:"inboundThreshold"`
+	DisabledRules    []int          `json:"disabledRules,omitempty"`
+	Exclusions       []WAFExclusion `json:"exclusions,omitempty"`
+	BodyLimitBytes   int64          `json:"bodyLimitBytes"`
+	OversizeAction   string         `json:"oversizeAction"` // reject or skip
+}
+
+// WAFExclusion turns one rule off for a path prefix.
+type WAFExclusion struct {
+	RuleID     int    `json:"ruleId"`
+	PathPrefix string `json:"pathPrefix"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// RateLimit is a token bucket.
+type RateLimit struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name,omitempty"`
+	Key        string   `json:"key"` // ip, ip_path, site
+	Requests   int      `json:"requests"`
+	WindowSec  int      `json:"windowSec"`
+	Burst      int      `json:"burst"`
+	PathPrefix string   `json:"pathPrefix,omitempty"`
+	Methods    []string `json:"methods,omitempty"`
+	Action     string   `json:"action"` // reject or log
+}
+
+// BotPolicy filters requests by User-Agent.
+type BotPolicy struct {
+	Mode            string   `json:"mode"` // off, detect, block
+	BlockAICrawlers bool     `json:"blockAiCrawlers"`
+	BlockScanners   bool     `json:"blockScanners"`
+	BlockEmptyUA    bool     `json:"blockEmptyUa"`
+	Deny            []string `json:"deny,omitempty"`
+	Allow           []string `json:"allow,omitempty"`
+}
+
+// GeoPolicy filters requests by country when a GeoIP database is configured.
+type GeoPolicy struct {
+	Mode      string   `json:"mode"` // off, allow, deny
+	Countries []string `json:"countries,omitempty"`
+	Unknown   string   `json:"unknown,omitempty"` // allow (default) or deny
+}
+
+// HeaderPolicy adds security response headers.
+type HeaderPolicy struct {
+	ContentTypeOptions bool   `json:"contentTypeOptions"`
+	ReferrerPolicy     string `json:"referrerPolicy,omitempty"`
+	FrameOptions       string `json:"frameOptions,omitempty"`
+	CSP                string `json:"csp,omitempty"`
+	CSPReportOnly      bool   `json:"cspReportOnly,omitempty"`
+	PermissionsPolicy  string `json:"permissionsPolicy,omitempty"`
+	CORS               *CORS  `json:"cors,omitempty"`
+}
+
+// CORS is a cross-origin policy answered by the engine.
+type CORS struct {
+	AllowOrigins     []string `json:"allowOrigins"`
+	AllowMethods     []string `json:"allowMethods,omitempty"`
+	AllowHeaders     []string `json:"allowHeaders,omitempty"`
+	AllowCredentials bool     `json:"allowCredentials,omitempty"`
+	MaxAgeSec        int      `json:"maxAgeSec,omitempty"`
+}
+
+// AutoBan bans a client address for a while after repeated blocked requests.
+type AutoBan struct {
+	Threshold int `json:"threshold"`
+	WindowSec int `json:"windowSec"`
+	BanSec    int `json:"banSec"`
+}
+
+// AccessPolicy protects a site or route with a sign-in.
+type AccessPolicy struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Type    string       `json:"type"` // basic or forward
+	Realm   string       `json:"realm,omitempty"`
+	Users   []BasicUser  `json:"users,omitempty"`
+	Forward *ForwardAuth `json:"forward,omitempty"`
+}
+
+// BasicUser is one HTTP Basic account; Hash is a bcrypt hash.
+type BasicUser struct {
+	Username string `json:"username"`
+	Hash     string `json:"hash"`
+}
+
+// ForwardAuth asks an external service whether a request may pass.
+type ForwardAuth struct {
+	URL                 string   `json:"url"`
+	CopyResponseHeaders []string `json:"copyResponseHeaders,omitempty"`
+	TimeoutSec          int      `json:"timeoutSec,omitempty"`
+}
+
+// Stream forwards raw TCP or UDP on a dedicated port.
+type Stream struct {
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Protocol       string     `json:"protocol"` // tcp or udp
+	Listen         string     `json:"listen"`   // ":port" or "ip:port"
+	Upstreams      []string   `json:"upstreams"`
+	SNIRoutes      []SNIRoute `json:"sniRoutes,omitempty"`
+	ProxyProtocol  string     `json:"proxyProtocol,omitempty"` // "", v1, v2
+	IdleTimeoutSec int        `json:"idleTimeoutSec,omitempty"`
+	MaxConnections int        `json:"maxConnections,omitempty"`
+	AllowCIDRs     []string   `json:"allowCidrs,omitempty"`
+}
+
+// SNIRoute sends TLS connections for one server name to its own upstreams without decrypting.
+type SNIRoute struct {
+	ServerName string   `json:"serverName"`
+	Upstreams  []string `json:"upstreams"`
+}
+
+// Certificate is one entry of the engine's certificate store.
+type Certificate struct {
+	ID      string   `json:"id"`
+	Domains []string `json:"domains"`
+	CertPEM string   `json:"certPem"`
+	KeyPEM  string   `json:"keyPem"`
+}
+
+// IPRule allows or denies a client address range. SiteID empty means every site.
+type IPRule struct {
+	ID        string     `json:"id"`
+	CIDR      string     `json:"cidr"`
+	Action    string     `json:"action"` // allow or deny
+	SiteID    string     `json:"siteId,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+}
+
+// Canonical returns the deterministic JSON form of the snapshot.
+func (s *Snapshot) Canonical() ([]byte, error) {
+	return json.Marshal(s)
+}
+
+// Hash returns the SHA-256 of the canonical form, hex encoded.
+func (s *Snapshot) Hash() (string, error) {
+	b, err := s.Canonical()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// Defaults fills in zero values that have a safe default.
+func (s *Snapshot) Defaults() {
+	g := &s.Global
+	if g.MaxHeaderBytes == 0 {
+		g.MaxHeaderBytes = 64 << 10
+	}
+	if g.ReadHeaderTimeoutSec == 0 {
+		g.ReadHeaderTimeoutSec = 10
+	}
+	if g.IdleTimeoutSec == 0 {
+		g.IdleTimeoutSec = 120
+	}
+	if g.AccessLog.MaxSizeMB == 0 {
+		g.AccessLog.MaxSizeMB = 50
+	}
+	if g.AccessLog.MaxFiles == 0 {
+		g.AccessLog.MaxFiles = 10
+	}
+}
+
+// Empty returns the snapshot an engine starts with on first boot: no sites, so every request
+// gets the neutral "unknown host" answer.
+func Empty() *Snapshot {
+	s := &Snapshot{SchemaVersion: SchemaVersion, Revision: "empty",
+		Sites: []Site{}, Pools: []Pool{}, Profiles: []SecurityProfile{}, AccessPolicies: []AccessPolicy{}, Streams: []Stream{}}
+	s.Global.AccessLog.Enabled = true
+	s.Defaults()
+	return s
+}

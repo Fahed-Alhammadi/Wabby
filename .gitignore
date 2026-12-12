@@ -1,0 +1,35 @@
+# Private / secrets
+CLAUDE.md
+Keys/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Planning material (not part of the product)
+Wabby-build-spec/
+
+# Build output
+/bin/
+/dist/
+web/dist/
+web/node_modules/
+node_modules/
+internal/manager/webui/dist/*
+!internal/manager/webui/dist/.gitkeep
+*.test
+coverage.out
+
+# Local runtime data
+/data/
+/.dev/
+*.db
+*.db-wal
+*.db-shm
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

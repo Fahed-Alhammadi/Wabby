@@ -1,0 +1,216 @@
+package engine
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/control"
+)
+
+const acmeChallengePrefix = "/.well-known/acme-challenge/"
+
+// ServeHTTP is the single entry point for every public request.
+func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	rt := e.rt.Load()
+	e.inFlight.Add(1)
+	defer e.inFlight.Add(-1)
+
+	info := &reqInfo{HTTPS: r.TLS != nil}
+	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted)
+	if id := r.Header.Get("X-Request-ID"); info.PeerTrusted && validRequestID(id) {
+		info.ID = id
+	} else {
+		info.ID = newRequestID()
+	}
+	if info.PeerTrusted && r.TLS == nil {
+		if p := r.Header.Get("X-Forwarded-Proto"); p == "https" {
+			info.HTTPS = true
+		}
+	}
+	r = withInfo(r, info)
+	rec := &recorder{ResponseWriter: w}
+	if r.Body != nil && r.Body != http.NoBody {
+		r.Body = countingBody{ReadCloser: r.Body, n: &info.BytesIn}
+	}
+	defer e.finish(rec, r, info, start)
+
+	if r.Method == http.MethodConnect || r.URL.Path == "" || r.RequestURI == "*" {
+		plainError(rec, r, http.StatusBadRequest, "")
+		return
+	}
+	host, err := parseHost(r.Host)
+	if err != nil {
+		plainError(rec, r, http.StatusBadRequest, "Malformed Host header")
+		return
+	}
+	info.Host = host
+
+	// ACME HTTP-01 answers come before any redirect or site lookup, for the exact host and token.
+	if r.TLS == nil && strings.HasPrefix(r.URL.Path, acmeChallengePrefix) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		token := r.URL.Path[len(acmeChallengePrefix):]
+		if keyAuth, ok := e.challenges.getHTTP(host, token); ok {
+			rec.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			rec.Header().Set("Cache-Control", "no-store")
+			rec.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				rec.Write([]byte(keyAuth))
+			}
+			return
+		}
+	}
+
+	site := rt.findSite(host)
+	if site == nil {
+		// An unknown host never falls through to some configured site.
+		code := http.StatusNotFound
+		if r.TLS != nil {
+			code = http.StatusMisdirectedRequest
+		}
+		plainError(rec, r, code, "")
+		return
+	}
+	if r.TLS != nil {
+		// The name in the TLS handshake and the Host header must lead to the same site.
+		if sni := strings.ToLower(r.TLS.ServerName); sni != host && rt.findSite(sni) != site {
+			plainError(rec, r, http.StatusMisdirectedRequest, "")
+			return
+		}
+		if !site.cfg.TLS.Enabled {
+			plainError(rec, r, http.StatusMisdirectedRequest, "")
+			return
+		}
+		if ca := site.cfg.TLS.ClientAuth; ca != nil && ca.Mode == "require" && len(r.TLS.PeerCertificates) == 0 {
+			plainError(rec, r, http.StatusForbidden, "A client certificate is required")
+			return
+		}
+	}
+	info.SiteID = site.cfg.ID
+
+	if !info.HTTPS && site.cfg.TLS.Enabled && site.cfg.TLS.RedirectHTTP {
+		target := "https://" + host
+		if p := e.opt.PublicHTTPSPort; p != 0 && p != 443 {
+			target += ":" + strconv.Itoa(p)
+		}
+		target += r.URL.RequestURI()
+		rec.Header().Set("Location", target)
+		rec.Header().Set("Cache-Control", "no-store")
+		rec.WriteHeader(http.StatusPermanentRedirect)
+		return
+	}
+	if err := checkPath(r, site.cfg.AllowEncodedSlashes); err != nil {
+		plainError(rec, r, http.StatusBadRequest, "The request path is not allowed")
+		return
+	}
+
+	route := site.match(r)
+	if route == nil {
+		plainError(rec, r, http.StatusNotFound, "")
+		return
+	}
+	info.RouteID = route.cfg.ID
+
+	// Response headers are applied when the header is written, so they also cover responses
+	// that come from an upstream.
+	rec.before = append(rec.before, func(h http.Header, code int) {
+		h.Set("X-Request-ID", info.ID)
+		if site.hsts != "" && info.HTTPS {
+			h.Set("Strict-Transport-Security", site.hsts)
+		}
+		if alt := e.altSvc.Load(); alt != nil && r.TLS != nil && rt.snap.Global.HTTP3 {
+			h.Set("Alt-Svc", *alt)
+		}
+		route.policy.headers(h, r)
+		for name, val := range site.cfg.ResponseHeaders {
+			h.Set(name, val)
+		}
+		if ops := route.cfg.ResponseHeaders; ops != nil {
+			for _, name := range ops.Remove {
+				h.Del(name)
+			}
+			for name, val := range ops.Set {
+				h.Set(name, val)
+			}
+		}
+		h.Del("X-Powered-By")
+	})
+
+	if route.maxBody > 0 && r.Body != nil && r.Body != http.NoBody {
+		if r.ContentLength > route.maxBody {
+			plainError(rec, r, http.StatusRequestEntityTooLarge, "")
+			return
+		}
+		r.Body = http.MaxBytesReader(rec, r.Body, route.maxBody)
+	}
+	if !route.policy.check(rec, r, info) {
+		return
+	}
+	route.handler.ServeHTTP(rec, r)
+}
+
+// finish writes the access log entry and the metrics for one request. It runs even when the
+// handler aborts.
+func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start time.Time) {
+	status := rec.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	dur := time.Since(start)
+	upErr := info.Upstream != "" && (status == http.StatusBadGateway || status == http.StatusGatewayTimeout)
+	e.stats.record(info, status, rec.bytes, dur, upErr)
+
+	rt := e.rt.Load()
+	if !rt.snap.Global.AccessLog.Enabled {
+		return
+	}
+	if site := rt.findSite(info.Host); site != nil && !site.cfg.AccessLog {
+		return
+	}
+	ip := info.ClientIP.String()
+	if !info.ClientIP.IsValid() {
+		ip = ""
+	} else if rt.snap.Global.AccessLog.MaskIPs {
+		ip = maskIP(info.ClientIP)
+	}
+	entry := control.LogEntry{
+		Time: start.UTC(), ID: info.ID, SiteID: info.SiteID, RouteID: info.RouteID, Host: clip(info.Host, 255),
+		Method: clip(r.Method, 16), Path: clip(r.URL.Path, 1024), Status: status, BytesIn: info.BytesIn,
+		BytesOut: rec.bytes, DurationMs: float64(dur.Microseconds()) / 1000, ClientIP: ip,
+		UserAgent: clip(r.UserAgent(), 256), Referer: clip(stripQuery(r.Referer()), 256), Proto: r.Proto,
+		Upstream: info.Upstream, UpstreamStatus: info.UpstreamStatus, Shield: info.Shield, Country: info.Country,
+	}
+	if info.Host == "" {
+		entry.Host = clip(r.Host, 255)
+	}
+	if r.TLS != nil {
+		entry.TLS = tlsVersionName(r.TLS.Version)
+	}
+	e.logs.log(entry)
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// stripQuery removes the query and fragment of a URL: they can hold tokens.
+func stripQuery(u string) string {
+	if i := strings.IndexAny(u, "?#"); i >= 0 {
+		return u[:i]
+	}
+	return u
+}
+
+func tlsVersionName(v uint16) string {
+	switch v {
+	case 0x0303:
+		return "TLS1.2"
+	case 0x0304:
+		return "TLS1.3"
+	}
+	return "TLS"
+}

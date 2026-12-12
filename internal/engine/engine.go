@@ -1,0 +1,437 @@
+// Package engine is Wabby's data plane: the public listeners, the routing table, the static
+// file server, the reverse proxy and the security chain. It runs from an immutable snapshot and
+// keeps serving the last good one when the console is away.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/control"
+)
+
+// Options configure an engine process. They are infrastructure, known before any snapshot.
+type Options struct {
+	HTTPAddr        string
+	HTTPSAddr       string
+	StateDir        string
+	LogDir          string
+	ControlSocket   string
+	SiteRoots       []string
+	PublicHTTPSPort int
+	Version         string
+	Logger          *slog.Logger
+}
+
+// Engine is one running data plane.
+type Engine struct {
+	opt      Options
+	log      *slog.Logger
+	instance string
+
+	rt         atomic.Pointer[runtime]
+	certs      *certStore
+	challenges *challengeStore
+	health     *healthRegistry
+	stats      *stats
+	logs       *accessLogger
+	events     *eventLog
+	ipRules    *ipRuleStore
+	bans       *banList
+	geo        *geoDB
+
+	applyMu       sync.Mutex
+	inFlight      atomic.Int64
+	conns         atomic.Int64
+	altSvc        atomic.Pointer[string]
+	startedAt     time.Time
+	lastGoodSaved atomic.Bool
+	closed        atomic.Bool
+
+	mu         sync.Mutex
+	listeners  map[string]control.ListenerStatus
+	httpSrv    *http.Server
+	httpsSrv   *http.Server
+	controlSrv *http.Server
+	h3         *http3Server
+	streams    *streamManager
+	crowdsec   *crowdsecClient
+	bootGlobal config.Global
+}
+
+// New creates an engine and loads the last good state from disk. It does not listen yet.
+func New(opt Options) (*Engine, error) {
+	if opt.Logger == nil {
+		opt.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if opt.StateDir == "" {
+		return nil, errors.New("state folder is required")
+	}
+	if err := os.MkdirAll(opt.StateDir, 0o700); err != nil {
+		return nil, fmt.Errorf("state folder: %v", err)
+	}
+	var id [8]byte
+	_, _ = rand.Read(id[:])
+	e := &Engine{opt: opt, log: opt.Logger, instance: hex.EncodeToString(id[:]),
+		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(),
+		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
+		bans: newBanList(), geo: &geoDB{}, startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
+	e.streams = newStreamManager(e)
+
+	var certs []config.Certificate
+	if err := readJSON(filepath.Join(opt.StateDir, "certificates.json"), &certs); err == nil {
+		if idx, err := buildCertIndex(certs); err == nil {
+			e.certs.set(idx)
+		} else {
+			e.log.Error("stored certificates are unusable", "error", err)
+		}
+	}
+	var rules []config.IPRule
+	if err := readJSON(filepath.Join(opt.StateDir, "iprules.json"), &rules); err == nil {
+		_ = e.ipRules.set(rules)
+	}
+
+	snap := config.Empty()
+	var saved savedSnapshot
+	err := readJSON(filepath.Join(opt.StateDir, "snapshot.json"), &saved)
+	switch {
+	case err == nil && saved.Snapshot != nil:
+		if h, _ := saved.Snapshot.Hash(); h != saved.Hash {
+			e.log.Error("last good configuration failed its integrity check; starting with no sites")
+		} else {
+			snap = saved.Snapshot
+			e.lastGoodSaved.Store(true)
+		}
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		e.log.Error("cannot read last good configuration; starting with no sites", "error", err)
+	}
+	rt, err := e.compile(snap)
+	if err != nil {
+		e.log.Error("last good configuration no longer builds; starting with no sites", "error", err)
+		e.lastGoodSaved.Store(false)
+		if rt, err = e.compile(config.Empty()); err != nil {
+			return nil, err
+		}
+	}
+	e.install(rt)
+	e.bootGlobal = rt.snap.Global
+	return e, nil
+}
+
+type savedSnapshot struct {
+	Hash     string           `json:"hash"`
+	SavedAt  time.Time        `json:"savedAt"`
+	Snapshot *config.Snapshot `json:"snapshot"`
+}
+
+// install makes a built runtime the live one and starts its background work.
+func (e *Engine) install(rt *runtime) {
+	old := e.rt.Swap(rt)
+	g := &rt.snap.Global
+	e.logs.enabled.Store(g.AccessLog.Enabled)
+	e.logs.maskIPs.Store(g.AccessLog.MaskIPs)
+	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles)
+	keys := map[string]bool{}
+	for _, p := range rt.pools {
+		for _, u := range p.ups {
+			keys[p.cfg.ID+"\x00"+u.cfg.URL] = true
+		}
+		p.startHealthChecks()
+	}
+	e.health.keep(keys)
+	e.geo.load(g.GeoIPFile, e.log)
+	e.reconcileCrowdSec(g.CrowdSec)
+	if old != nil {
+		// Requests that started on the old runtime finish on it; release it afterwards.
+		time.AfterFunc(30*time.Second, old.retire)
+	}
+}
+
+// Validate builds a snapshot without activating it.
+func (e *Engine) Validate(snap *config.Snapshot) error {
+	rt, err := e.compile(snap)
+	if err != nil {
+		return err
+	}
+	rt.retire()
+	return nil
+}
+
+// Apply validates a snapshot, builds it, saves it as the last good configuration and only then
+// swaps it in. If any step fails the running configuration is untouched.
+func (e *Engine) Apply(snap *config.Snapshot, wantHash string) (warnings []string, err error) {
+	e.applyMu.Lock()
+	defer e.applyMu.Unlock()
+	hash, err := snap.Hash()
+	if err != nil {
+		return nil, err
+	}
+	if wantHash != "" && wantHash != hash {
+		return nil, fmt.Errorf("snapshot hash mismatch: the configuration was changed in transit")
+	}
+	rt, err := e.compile(snap)
+	if err != nil {
+		return nil, err
+	}
+	saved := savedSnapshot{Hash: hash, SavedAt: time.Now().UTC(), Snapshot: snap}
+	if err := writeJSONAtomic(filepath.Join(e.opt.StateDir, "snapshot.json"), saved); err != nil {
+		rt.retire()
+		return nil, fmt.Errorf("cannot save the configuration, so it was not activated: %v", err)
+	}
+	e.lastGoodSaved.Store(true)
+	e.install(rt)
+	warnings = append(warnings, e.streams.reconcile(snap.Streams)...)
+	warnings = append(warnings, e.reconcileHTTP3(snap.Global.HTTP3)...)
+	g, b := snap.Global, e.bootGlobal
+	if g.MaxHeaderBytes != b.MaxHeaderBytes || g.ReadHeaderTimeoutSec != b.ReadHeaderTimeoutSec || g.IdleTimeoutSec != b.IdleTimeoutSec {
+		warnings = append(warnings, "Header size and connection timeout changes take effect after the engine restarts.")
+	}
+	e.events.add(control.Event{Type: "config", Action: "info", Severity: "info",
+		Message: fmt.Sprintf("Configuration revision %s is active (%d sites)", snap.Revision, len(snap.Sites))})
+	e.log.Info("configuration applied", "revision", snap.Revision, "sites", len(snap.Sites))
+	return warnings, nil
+}
+
+// SetCertificates replaces the certificate store atomically and saves it for the next start.
+func (e *Engine) SetCertificates(certs []config.Certificate) error {
+	idx, err := buildCertIndex(certs)
+	if err != nil {
+		return err
+	}
+	if err := writeJSONAtomic(filepath.Join(e.opt.StateDir, "certificates.json"), certs); err != nil {
+		return fmt.Errorf("cannot save certificates: %v", err)
+	}
+	e.certs.set(idx)
+	return nil
+}
+
+// SetIPRules replaces the manual allow and deny rules.
+func (e *Engine) SetIPRules(rules []config.IPRule) error {
+	if err := e.ipRules.set(rules); err != nil {
+		return err
+	}
+	return writeJSONAtomic(filepath.Join(e.opt.StateDir, "iprules.json"), rules)
+}
+
+// Start binds the public listeners and the control socket.
+func (e *Engine) Start() error {
+	g := e.rt.Load().snap.Global
+	errLog := log.New(&slogWriter{e.log}, "", 0)
+	connState := func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			e.conns.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			e.conns.Add(-1)
+		}
+	}
+	mk := func() *http.Server {
+		return &http.Server{Handler: e, ReadHeaderTimeout: time.Duration(g.ReadHeaderTimeoutSec) * time.Second,
+			IdleTimeout: time.Duration(g.IdleTimeoutSec) * time.Second, MaxHeaderBytes: g.MaxHeaderBytes,
+			ErrorLog: errLog, ConnState: connState}
+	}
+	if e.opt.HTTPAddr != "" {
+		ln, err := net.Listen("tcp", e.opt.HTTPAddr)
+		if err != nil {
+			return fmt.Errorf("cannot listen for HTTP on %s: %v", e.opt.HTTPAddr, err)
+		}
+		e.httpSrv = mk()
+		e.setListener("http", ln.Addr().String(), nil)
+		go e.httpSrv.Serve(&limitListener{Listener: ln, e: e})
+	}
+	if e.opt.HTTPSAddr != "" {
+		ln, err := net.Listen("tcp", e.opt.HTTPSAddr)
+		if err != nil {
+			return fmt.Errorf("cannot listen for HTTPS on %s: %v", e.opt.HTTPSAddr, err)
+		}
+		e.httpsSrv = mk()
+		e.httpsSrv.TLSConfig = e.tlsConfig()
+		e.setListener("https", ln.Addr().String(), nil)
+		go e.httpsSrv.ServeTLS(&limitListener{Listener: ln, e: e}, "", "")
+	}
+	snap := e.rt.Load().snap
+	for _, w := range e.streams.reconcile(snap.Streams) {
+		e.log.Warn(w)
+	}
+	for _, w := range e.reconcileHTTP3(snap.Global.HTTP3) {
+		e.log.Warn(w)
+	}
+	if e.opt.ControlSocket != "" {
+		if err := e.startControl(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) setListener(name, addr string, err error) {
+	e.mu.Lock()
+	st := control.ListenerStatus{Name: name, Address: addr}
+	if err != nil {
+		st.Error = err.Error()
+	}
+	e.listeners[name] = st
+	e.mu.Unlock()
+}
+
+func (e *Engine) dropListener(name string) {
+	e.mu.Lock()
+	delete(e.listeners, name)
+	e.mu.Unlock()
+}
+
+// Addr returns the bound address of a listener ("http" or "https"), for tests.
+func (e *Engine) Addr(name string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.listeners[name].Address
+}
+
+// Shutdown stops accepting connections and waits for running requests until ctx ends.
+func (e *Engine) Shutdown(ctx context.Context) error {
+	var first error
+	if !e.closed.CompareAndSwap(false, true) {
+		return nil
+	}
+	for _, s := range []*http.Server{e.httpSrv, e.httpsSrv} {
+		if s == nil {
+			continue
+		}
+		if err := s.Shutdown(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	e.stopHTTP3()
+	e.streams.closeAll()
+	e.reconcileCrowdSec(nil)
+	if e.controlSrv != nil {
+		e.controlSrv.Close()
+		os.Remove(e.opt.ControlSocket)
+	}
+	if rt := e.rt.Load(); rt != nil {
+		rt.retire()
+	}
+	e.logs.close()
+	return first
+}
+
+// Status reports the engine's current state.
+func (e *Engine) Status() control.Status {
+	rt := e.rt.Load()
+	st := control.Status{Version: e.opt.Version, Protocol: control.ProtocolVersion, StartedAt: e.startedAt,
+		Revision: rt.snap.Revision, Hash: rt.hash, AppliedAt: rt.appliedAt, Sites: len(rt.snap.Sites),
+		ActiveConns: e.conns.Load(), InFlight: e.inFlight.Load(), Goroutines: goruntime.NumGoroutine(),
+		DroppedLogs: e.logs.dropped.Load(), ActiveBans: e.bans.count(), GeoIPLoaded: e.geo.loaded(),
+		HTTP3: e.h3 != nil, SiteRoots: e.opt.SiteRoots, LastGoodSaved: e.lastGoodSaved.Load(),
+		Listeners: []control.ListenerStatus{}, Certificates: []control.CertStatus{}, Upstreams: []control.UpstreamStatus{}}
+	var ms goruntime.MemStats
+	goruntime.ReadMemStats(&ms)
+	st.MemoryBytes = ms.Sys
+	var ru syscall.Rusage
+	if syscall.Getrusage(syscall.RUSAGE_SELF, &ru) == nil {
+		st.CPUSeconds = float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 + float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
+	}
+	e.mu.Lock()
+	for _, l := range e.listeners {
+		st.Listeners = append(st.Listeners, l)
+	}
+	e.mu.Unlock()
+	for _, c := range e.certs.info() {
+		st.Certificates = append(st.Certificates, control.CertStatus(c))
+	}
+	for _, p := range rt.pools {
+		st.Upstreams = append(st.Upstreams, p.status()...)
+	}
+	return st
+}
+
+// limitListener refuses connections beyond the configured global limit, so a flood cannot
+// exhaust file descriptors or memory.
+type limitListener struct {
+	net.Listener
+	e *Engine
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if max := l.e.rt.Load().snap.Global.MaxConnections; max > 0 && l.e.conns.Load() >= int64(max) {
+			c.Close()
+			continue
+		}
+		return c, nil
+	}
+}
+
+type slogWriter struct{ l *slog.Logger }
+
+func (w *slogWriter) Write(p []byte) (int, error) {
+	w.l.Debug(string(p))
+	return len(p), nil
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// writeJSONAtomic writes a file so that a crash leaves either the old or the new content, never
+// a mix: write a temporary file, flush it to disk, rename it over the target, flush the folder.
+func writeJSONAtomic(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	if d, err := os.Open(dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
+	return nil
+}

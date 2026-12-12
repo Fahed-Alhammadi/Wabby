@@ -155,7 +155,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 			plainError(w, r, http.StatusForbidden, "")
 			return false
 		}
-		if cs := e.crowdsec; cs != nil && cs.blocked(ip) {
+		if cs := e.crowdsec.Load(); cs != nil && cs.blocked(ip) {
 			p.emit(r, info, "ip", "block", "notice", "crowdsec", "Blocked by a CrowdSec decision", true)
 			info.Shield = "ip"
 			plainError(w, r, http.StatusForbidden, "")

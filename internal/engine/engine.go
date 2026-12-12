@@ -75,7 +75,7 @@ type Engine struct {
 	controlSrv *http.Server
 	h3         *http3Server
 	streams    *streamManager
-	crowdsec   *crowdsecClient
+	crowdsec   atomic.Pointer[crowdsecClient]
 	bootGlobal config.Global
 }
 
@@ -95,7 +95,7 @@ func New(opt Options) (*Engine, error) {
 	e := &Engine{opt: opt, log: opt.Logger, instance: hex.EncodeToString(id[:]),
 		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(),
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
-		bans: newBanList(), geo: &geoDB{}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
+		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
 
 	var certs []config.Certificate
@@ -437,4 +437,12 @@ func writeJSONAtomic(path string, v any) error {
 		d.Close()
 	}
 	return nil
+}
+
+func controlListener(name, addr string, err error) control.ListenerStatus {
+	st := control.ListenerStatus{Name: name, Address: addr}
+	if err != nil {
+		st.Error = err.Error()
+	}
+	return st
 }

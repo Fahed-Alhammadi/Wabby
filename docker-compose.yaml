@@ -1,0 +1,45 @@
+services:
+  wabby-engine:
+    image: ghcr.io/fahed-alhammadi/wabby-engine:latest
+    container_name: wabby-engine
+    restart: unless-stopped
+    ports:
+      - "80:8080"                   # HTTP
+      - "443:8443"                  # HTTPS
+      - "443:8443/udp"              # HTTP/3; remove this line if you do not want it
+    env_file: .env
+    volumes:
+      - wabby-run:/run/wabby
+      - wabby-engine:/data/engine
+      - wabby-logs:/data/logs
+      - wabby-sites:/sites
+      # Your own website folders, one line each. Use the same lines in wabby-console below.
+      # - /path/to/website:/mounts/website:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]  # lets a reverse proxy reach apps on this host
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]  # used only at startup to switch to PUID/PGID
+
+  wabby-console:
+    image: ghcr.io/fahed-alhammadi/wabby-console:latest
+    container_name: wabby-console
+    restart: unless-stopped
+    ports:
+      - "8090:8080"                 # the web interface; only on this machine: "127.0.0.1:8090:8080"
+    env_file: .env
+    volumes:
+      - wabby-run:/run/wabby
+      - wabby-data:/data/console
+      - wabby-logs:/data/logs
+      - wabby-sites:/sites
+      # - /path/to/website:/mounts/website:ro
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]  # used only at startup to switch to PUID/PGID
+
+volumes:
+  wabby-run:
+  wabby-engine:
+  wabby-data:
+  wabby-logs:
+  wabby-sites:

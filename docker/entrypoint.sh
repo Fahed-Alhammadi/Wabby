@@ -1,0 +1,63 @@
+#!/bin/sh
+# Starts a Wabby service as PUID:PGID (default 1000:1000), so the files it writes belong to that
+# user on the host, never to root.
+#
+# Started as root (the default): create Wabby's own folders, give them to PUID:PGID, then drop to
+# that user with setpriv. This needs the CHOWN, SETUID and SETGID capabilities for this step only;
+# the service itself runs without any. Started as another user (compose `user:`): run directly and
+# change nothing. Folders mounted under /mounts are the user's own and are never touched.
+#
+# The commands in /usr/local/bin (wabby-engine, wabby-console, wabby-cli) are small wrappers that
+# come through here too, so `docker exec wabby-console wabby-console reset-password admin` and the
+# health checks also run as PUID:PGID and can reach Wabby's files.
+set -eu
+
+# The engine has no use for the administrator's credentials: do not hand them to it.
+case "${1:-}" in
+    wabby-engine | */wabby-engine) unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD ;;
+esac
+
+if [ "$(id -u)" != "0" ]; then
+    exec "$@"
+fi
+
+PUID="${PUID:-1000}"
+PGID="${PGID:-1000}"
+case "$PUID" in '' | *[!0-9]*) echo "wabby: PUID must be a number (got '$PUID')" >&2; exit 64 ;; esac
+case "$PGID" in '' | *[!0-9]*) echo "wabby: PGID must be a number (got '$PGID')" >&2; exit 64 ;; esac
+
+if [ "$PUID" = "0" ]; then
+    echo "wabby: warning: PUID=0 runs Wabby as root; files it writes will belong to root" >&2
+    exec "$@"
+fi
+
+# Effective capabilities of this shell: CHOWN is bit 0, SETGID bit 6, SETUID bit 7.
+caps=$(sed -n 's/^CapEff:[[:space:]]*//p' "/proc/$$/status")
+if [ $((0x${caps:-0} & 0xC1)) -ne $((0xC1)) ]; then
+    echo "wabby: cannot switch to PUID=$PUID PGID=$PGID: the container lacks the CHOWN, SETUID or SETGID" \
+        "capability. Add 'cap_add: [CHOWN, SETUID, SETGID]' next to 'cap_drop: [ALL]'," \
+        "or start the container as that user with 'user: \"$PUID:$PGID\"'." >&2
+    exit 1
+fi
+
+# WABBY_OWN_DIRS is set in each image: the folders that service writes to. They are prepared when
+# the container starts, not for a health check or a command run with `docker exec`.
+[ "$$" = "1" ] || WABBY_OWN_DIRS=""
+for dir in ${WABBY_OWN_DIRS:-}; do
+    mkdir -p "$dir"
+    chown "$PUID:$PGID" "$dir"
+    # Re-own entries with another owner (left by a different PUID). Folders already owned by
+    # PUID:PGID were written by Wabby itself and are skipped, which keeps later starts fast.
+    # -h changes a symlink, never its target.
+    if ! find "$dir" -xdev -mindepth 1 \( -type d -user "$PUID" -group "$PGID" -prune \) \
+        -o \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + 2>/dev/null; then
+        echo "wabby: warning: could not give everything in $dir to $PUID:$PGID; check its permissions" >&2
+    fi
+done
+
+# Keep supplementary groups added with compose `group_add` (for example a shared web group).
+groups=$(id -G | tr ' ' '\n' | grep -vx -e 0 -e "$PGID" | paste -sd, -) || true
+if [ -n "$groups" ]; then
+    exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$groups" --inh-caps=-all -- "$@"
+fi
+exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --inh-caps=-all -- "$@"

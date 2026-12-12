@@ -1,0 +1,196 @@
+// The one place that talks to the console's API. Nothing sensitive is kept in browser storage:
+// the session lives in an HttpOnly cookie and the CSRF token only in memory.
+
+export type FieldError = { field: string; message: string }
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  fields: FieldError[]
+  constructor(status: number, code: string, message: string, fields: FieldError[] = []) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.fields = fields
+  }
+}
+
+let csrf = ''
+let onSignedOut: (() => void) | null = null
+
+export function setCsrf(token: string) {
+  csrf = token || ''
+}
+export function setSignedOutHandler(fn: () => void) {
+  onSignedOut = fn
+}
+
+type Opts = { raw?: boolean; headers?: Record<string, string>; quiet401?: boolean; signal?: AbortSignal }
+
+export async function api<T = any>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) }
+  let payload: BodyInit | undefined
+  if (body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer) {
+    payload = body as BodyInit
+  } else if (typeof body === 'string') {
+    payload = body
+    headers['Content-Type'] ??= 'text/plain; charset=utf-8'
+  } else if (body !== undefined && body !== null) {
+    payload = JSON.stringify(body)
+    headers['Content-Type'] = 'application/json'
+  }
+  if (method !== 'GET' && csrf) headers['X-CSRF-Token'] = csrf
+  let resp: Response
+  try {
+    resp = await fetch('/api/v1' + path, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal })
+  } catch {
+    throw new ApiError(0, 'network', 'The console cannot be reached. Check that it is running and that you are connected.')
+  }
+  if (resp.status === 401 && !opts.quiet401) onSignedOut?.()
+  if (!resp.ok) {
+    let code = 'error'
+    let message = `The console answered ${resp.status}.`
+    let fields: FieldError[] = []
+    try {
+      const j = await resp.json()
+      if (j?.error) {
+        code = j.error.code ?? code
+        message = j.error.message ?? message
+        fields = j.error.fields ?? []
+      }
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(resp.status, code, message, fields)
+  }
+  if (resp.status === 204) return undefined as T
+  if (opts.raw) return (await resp.text()) as T
+  const text = await resp.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+export const get = <T = any>(path: string, opts?: Opts) => api<T>('GET', path, undefined, opts)
+export const post = <T = any>(path: string, body?: unknown, opts?: Opts) => api<T>('POST', path, body, opts)
+export const put = <T = any>(path: string, body?: unknown, opts?: Opts) => api<T>('PUT', path, body, opts)
+export const del = <T = any>(path: string, opts?: Opts) => api<T>('DELETE', path, undefined, opts)
+
+/** Query string from an object; empty values are left out. */
+export function qs(params: Record<string, string | number | boolean | undefined | null>) {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '' && v !== false) p.set(k, String(v))
+  }
+  const s = p.toString()
+  return s ? '?' + s : ''
+}
+
+/** Upload with progress, for large files. */
+export function upload(method: string, path: string, body: Blob | FormData, onProgress?: (pct: number) => void): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open(method, '/api/v1' + path)
+    if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf)
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100))
+    xhr.onerror = () => reject(new ApiError(0, 'network', 'The upload was interrupted.'))
+    xhr.onload = () => {
+      let j: any
+      try {
+        j = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
+      } catch {
+        j = undefined
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(j)
+      else reject(new ApiError(xhr.status, j?.error?.code ?? 'error', j?.error?.message ?? `The console answered ${xhr.status}.`, j?.error?.fields ?? []))
+    }
+    xhr.send(body)
+  })
+}
+
+// ---- shapes ----
+
+export type Res<T> = { id: string; name: string; version: number; createdAt: string; updatedAt: string; data: T }
+
+export type User = {
+  id: string; username: string; name: string; email: string; role: 'viewer' | 'operator' | 'admin'
+  totpEnabled: boolean; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean
+  theme: string; sso: boolean; createdAt: string; lastLoginAt: string
+}
+
+export type Match = { path: string; pathType: 'prefix' | 'exact' | 'regex'; methods?: string[]; headers?: { name: string; value?: string }[] }
+export type HeaderOps = { set?: Record<string, string>; remove?: string[] }
+export type Action = {
+  type: 'static' | 'proxy' | 'redirect' | 'fixed' | 'fastcgi'
+  static?: { root: string; index?: string[]; spa?: boolean; errorDocument?: string; cacheControl?: string; precompressed?: boolean; compress?: boolean; stripPrefix?: boolean }
+  proxy?: { poolId: string; stripPrefix?: boolean; hostPolicy?: string; customHost?: string; connectTimeoutSec?: number; responseHeaderTimeoutSec?: number; idleTimeoutSec?: number; retries?: number }
+  redirect?: { to: string; code: number; preservePath?: boolean; preserveQuery?: boolean }
+  fixed?: { status: number; body?: string; contentType?: string }
+  fastcgi?: { address: string; scriptRoot: string; root: string; index?: string; env?: Record<string, string>; timeoutSec?: number }
+}
+export type Route = {
+  id?: string; name?: string; priority?: number; match: Match; action: Action
+  profileId?: string; accessPolicyId?: string; maxBodyBytes?: number
+  requestHeaders?: HeaderOps; responseHeaders?: HeaderOps
+}
+export type SiteTLS = { enabled: boolean; redirectHttp: boolean; hsts?: { maxAgeSec: number; includeSubdomains: boolean; preload: boolean } | null; minVersion?: string; clientAuth?: { mode: string; caPem: string } | null }
+export type Site = {
+  id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed'; domains: string[]; tls: SiteTLS
+  certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; routes: Route[]
+  profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
+  deploy?: { repo: string; branch: string; subdir: string; token: string; tokenSet?: boolean; webhookSecret: string; webhookSecretSet?: boolean; autoActivate: boolean } | null
+}
+export type Upstream = { id?: string; url: string; weight?: number; backup?: boolean; drain?: boolean }
+export type Pool = {
+  id?: string; name: string; strategy: string; upstreams: Upstream[]
+  health?: { path: string; host?: string; intervalSec: number; timeoutSec: number; expectMin: number; expectMax: number; unhealthyThreshold: number; healthyThreshold: number } | null
+  passive?: { maxFails: number; cooldownSec: number } | null
+  tls?: { serverName?: string; caPem?: string; insecureSkipVerify?: boolean; clientCertPem?: string; clientKeyPem?: string; clientKeyPemSet?: boolean } | null
+  h2c?: boolean; sticky?: { cookieName: string; ttlSec: number } | null
+}
+export type Redirect = { name: string; enabled: boolean; domains: string[]; to: string; code: number; preservePath: boolean; preserveQuery: boolean; tls: boolean; certMode: string; acmeChallenge: string; dnsProviderId: string }
+export type Stream = { name: string; enabled: boolean; protocol: 'tcp' | 'udp'; listen: string; upstreams: string[]; sniRoutes?: { serverName: string; upstreams: string[] }[]; proxyProtocol?: string; idleTimeoutSec?: number; maxConnections?: number; allowCidrs?: string[] }
+export type RateLimit = { id?: string; name?: string; key: string; requests: number; windowSec: number; burst: number; pathPrefix?: string; methods?: string[]; action: string }
+export type Profile = {
+  id?: string; name: string
+  waf: { mode: string; paranoiaLevel: number; inboundThreshold: number; disabledRules?: number[]; exclusions?: { ruleId: number; pathPrefix: string; reason?: string }[]; bodyLimitBytes: number; oversizeAction: string }
+  rateLimits?: RateLimit[]; maxConnsPerIp?: number
+  bots: { mode: string; blockAiCrawlers: boolean; blockScanners: boolean; blockEmptyUa: boolean; deny?: string[]; allow?: string[] }
+  geo: { mode: string; countries?: string[]; unknown?: string }
+  headers: { contentTypeOptions: boolean; referrerPolicy?: string; frameOptions?: string; csp?: string; cspReportOnly?: boolean; permissionsPolicy?: string; cors?: { allowOrigins: string[]; allowMethods?: string[]; allowHeaders?: string[]; allowCredentials?: boolean; maxAgeSec?: number } | null }
+  autoBan?: { threshold: number; windowSec: number; banSec: number } | null
+}
+export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
+export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string }
+export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean }
+export type Channel = {
+  name: string; type: 'smtp' | 'ntfy' | 'webhook'; enabled: boolean; minSeverity: string; kinds: string[]
+  smtp?: { host: string; port: number; security: string; username: string; password: string; passwordSet?: boolean; from: string; to: string[] } | null
+  ntfy?: { url: string; topic: string; token: string; tokenSet?: boolean } | null
+  webhook?: { url: string; secret: string; secretSet?: boolean } | null
+}
+export type Certificate = {
+  id: string; name: string; domains: string[]; source: 'acme' | 'internal' | 'imported'; issuer: string; challenge: string; dnsProviderId: string
+  notBefore: string; notAfter: string; fingerprint: string; status: 'pending' | 'issuing' | 'valid' | 'failed' | 'expired'; autoRenew: boolean
+  siteId: string; lastError: string; lastAttempt: string; nextAttempt: string; failures: number; createdAt: string; updatedAt: string; daysLeft: number | null
+}
+export type Job = { id: string; kind: string; status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message: string; log?: string; targetId: string; author: string; createdAt: string; startedAt: string; finishedAt: string }
+export type Revision = { id: number; name: string; createdAt: string; author: string; comment: string; status: string; error?: string; appliedAt?: string; warnings: string[]; active: boolean }
+export type DiffEntry = { kind: string; label: string; id: string; name: string; change: 'added' | 'removed' | 'changed'; before: string; after: string; note?: string }
+export type UpstreamStatus = { poolId: string; upstreamId: string; url: string; healthy: boolean; checked: boolean; lastCheck: string; lastChange: string; lastError?: string; latencyMs: number; active: number; fails: number; requests: number; failures: number; draining: boolean; backup: boolean; history?: boolean[] }
+export type EngineStatus = {
+  version: string; startedAt: string; revision: string; appliedAt: string; sites: number
+  listeners: { name: string; address: string; error?: string }[]
+  certificates: { id: string; domains: string[]; notAfter: string; issuer: string }[]
+  upstreams: UpstreamStatus[]; activeConns: number; inFlight: number; goroutines: number; memoryBytes: number; cpuSeconds: number
+  droppedLogs: number; activeBans: number; geoipLoaded: boolean; http3: boolean; siteRoots: string[]; lastGoodSaved: boolean
+}
+export type Summary = {
+  requests: number; bytesIn: number; bytesOut: number; status: Record<string, number>; errorRate: number
+  latencyAvgMs: number; p50Ms: number; p95Ms: number; p99Ms: number; visitors: number; blocked: number
+  [k: string]: any
+}
+export type LogEntry = {
+  seq: number; time: string; id: string; siteId?: string; routeId?: string; host: string; method: string; path: string; status: number
+  bytesIn: number; bytesOut: number; durationMs: number; clientIp: string; userAgent?: string; referer?: string; proto: string; tls?: string
+  upstream?: string; upstreamStatus?: number; shield?: string; country?: string
+}
+export type SecEvent = { id: number; time: string; type: string; action: string; severity: string; siteId: string; siteName: string; routeId: string; host: string; path: string; method: string; requestId: string; clientIp: string; country: string; ruleId: string; message: string }

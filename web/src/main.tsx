@@ -1,0 +1,154 @@
+import { StrictMode, Suspense, lazy, useEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
+import './app.css'
+import { ApiError, get, setCsrf, setSignedOutHandler } from './api'
+import { AuthCtx, applyTheme, storedTheme } from './data'
+import type { Me } from './data'
+import { Centered, Shell } from './shell'
+import { Skeleton, ToastProvider } from './ui'
+import Login from './pages/Login'
+
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Sites = lazy(() => import('./pages/Sites'))
+const SiteWizard = lazy(() => import('./pages/SiteWizard'))
+const SiteDetail = lazy(() => import('./pages/SiteDetail'))
+const Proxies = lazy(() => import('./pages/Proxies'))
+const Pools = lazy(() => import('./pages/Pools'))
+const Redirects = lazy(() => import('./pages/Redirects'))
+const Streams = lazy(() => import('./pages/Streams'))
+const Files = lazy(() => import('./pages/Files'))
+const Deployments = lazy(() => import('./pages/Deployments'))
+const Certificates = lazy(() => import('./pages/Certificates'))
+const DNSProviders = lazy(() => import('./pages/DNSProviders'))
+const InternalCA = lazy(() => import('./pages/InternalCA'))
+const Security = lazy(() => import('./pages/Security'))
+const Profiles = lazy(() => import('./pages/Profiles'))
+const IPRules = lazy(() => import('./pages/IPRules'))
+const AccessPolicies = lazy(() => import('./pages/AccessPolicies'))
+const SecurityEvents = lazy(() => import('./pages/SecurityEvents'))
+const Analytics = lazy(() => import('./pages/Analytics'))
+const Logs = lazy(() => import('./pages/Logs'))
+const Health = lazy(() => import('./pages/Health'))
+const Notifications = lazy(() => import('./pages/Notifications'))
+const Revisions = lazy(() => import('./pages/Revisions'))
+const Backups = lazy(() => import('./pages/Backups'))
+const UsersPage = lazy(() => import('./pages/Users'))
+const Audit = lazy(() => import('./pages/Audit'))
+const SettingsPage = lazy(() => import('./pages/Settings'))
+const Account = lazy(() => import('./pages/Account'))
+const About = lazy(() => import('./pages/About'))
+const Setup = lazy(() => import('./pages/Setup'))
+
+const qc = new QueryClient({
+  defaultOptions: {
+    queries: { retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500), staleTime: 3000, refetchOnWindowFocus: true },
+  },
+})
+
+applyTheme(storedTheme())
+
+function App() {
+  const client = useQueryClient()
+  const loc = useLocation()
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => {
+      try {
+        const m = await get<Me>('/auth/me', { quiet401: true })
+        setCsrf(m.csrf ?? '')
+        return m
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return null
+        throw e
+      }
+    },
+    staleTime: 60000,
+    retry: false,
+  })
+  useEffect(() => {
+    setSignedOutHandler(() => client.setQueryData(['me'], null))
+  }, [client])
+  useEffect(() => {
+    if (me.data?.user) applyTheme(me.data.user.theme)
+  }, [me.data?.user?.theme]) // eslint-disable-line
+
+  if (me.isLoading) return <Centered><div className="w-64"><Skeleton rows={3} /></div></Centered>
+  if (me.error) {
+    return (
+      <Centered>
+        <div className="max-w-sm text-center">
+          <h1 className="text-[18px] font-semibold">The console cannot be reached</h1>
+          <p className="mt-2 text-muted">{(me.error as Error).message}</p>
+          <button className="mt-4 rounded-input border border-line px-3.5 py-2 font-medium hover:bg-raised" onClick={() => me.refetch()}>Try again</button>
+        </div>
+      </Centered>
+    )
+  }
+  if (!me.data) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />} />
+      </Routes>
+    )
+  }
+  const page = (el: React.ReactNode) => <Suspense fallback={<Skeleton rows={6} />}>{el}</Suspense>
+  return (
+    <AuthCtx.Provider value={{ user: me.data.user, role: me.data.role }}>
+      <Routes>
+        <Route path="/login" element={<Navigate to={(loc.state as any)?.from ?? '/'} replace />} />
+        <Route element={<Shell />}>
+          <Route path="/" element={page(<Dashboard />)} />
+          <Route path="/setup" element={page(<Setup />)} />
+          <Route path="/sites" element={page(<Sites />)} />
+          <Route path="/sites/new" element={page(<SiteWizard />)} />
+          <Route path="/sites/:id/*" element={page(<SiteDetail />)} />
+          <Route path="/routes" element={page(<Proxies />)} />
+          <Route path="/routes/new" element={page(<SiteWizard preset="proxy" />)} />
+          <Route path="/pools" element={page(<Pools />)} />
+          <Route path="/redirects" element={page(<Redirects />)} />
+          <Route path="/streams" element={page(<Streams />)} />
+          <Route path="/files" element={page(<Files />)} />
+          <Route path="/deployments" element={page(<Deployments />)} />
+          <Route path="/certificates" element={page(<Certificates />)} />
+          <Route path="/dns" element={page(<DNSProviders />)} />
+          <Route path="/ca" element={page(<InternalCA />)} />
+          <Route path="/security" element={page(<Security />)} />
+          <Route path="/security/policies" element={page(<Profiles section="all" />)} />
+          <Route path="/security/bots" element={page(<Profiles section="bots" />)} />
+          <Route path="/security/rates" element={page(<Profiles section="rates" />)} />
+          <Route path="/security/geo" element={page(<Profiles section="geo" />)} />
+          <Route path="/security/ip" element={page(<IPRules />)} />
+          <Route path="/security/access" element={page(<AccessPolicies />)} />
+          <Route path="/security/events" element={page(<SecurityEvents />)} />
+          <Route path="/analytics" element={page(<Analytics />)} />
+          <Route path="/logs" element={page(<Logs />)} />
+          <Route path="/health" element={page(<Health />)} />
+          <Route path="/notifications" element={page(<Notifications />)} />
+          <Route path="/revisions" element={page(<Revisions />)} />
+          <Route path="/backups" element={page(<Backups />)} />
+          <Route path="/users" element={page(<UsersPage />)} />
+          <Route path="/audit" element={page(<Audit />)} />
+          <Route path="/settings/account" element={page(<Account />)} />
+          <Route path="/settings/*" element={page(<SettingsPage />)} />
+          <Route path="/about" element={page(<About />)} />
+          <Route path="*" element={<div className="py-16 text-center"><h1 className="text-[20px] font-semibold">This page does not exist</h1><p className="mt-2 text-muted">Use the menu to find what you were looking for.</p></div>} />
+        </Route>
+      </Routes>
+    </AuthCtx.Provider>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+)

@@ -1,0 +1,848 @@
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Copy, Info, Loader2, MoreHorizontal,
+  Search, X, XCircle,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { ApiError } from './api'
+import type { FieldError } from './api'
+import { cls } from './lib'
+
+// ---- buttons ----
+
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+const variants: Record<Variant, string> = {
+  primary: 'bg-primary text-white hover:brightness-110 border-transparent',
+  secondary: 'bg-surface text-ink border-line hover:bg-raised',
+  ghost: 'bg-transparent text-ink border-transparent hover:bg-raised',
+  danger: 'bg-surface text-bad border-line hover:bg-bad/10 hover:border-bad/40',
+}
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: LucideIcon; busy?: boolean; small?: boolean }
+
+export function Button({ variant = 'secondary', icon: Icon, busy, small, className, children, disabled, type = 'button', ...rest }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      disabled={disabled || busy}
+      className={cls(
+        'inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-colors',
+        'disabled:opacity-50 disabled:cursor-not-allowed',
+        small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5',
+        variants[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : Icon ? <Icon size={16} aria-hidden /> : null}
+      {children}
+    </button>
+  )
+}
+
+export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cls('inline-flex h-8 w-8 items-center justify-center rounded-input text-muted hover:bg-raised hover:text-ink disabled:opacity-40', className)}
+      {...rest}
+    >
+      <Icon size={18} aria-hidden />
+    </button>
+  )
+}
+
+export function LinkButton({ to, icon: Icon, children, variant = 'secondary', small }: { to: string; icon?: LucideIcon; children: ReactNode; variant?: Variant; small?: boolean }) {
+  return (
+    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-colors', small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5', variants[variant])}>
+      {Icon ? <Icon size={16} aria-hidden /> : null}
+      {children}
+    </Link>
+  )
+}
+
+// ---- layout pieces ----
+
+export function Card({ title, icon: Icon, actions, children, className, pad = true }: { title?: ReactNode; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+  return (
+    <section className={cls('rounded-card border border-line bg-surface', className)}>
+      {title ? (
+        <header className="flex min-h-12 items-center gap-2.5 border-b border-line px-4 py-2">
+          {Icon ? <Icon size={18} className="text-muted" aria-hidden /> : null}
+          <h2 className="text-[15px] font-semibold">{title}</h2>
+          <div className="ml-auto flex items-center gap-2">{actions}</div>
+        </header>
+      ) : null}
+      <div className={pad ? 'p-4' : ''}>{children}</div>
+    </section>
+  )
+}
+
+export function PageHeader({ title, description, actions, crumbs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; crumbs?: { label: string; to?: string }[] }) {
+  return (
+    <div className="mb-5">
+      {crumbs?.length ? (
+        <nav aria-label="Breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1 text-[13px] text-muted">
+          {crumbs.map((c, i) => (
+            <span key={i} className="flex items-center gap-1">
+              {i > 0 ? <ChevronRight size={14} aria-hidden /> : null}
+              {c.to ? <Link to={c.to} className="hover:text-ink hover:underline">{c.label}</Link> : <span>{c.label}</span>}
+            </span>
+          ))}
+        </nav>
+      ) : null}
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1 basis-72">
+          <h1 className="text-[26px] leading-8 font-semibold">{title}</h1>
+          {description ? <p className="mt-1 max-w-3xl text-muted">{description}</p> : null}
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (id: T) => void }) {
+  return (
+    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          role="tab"
+          type="button"
+          aria-selected={value === t.id}
+          onClick={() => onChange(t.id)}
+          className={cls('-mb-px border-b-2 px-3 py-2 font-medium whitespace-nowrap', value === t.id ? 'border-primary text-ink' : 'border-transparent text-muted hover:text-ink')}
+        >
+          {t.label}
+          {t.count !== undefined ? <span className="ml-1.5 rounded-full bg-raised px-1.5 py-0.5 text-[11px] tnum">{t.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ---- status ----
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted'
+const toneClass: Record<Tone, string> = {
+  ok: 'text-ok bg-ok/10 border-ok/25',
+  warn: 'text-warn bg-warn/10 border-warn/25',
+  bad: 'text-bad bg-bad/10 border-bad/25',
+  info: 'text-primary-ink bg-primary/10 border-primary/25',
+  muted: 'text-muted bg-raised border-line',
+}
+const toneIcon: Record<Tone, LucideIcon> = { ok: CheckCircle2, warn: AlertTriangle, bad: XCircle, info: Info, muted: CircleDashed }
+
+/** Status is always text plus an icon, never colour alone. */
+export function Badge({ tone = 'muted', children, icon, title }: { tone?: Tone; children: ReactNode; icon?: LucideIcon | false; title?: string }) {
+  const Icon = icon === false ? null : (icon ?? toneIcon[tone])
+  return (
+    <span title={title} className={cls('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-medium whitespace-nowrap', toneClass[tone])}>
+      {Icon ? <Icon size={12} aria-hidden /> : null}
+      {children}
+    </span>
+  )
+}
+
+export function Notice({ tone = 'info', title, children, actions }: { tone?: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  const Icon = toneIcon[tone]
+  return (
+    <div role={tone === 'bad' ? 'alert' : 'status'} className={cls('flex items-start gap-3 rounded-card border px-3.5 py-3', toneClass[tone])}>
+      <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1 text-ink">
+        {title ? <div className="font-semibold">{title}</div> : null}
+        {children ? <div className={cls('text-[13px] text-muted', title ? 'mt-0.5' : '')}>{children}</div> : null}
+      </div>
+      {actions ? <div className="flex shrink-0 gap-2">{actions}</div> : null}
+    </div>
+  )
+}
+
+export function EmptyState({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-12 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-raised text-muted">
+        <Icon size={22} aria-hidden />
+      </div>
+      <h3 className="text-[15px] font-semibold">{title}</h3>
+      {children ? <p className="mt-1 max-w-md text-muted">{children}</p> : null}
+      {action ? <div className="mt-4 flex gap-2">{action}</div> : null}
+    </div>
+  )
+}
+
+export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
+  const e = error as ApiError
+  const denied = e?.status === 403
+  return (
+    <div className="p-4">
+      <Notice tone={denied ? 'warn' : 'bad'} title={denied ? 'You do not have access to this' : 'This could not be loaded'} actions={retry && !denied ? <Button small onClick={retry}>Try again</Button> : undefined}>
+        {e?.message ?? 'Unknown error'}
+      </Notice>
+    </div>
+  )
+}
+
+export function Skeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="space-y-2.5 p-4" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="skeleton h-5" style={{ width: `${92 - ((i * 13) % 40)}%` }} />
+      ))}
+    </div>
+  )
+}
+
+/** Shows the loading, error and empty states of a query in one place. */
+export function Load<T>({ q, children, rows }: { q: { data: T | undefined; error: unknown; isLoading: boolean; refetch: () => void }; children: (data: T) => ReactNode; rows?: number }) {
+  if (q.isLoading) return <Skeleton rows={rows} />
+  if (q.error && q.data === undefined) return <ErrorState error={q.error} retry={q.refetch} />
+  if (q.data === undefined) return <Skeleton rows={rows} />
+  return <>{children(q.data)}</>
+}
+
+export function Metric({ label, value, hint, icon: Icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone }) {
+  return (
+    <div className="rounded-card border border-line bg-surface p-4">
+      <div className="flex items-center gap-2 text-[12px] font-medium text-muted">
+        {Icon ? <Icon size={16} aria-hidden /> : null}
+        {label}
+      </div>
+      <div className={cls('mt-1.5 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      {hint ? <div className="mt-0.5 text-[12px] text-muted">{hint}</div> : null}
+    </div>
+  )
+}
+
+export function Trend({ now, before, invert }: { now: number; before: number; invert?: boolean }) {
+  if (!before) return <span>no earlier data to compare</span>
+  const pct = ((now - before) / before) * 100
+  if (Math.abs(pct) < 0.5) return <span>same as the period before</span>
+  const up = pct > 0
+  const good = invert ? !up : up
+  const Icon = up ? ArrowUp : ArrowDown
+  return (
+    <span className={cls('inline-flex items-center gap-0.5', good ? 'text-ok' : 'text-warn')}>
+      <Icon size={12} aria-hidden />
+      {Math.abs(pct).toFixed(pct > -10 && pct < 10 ? 1 : 0)}% {up ? 'more' : 'less'} than before
+    </span>
+  )
+}
+
+// ---- forms ----
+
+const inputClass =
+  'w-full rounded-input border border-line bg-bg px-2.5 text-ink placeholder:text-muted/70 disabled:opacity-60 aria-[invalid=true]:border-bad focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30'
+
+const ErrCtx = createContext<{ errors: FieldError[]; prefix: string }>({ errors: [], prefix: '' })
+
+/** Makes the server's field errors available to the fields inside. */
+export function FormErrors({ error, prefix = '', children }: { error: unknown; prefix?: string; children: ReactNode }) {
+  const errors = error instanceof ApiError ? error.fields : []
+  const value = useMemo(() => ({ errors, prefix }), [errors, prefix])
+  return <ErrCtx.Provider value={value}>{children}</ErrCtx.Provider>
+}
+
+export function useFieldError(name?: string): string | undefined {
+  const { errors, prefix } = useContext(ErrCtx)
+  if (!name) return undefined
+  const full = prefix + name
+  return errors.find((e) => e.field === full || e.field === name || e.field.startsWith(full + '.') || e.field.startsWith(full + '['))?.message
+}
+
+/** Error summary for a failed save: the message and any field that has no visible input. */
+export function SaveError({ error }: { error: unknown }) {
+  if (!error) return null
+  const e = error as ApiError
+  return (
+    <Notice tone="bad" title={e.message ?? 'This could not be saved'}>
+      {e.fields?.length ? (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          {e.fields.slice(0, 8).map((f, i) => (
+            <li key={i}>
+              <span className="font-mono text-[12px]">{f.field}</span>: {f.message}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Notice>
+  )
+}
+
+export function Field({ label, hint, name, error, children, className }: { label: ReactNode; hint?: ReactNode; name?: string; error?: string; children: (props: { id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }) => ReactNode; className?: string }) {
+  const id = useId()
+  const serverError = useFieldError(name)
+  const err = error ?? serverError
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1 block text-[12px] font-medium text-muted">
+        {label}
+      </label>
+      {children({ id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err || hint ? id + '-d' : undefined })}
+      {err ? (
+        <p id={id + '-d'} className="mt-1 flex items-start gap-1 text-[12px] text-bad">
+          <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden />
+          {err}
+        </p>
+      ) : hint ? (
+        <p id={id + '-d'} className="mt-1 text-[12px] text-muted">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+type BaseField = { label: ReactNode; hint?: ReactNode; name?: string; error?: string; className?: string }
+
+export function TextField({ label, hint, name, error, className, value, onChange, mono, ...rest }: BaseField & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; mono?: boolean }) {
+  return (
+    <Field label={label} hint={hint} name={name} error={error} className={className}>
+      {(p) => <input {...p} {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9', mono && 'font-mono text-[13px]')} />}
+    </Field>
+  )
+}
+
+export function NumberField({ label, hint, name, error, className, value, onChange, suffix, ...rest }: BaseField & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { value: number | undefined; onChange: (v: number) => void; suffix?: string }) {
+  return (
+    <Field label={label} hint={hint} name={name} error={error} className={className}>
+      {(p) => (
+        <div className="flex items-center gap-2">
+          <input {...p} {...rest} type="number" inputMode="numeric" value={value ?? 0} onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} className={cls(inputClass, 'h-9 tnum')} />
+          {suffix ? <span className="shrink-0 text-[13px] text-muted">{suffix}</span> : null}
+        </div>
+      )}
+    </Field>
+  )
+}
+
+export function SelectField({ label, hint, name, error, className, value, onChange, options, ...rest }: BaseField & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  return (
+    <Field label={label} hint={hint} name={name} error={error} className={className}>
+      {(p) => (
+        <select {...p} {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9')}>
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  )
+}
+
+export function Select({ value, onChange, options, label, className }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label: string; className?: string }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9 !w-auto max-w-full', className)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+export function TextArea({ label, hint, name, error, className, value, onChange, mono, rows = 4, ...rest }: BaseField & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; mono?: boolean }) {
+  return (
+    <Field label={label} hint={hint} name={name} error={error} className={className}>
+      {(p) => <textarea {...p} {...rest} rows={rows} value={value ?? ''} onChange={(e) => onChange(e.target.value)} spellCheck={!mono} className={cls(inputClass, 'py-2', mono && 'font-mono text-[12.5px] leading-5')} />}
+    </Field>
+  )
+}
+
+/** A list of values, one per line: simple to paste into and easy to read back. */
+export function ListField({ label, hint, name, error, className, value, onChange, placeholder, rows = 3, mono = true }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean }) {
+  const [text, setText] = useState((value ?? []).join('\n'))
+  const last = useRef(value)
+  useEffect(() => {
+    const joined = (value ?? []).join('\n')
+    if (value !== last.current && joined !== text.split('\n').map((s) => s.trim()).filter(Boolean).join('\n')) setText(joined)
+    last.current = value
+  }, [value]) // eslint-disable-line
+  return (
+    <TextArea
+      label={label}
+      hint={hint ?? 'One per line.'}
+      name={name}
+      error={error}
+      className={className}
+      value={text}
+      rows={rows}
+      mono={mono}
+      placeholder={placeholder}
+      onChange={(t) => {
+        setText(t)
+        const next = t.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
+        last.current = next
+        onChange(next)
+      }}
+    />
+  )
+}
+
+/** Write-only: shows whether a value is stored, never the value itself. */
+export function SecretField({ label, hint, name, isSet, value, onChange, className, placeholder }: BaseField & { isSet?: boolean; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <Field label={label} name={name} className={className} hint={hint ?? (isSet ? 'A value is stored. Leave this empty to keep it, or type a new one to replace it.' : undefined)}>
+      {(p) => (
+        <input {...p} type="password" autoComplete="new-password" value={value ?? ''} placeholder={placeholder ?? (isSet ? '•••••••• (stored)' : '')} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9')} />
+      )}
+    </Field>
+  )
+}
+
+export function Toggle({ label, hint, checked, onChange, disabled }: { label: ReactNode; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  const id = useId()
+  return (
+    <div className="flex items-start gap-3">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={cls('relative mt-0.5 h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-line bg-raised')}
+      >
+        <span className={cls('absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-[left]', checked ? 'left-[18px]' : 'left-0.5')} />
+      </button>
+      <label htmlFor={id} className="min-w-0 cursor-pointer">
+        <span className="block font-medium">{label}</span>
+        {hint ? <span className="block text-[12px] text-muted">{hint}</span> : null}
+      </label>
+    </div>
+  )
+}
+
+export function Choice<T extends string>({ label, value, onChange, options, columns = 2 }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; title: string; text?: string; icon?: LucideIcon; disabled?: boolean }[]; columns?: number }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-[12px] font-medium text-muted">{label}</legend>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${columns >= 3 ? 180 : 240}px, 1fr))` }}>
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className={cls(
+              'flex cursor-pointer items-start gap-3 rounded-card border p-3 transition-colors',
+              value === o.value ? 'border-primary bg-primary/10' : 'border-line hover:bg-raised',
+              o.disabled && 'cursor-not-allowed opacity-50',
+            )}
+          >
+            <input type="radio" className="sr-only" checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
+            {o.icon ? <o.icon size={20} className={value === o.value ? 'text-primary-ink' : 'text-muted'} aria-hidden /> : null}
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{o.title}</span>
+              {o.text ? <span className="block text-[12px] text-muted">{o.text}</span> : null}
+            </span>
+            {value === o.value ? <Check size={16} className="text-primary-ink" aria-hidden /> : null}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+export function FormSection({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="grid gap-x-8 gap-y-3 border-b border-line py-5 first:pt-0 last:border-0 last:pb-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div>
+        <h3 className="font-semibold">{title}</h3>
+        {description ? <p className="mt-1 text-[13px] text-muted">{description}</p> : null}
+      </div>
+      <div className="max-w-[720px] space-y-4">{children}</div>
+    </div>
+  )
+}
+
+export function KeyValueField({ label, hint, value, onChange, keyLabel = 'Name', valueLabel = 'Value' }: { label: string; hint?: string; value: Record<string, string> | undefined; onChange: (v: Record<string, string>) => void; keyLabel?: string; valueLabel?: string }) {
+  const [rows, setRows] = useState<[string, string][]>(() => Object.entries(value ?? {}))
+  const push = (next: [string, string][]) => {
+    setRows(next)
+    onChange(Object.fromEntries(next.filter(([k]) => k.trim() !== '').map(([k, v]) => [k.trim(), v])))
+  }
+  return (
+    <div>
+      <div className="mb-1 text-[12px] font-medium text-muted">{label}</div>
+      <div className="space-y-2">
+        {rows.map(([k, v], i) => (
+          <div key={i} className="flex gap-2">
+            <input aria-label={keyLabel} placeholder={keyLabel} value={k} onChange={(e) => push(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} className={cls(inputClass, 'h-9 w-2/5 font-mono text-[13px]')} />
+            <input aria-label={valueLabel} placeholder={valueLabel} value={v} onChange={(e) => push(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} className={cls(inputClass, 'h-9 flex-1 font-mono text-[13px]')} />
+            <IconButton icon={X} label="Remove" onClick={() => push(rows.filter((_, j) => j !== i))} />
+          </div>
+        ))}
+        <Button small onClick={() => setRows([...rows, ['', '']])}>
+          Add
+        </Button>
+      </div>
+      {hint ? <p className="mt-1 text-[12px] text-muted">{hint}</p> : null}
+    </div>
+  )
+}
+
+export function SearchBox({ value, onChange, placeholder = 'Search', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
+  return (
+    <div className={cls('relative', className)}>
+      <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" aria-hidden />
+      <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9 pl-8')} />
+    </div>
+  )
+}
+
+// ---- dialogs ----
+
+export function Dialog({ open, onClose, title, children, footer, width = 560 }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+  if (!open) return null
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-card border border-line bg-surface p-0 shadow-2xl"
+      style={{ maxWidth: width }}
+    >
+      <div className="flex max-h-[calc(100vh-48px)] flex-col">
+        <header className="flex items-center gap-3 border-b border-line px-5 py-3.5">
+          <h2 className="flex-1 text-[16px] font-semibold">{title}</h2>
+          <IconButton icon={X} label="Close" onClick={onClose} />
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer> : null}
+      </div>
+    </dialog>
+  )
+}
+
+/** Confirmation for actions that cannot be undone. The object's name is always spelled out. */
+export function ConfirmDialog({ open, onClose, onConfirm, title, name, children, confirmLabel = 'Delete', typeToConfirm, busy, error, danger = true }: {
+  open: boolean; onClose: () => void; onConfirm: () => void; title: string; name?: string; children?: ReactNode; confirmLabel?: string; typeToConfirm?: string; busy?: boolean; error?: unknown; danger?: boolean
+}) {
+  const [typed, setTyped] = useState('')
+  useEffect(() => {
+    if (open) setTyped('')
+  }, [open])
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={title}
+      width={480}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant={danger ? 'danger' : 'primary'} busy={busy} disabled={typeToConfirm !== undefined && typed !== typeToConfirm} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {name ? (
+          <p>
+            <span className="rounded bg-raised px-1.5 py-0.5 font-semibold">{name}</span>
+          </p>
+        ) : null}
+        <div className="text-muted">{children}</div>
+        {typeToConfirm !== undefined ? <TextField label={`Type ${typeToConfirm} to confirm`} value={typed} onChange={setTyped} autoComplete="off" /> : null}
+        {error ? <SaveError error={error} /> : null}
+      </div>
+    </Dialog>
+  )
+}
+
+// ---- menu ----
+
+export type MenuItem = { label: string; icon?: LucideIcon; onClick: () => void; danger?: boolean; disabled?: boolean; hidden?: boolean }
+
+export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open])
+  const visible = items.filter((i) => !i.hidden)
+  if (!visible.length) return null
+  return (
+    <div ref={ref} className="relative inline-block text-left">
+      <IconButton icon={MoreHorizontal} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
+      {open ? (
+        <div role="menu" className="absolute right-0 z-30 mt-1 min-w-44 rounded-card border border-line bg-surface py-1 shadow-xl">
+          {visible.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              type="button"
+              disabled={it.disabled}
+              onClick={() => {
+                setOpen(false)
+                it.onClick()
+              }}
+              className={cls('flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-raised disabled:opacity-40', it.danger && 'text-bad')}
+            >
+              {it.icon ? <it.icon size={16} aria-hidden /> : null}
+              {it.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ---- table ----
+
+export type Column<T> = {
+  key: string
+  header: string
+  cell: (row: T) => ReactNode
+  sort?: (row: T) => string | number
+  align?: 'right'
+  width?: string
+  hideBelow?: 'md' | 'lg'
+}
+
+export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 25, onRowClick, initialSort, toolbar }: {
+  rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string | number; search?: (row: T) => string; empty?: ReactNode; pageSize?: number
+  onRowClick?: (row: T) => void; initialSort?: { key: string; dir: 1 | -1 }; toolbar?: ReactNode
+}) {
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(initialSort ?? null)
+  const [page, setPage] = useState(0)
+  const [size, setSize] = useState(pageSize)
+  const filtered = useMemo(() => {
+    let out = rows
+    if (search && q.trim()) {
+      const needle = q.trim().toLowerCase()
+      out = out.filter((r) => search(r).toLowerCase().includes(needle))
+    }
+    if (sort) {
+      const col = columns.find((c) => c.key === sort.key)
+      if (col?.sort) {
+        const f = col.sort
+        out = [...out].sort((a, b) => {
+          const x = f(a)
+          const y = f(b)
+          return (x < y ? -1 : x > y ? 1 : 0) * sort.dir
+        })
+      }
+    }
+    return out
+  }, [rows, q, sort, columns, search])
+  const pages = Math.max(1, Math.ceil(filtered.length / size))
+  const current = Math.min(page, pages - 1)
+  const shown = filtered.slice(current * size, current * size + size)
+  const hide = (c: Column<T>) => (c.hideBelow === 'md' ? 'hidden md:table-cell' : c.hideBelow === 'lg' ? 'hidden lg:table-cell' : '')
+  return (
+    <div>
+      {search || toolbar ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+          {search ? <SearchBox value={q} onChange={(v) => (setQ(v), setPage(0))} className="w-full max-w-xs" /> : null}
+          <div className="ml-auto flex flex-wrap items-center gap-2">{toolbar}</div>
+        </div>
+      ) : null}
+      {filtered.length === 0 ? (
+        (q ? <div className="p-8 text-center text-muted">Nothing matches “{q}”.</div> : empty) ?? <div className="p-8 text-center text-muted">Nothing here yet.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-line text-[12px] text-muted">
+                {columns.map((c) => (
+                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-4 py-2.5 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                    {c.sort ? (
+                      <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 })}>
+                        {c.header}
+                        {sort?.key === c.key ? sort.dir === 1 ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
+                      </button>
+                    ) : (
+                      c.header
+                    )}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={rowKey(r)} className={cls('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
+                  {columns.map((c) => (
+                    <td key={c.key} className={cls('px-4 py-2.5 align-middle', c.align === 'right' && 'text-right tnum', hide(c))}>
+                      {c.cell(r)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {filtered.length > Math.min(size, 10) ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[13px] text-muted">
+          <span className="tnum">
+            {current * size + 1}–{Math.min(filtered.length, current * size + size)} of {filtered.length}
+          </span>
+          <Select label="Rows per page" value={String(size)} onChange={(v) => (setSize(Number(v)), setPage(0))} options={[10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }))} className="ml-auto h-8 text-[13px]" />
+          <IconButton icon={ChevronLeft} label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)} />
+          <IconButton icon={ChevronRight} label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ---- small things ----
+
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <Button
+      small
+      icon={done ? Check : Copy}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+        } catch {
+          const ta = document.createElement('textarea')
+          ta.value = text
+          document.body.appendChild(ta)
+          ta.select()
+          document.execCommand('copy')
+          ta.remove()
+        }
+        setDone(true)
+        setTimeout(() => setDone(false), 1500)
+      }}
+    >
+      {done ? 'Copied' : label}
+    </Button>
+  )
+}
+
+export function Code({ children, block }: { children: ReactNode; block?: boolean }) {
+  return block ? (
+    <pre className="overflow-x-auto rounded-input border border-line bg-bg p-3 font-mono text-[12.5px] leading-5 whitespace-pre-wrap">{children}</pre>
+  ) : (
+    <code className="rounded bg-raised px-1 py-0.5 font-mono text-[12.5px]">{children}</code>
+  )
+}
+
+export function DefList({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[minmax(110px,max-content)_1fr] gap-x-6 gap-y-2">
+      {items.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted">{k}</dt>
+          <dd className="min-w-0 break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function Bar({ value, max, tone = 'info' }: { value: number; max: number; tone?: Tone }) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0
+  const color = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-primary', muted: 'bg-muted' }[tone]
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised" aria-hidden>
+      <div className={cls('h-full rounded-full', color)} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+/** A ranked list with bars, used for "top" breakdowns. Readable without the bars. */
+export function TopList({ items, total, format = (n) => String(n), label, empty = 'No data in this period.' }: { items: { key: string; count: number; label?: ReactNode }[]; total?: number; format?: (n: number) => string; label?: (key: string) => ReactNode; empty?: string }) {
+  if (!items?.length) return <p className="py-4 text-center text-muted">{empty}</p>
+  const max = Math.max(...items.map((i) => i.count))
+  return (
+    <ul className="space-y-2.5">
+      {items.map((it) => (
+        <li key={it.key}>
+          <div className="mb-1 flex items-baseline gap-3">
+            <span className="min-w-0 flex-1 truncate" title={it.key}>
+              {it.label ?? (label ? label(it.key) : it.key)}
+            </span>
+            <span className="tnum text-muted">
+              {format(it.count)}
+              {total ? ` · ${((it.count / total) * 100).toFixed(0)}%` : ''}
+            </span>
+          </div>
+          <Bar value={it.count} max={max} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// ---- toasts ----
+
+type Toast = { id: number; tone: Tone; text: string }
+const ToastCtx = createContext<(text: string, tone?: Tone) => void>(() => {})
+export const useToast = () => useContext(ToastCtx)
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const push = useCallback((text: string, tone: Tone = 'ok') => {
+    const id = Date.now() + Math.random()
+    setToasts((t) => [...t.slice(-3), { id, tone, text }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'bad' ? 9000 : 4500)
+  }, [])
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[min(380px,calc(100vw-32px))] flex-col gap-2" aria-live="polite">
+        {toasts.map((t) => {
+          const Icon = toneIcon[t.tone]
+          return (
+            <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-card border border-line bg-surface px-3.5 py-3 shadow-xl">
+              <Icon size={18} className={cls('mt-0.5 shrink-0', t.tone === 'ok' && 'text-ok', t.tone === 'bad' && 'text-bad', t.tone === 'warn' && 'text-warn', t.tone === 'info' && 'text-primary-ink')} aria-hidden />
+              <span className="min-w-0 flex-1">{t.text}</span>
+              <IconButton icon={X} label="Dismiss" className="-my-1 -mr-1.5" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />
+            </div>
+          )
+        })}
+      </div>
+    </ToastCtx.Provider>
+  )
+}
+
+export function errText(e: unknown): string {
+  const a = e as ApiError
+  if (a?.fields?.length) return `${a.message} ${a.fields[0].message}`
+  return a?.message ?? 'Something went wrong.'
+}
+
+// ---- brand ----
+
+export function Logo({ size = 28, mono }: { size?: number; mono?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Wabby">
+      <path d="M6 14h11l7 23.5L31.300 18.800h1.400L40 37.500 47 14h11L45.300 50h-9.600L32 39.300 28.300 50h-9.600L6 14z" fill={mono ? 'currentColor' : '#2563EB'} />
+      {mono ? null : <path d="M47 14h11L45.300 50h-5.500L47 14z" fill="#38BDF8" />}
+    </svg>
+  )
+}

@@ -395,6 +395,12 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 	m.db.ExecContext(ctx, "UPDATE revisions SET status = 'applied', applied_at = ?, warnings = ? WHERE id = ?", now(), mustJSON(warnings), id)
 	m.certsDirty.Store(true)
 	m.kick()
+	// A site that just turned HTTPS on should not wait for the next minute's pass.
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		m.certificateTick(m.ctx)
+	}()
 	m.hub.publish("config", map[string]any{"revision": id})
 	rev, _ := scanRevision(m.db.QueryRowContext(ctx, "SELECT "+revCols+" FROM revisions WHERE id = ?", id))
 	if rev != nil {

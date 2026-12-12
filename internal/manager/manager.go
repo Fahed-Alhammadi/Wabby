@@ -70,6 +70,7 @@ type Manager struct {
 	publishMu     sync.Mutex
 	editMu        sync.Mutex
 	kickCh        chan struct{}
+	certMu        sync.Mutex // one certificate pass at a time
 	setupProblem  atomic.Pointer[string]
 	acmeMu        sync.Mutex
 	oidcMu        sync.Mutex

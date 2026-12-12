@@ -202,6 +202,34 @@ func dirSize(root *os.Root, rel string) (size int64, files int) {
 }
 
 func (m *Manager) fileRoutes() {
+	m.route("GET", "/system/mounts", roleViewer, "Files", "Folders under /mounts that a website can be served from", func(c *ctx) error {
+		rel, ae := cleanRel(c.query("path"))
+		if ae != nil {
+			return ae
+		}
+		out := []map[string]any{}
+		root, err := os.OpenRoot(m.opt.MountsDir)
+		if err != nil {
+			return c.ok(map[string]any{"base": m.opt.MountsDir, "path": rel, "folders": out, "files": 0})
+		}
+		defer root.Close()
+		f, err := root.Open(rel)
+		if err != nil {
+			return errMissing
+		}
+		defer f.Close()
+		entries, _ := f.ReadDir(2000)
+		files := 0
+		for _, e := range entries {
+			if e.IsDir() {
+				out = append(out, map[string]any{"name": e.Name()})
+			} else {
+				files++
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i]["name"].(string) < out[j]["name"].(string) })
+		return c.ok(map[string]any{"base": m.opt.MountsDir, "path": rel, "folders": out, "files": files})
+	})
 	m.route("GET", "/sites/{id}/files", roleViewer, "Files", "List a folder of a site", func(c *ctx) error {
 		root, _, n, ae := m.siteRoot(c, false)
 		if ae != nil {

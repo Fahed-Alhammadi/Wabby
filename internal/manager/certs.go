@@ -525,6 +525,8 @@ type certWant struct {
 // certificateTick creates the certificates that published sites ask for, renews the ones that
 // are close to their end and retries failures with growing pauses.
 func (m *Manager) certificateTick(ctx context.Context) {
+	m.certMu.Lock()
+	defer m.certMu.Unlock()
 	rev, err := m.activeRevision(ctx)
 	if err != nil {
 		return

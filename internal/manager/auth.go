@@ -433,6 +433,10 @@ func (m *Manager) hLogin(c *ctx) error {
 		m.limiter.fail(ipKey, st.LoginMaxFailures*4, window, lock)
 		m.limiter.fail(userKey, st.LoginMaxFailures, window, lock)
 		m.auditRaw(rctx, in.Username, "", c.ip, "auth.login", "user", "", truncate(in.Username, 64), "denied", "Wrong username or password")
+		if st.Alerts.FailedSignIns && m.limiter.blocked(userKey) > 0 {
+			m.notify(context.WithoutCancel(rctx), "warning", "security", "Sign-in to the console is locked after repeated wrong passwords",
+				fmt.Sprintf("Account %q, from %s. It unlocks by itself after %d minutes.", truncate(in.Username, 64), c.ip, st.LockoutMinutes), "signin-lock-"+truncate(in.Username, 64))
+		}
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
 	}
 	m.limiter.reset(userKey)

@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
+import { get, qs } from '../api'
+import type { Site, Summary } from '../api'
+import { BandwidthChart, Donut, LatencyChart, StatusChart, TrafficChart } from '../charts'
+import { useList } from '../data'
+import { countryName, download, fmtBytes, fmtMs, fmtNum, fmtPct, toCSV } from '../lib'
+import { describeRoute, useLookups } from '../parts'
+import { Button, Card, DataTable, Load, Metric, PageHeader, Select, TopList, Trend } from '../ui'
+
+type Overview = { start: number; end: number; step: number; total: Summary; previous: { requests: number; blocked: number; bytesOut: number }; series: any[]; sites: (Summary & { id: string; name: string })[] }
+type KC = { key: string; count: number }
+type Recent = { sample: number; from: string; to: string; paths: KC[]; clients: KC[]; userAgents: KC[]; countries: KC[]; referers: KC[]; statuses: KC[] }
+
+const ranges = [{ value: '1h', label: 'Last hour' }, { value: '6h', label: 'Last 6 hours' }, { value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' }, { value: '90d', label: 'Last 90 days' }]
+
+export default function Analytics() {
+  const [range, setRange] = useState('24h')
+  const [site, setSite] = useState('')
+  const sites = useList<Site>('sites')
+  const look = useLookups()
+  const q = useQuery({ queryKey: ['insights', 'overview', range, site], queryFn: () => get<Overview>('/insights/overview' + qs({ range, site })), refetchInterval: 30000 })
+  const routes = useQuery({ queryKey: ['insights', 'routes', range, site], queryFn: () => get<(Summary & { id: string })[]>('/insights/routes' + qs({ range, site })), enabled: !!site })
+  const recent = useQuery({ queryKey: ['insights', 'recent', site], queryFn: () => get<Recent>('/insights/recent' + qs({ site })), refetchInterval: 30000, retry: false })
+  const t = q.data?.total
+  const exportCSV = () => q.data && download(`wabby-traffic-${range}.csv`, toCSV([['time (UTC)', 'requests', '2xx', '3xx', '4xx', '5xx', 'blocked', 'bytes sent', 'bytes received', 'p95 ms'], ...q.data.series.map((s) => [new Date(s.ts * 1000).toISOString(), s.requests, s.s2, s.s3, s.s4, s.s5, s.blocked, s.bytesOut, s.bytesIn, Math.round(s.p95Ms)])]), 'text/csv')
+  const siteData = sites.data?.find((s) => s.id === site)
+  const routeLabel = (id: string) => {
+    const r = siteData?.data.routes.find((x) => x.id === id)
+    return r ? `${r.match.path} · ${describeRoute(r, look.poolName)}` : id || 'No route matched'
+  }
+  return (
+    <>
+      <PageHeader
+        title="Insights"
+        description="Traffic figures kept on this server. Nothing is sent anywhere, and visitors are counted without storing their addresses."
+        actions={<>
+          <Select label="Website" value={site} onChange={setSite} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+          <Select label="Period" value={range} onChange={setRange} options={ranges} />
+          <Button icon={Download} disabled={!q.data} onClick={exportCSV}>Export CSV</Button>
+        </>}
+      />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+        <Metric label="Requests" value={t ? fmtNum(t.requests) : '—'} hint={q.data ? <Trend now={t!.requests} before={q.data.previous.requests} /> : undefined} />
+        <Metric label="Visitors (estimate)" value={t ? fmtNum(t.visitors) : '—'} hint="Distinct addresses" />
+        <Metric label="Data sent" value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} />
+        <Metric label="Server errors" value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} />
+        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} />
+        <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} />
+      </div>
+      <Load q={q}>
+        {(d) => d.total.requests === 0 ? <Card className="mt-4"><p className="py-12 text-center text-muted">No requests in this period.</p></Card> : (
+          <>
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              <Card title="Requests"><TrafficChart series={d.series} step={d.step} /></Card>
+              <Card title="Responses by status"><StatusChart series={d.series} step={d.step} /></Card>
+              <Card title="Data transferred"><BandwidthChart series={d.series} step={d.step} /></Card>
+              <Card title="Response time"><LatencyChart series={d.series} step={d.step} /></Card>
+            </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <Card title="Status classes">
+                <div className="grid items-center gap-4 sm:grid-cols-[160px_1fr]">
+                  <Donut center={fmtPct(d.total.requests ? (d.total.status['2xx'] / d.total.requests) * 100 : 0, 0)} height={160} parts={[{ name: 'Success (2xx)', value: d.total.status['2xx'], color: 'ok' }, { name: 'Redirect (3xx)', value: d.total.status['3xx'], color: 'accent' }, { name: 'Client error (4xx)', value: d.total.status['4xx'], color: 'warn' }, { name: 'Server error (5xx)', value: d.total.status['5xx'], color: 'bad' }]} />
+                  <TopList total={d.total.requests} format={fmtNum} items={[{ key: 'Success (2xx)', count: d.total.status['2xx'] }, { key: 'Redirect (3xx)', count: d.total.status['3xx'] }, { key: 'Client error (4xx)', count: d.total.status['4xx'] }, { key: 'Server error (5xx)', count: d.total.status['5xx'] }]} />
+                </div>
+              </Card>
+              {site ? (
+                <Card title="Routes of this website" pad={false}>
+                  <Load q={routes}>
+                    {(rows) => <DataTable rows={rows} rowKey={(r) => r.id} empty={<p className="p-8 text-center text-muted">No data.</p>} columns={[
+                      { key: 'r', header: 'Route', cell: (r) => routeLabel(r.id) },
+                      { key: 'n', header: 'Requests', align: 'right', sort: (r) => r.requests, cell: (r) => fmtNum(r.requests) },
+                      { key: 'e', header: 'Server errors', align: 'right', cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
+                      { key: 'p', header: '95% under', align: 'right', cell: (r) => fmtMs(r.p95Ms), hideBelow: 'md' },
+                      { key: 'b', header: 'Data sent', align: 'right', cell: (r) => fmtBytes(r.bytesOut), hideBelow: 'md' },
+                    ]} />}
+                  </Load>
+                </Card>
+              ) : (
+                <Card title="Websites" pad={false}>
+                  <DataTable rows={d.sites} rowKey={(r) => r.id || 'unknown'} columns={[
+                    { key: 's', header: 'Website', cell: (r) => (r.id ? <button type="button" className="font-medium hover:underline" onClick={() => setSite(r.id)}>{r.name}</button> : <span className="text-muted">{r.name}</span>) },
+                    { key: 'n', header: 'Requests', align: 'right', sort: (r) => r.requests, cell: (r) => fmtNum(r.requests) },
+                    { key: 'v', header: 'Visitors', align: 'right', cell: (r) => fmtNum(r.visitors), hideBelow: 'md' },
+                    { key: 'e', header: 'Server errors', align: 'right', cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
+                    { key: 'p', header: '95% under', align: 'right', cell: (r) => fmtMs(r.p95Ms), hideBelow: 'lg' },
+                    { key: 'b', header: 'Data sent', align: 'right', sort: (r) => r.bytesOut, cell: (r) => fmtBytes(r.bytesOut) },
+                  ]} />
+                </Card>
+              )}
+            </div>
+          </>
+        )}
+      </Load>
+      <h2 className="mt-6 mb-1 text-[18px] font-semibold">Most recent requests</h2>
+      <p className="mb-3 text-[13px] text-muted">{recent.data ? `Breakdown of the last ${fmtNum(recent.data.sample)} requests the engine still holds in memory. These details are not kept long term.` : 'A breakdown of the latest requests held in the engine’s memory.'}</p>
+      {recent.error ? <Card><p className="py-6 text-center text-muted">The engine is not reachable, so there is no recent sample.</p></Card> : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <Card title="Pages"><Load q={recent}>{(r) => <TopList items={r.paths} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
+          <Card title="Clients"><Load q={recent}>{(r) => <TopList items={r.clients} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
+          <Card title="Browsers and tools"><Load q={recent}>{(r) => <TopList items={r.userAgents} format={fmtNum} />}</Load></Card>
+          <Card title="Countries and referrers">
+            <Load q={recent}>{(r) => <><TopList items={r.countries} format={fmtNum} label={countryName} empty="No country data (no country database installed)." /><div className="my-3 border-t border-line" /><TopList items={r.referers} format={fmtNum} empty="No referrers." /></>}</Load>
+          </Card>
+        </div>
+      )}
+    </>
+  )
+}

@@ -70,6 +70,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Export and import of the configuration | tested | `TestExportImportRoundTrip`; manual run with `wabby-cli config export` |
 | Country database upload | tested | `TestCountryDatabaseUpload` |
 | API document, health | tested | `TestAPIDocumentAndHealth` |
+| Website folder named after the website, folder upload | tested | `TestSiteFolders`, `TestOldSiteFolderStays`, `TestFolderName`: name, duplicates, a name without Latin letters, rename, delete, an older website keeps its id folder, a reverse proxy gets none, an uploaded folder keeps its structure and cannot leave the release. Browser test for the tabs. Choosing a folder in a real browser dialog was not automated. |
 | Git deploy | tested | `TestGitDeploy` against a local HTTPS Git server: fetch with a token, release made live and served, links and files outside the chosen folder left out, token never in the log or the API, webhook signature and repeated delivery, refused addresses and branch names, missing folder. By hand on 13 December 2026 against a public repository. Not tried against a private repository on a real forge. |
 | Alerts | tested | `TestAlerts`: error rate, blocked-request spike, disk space, upstream down and back, engine offline and back, each reported once. Certificate expiry and repeated sign-in failures are covered by the certificate and sign-in tests. Delivery to a real mail server is not tested. |
 

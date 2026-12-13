@@ -372,7 +372,7 @@ func TestEngineRefusalKeepsRunningConfig(t *testing.T) {
 		t.Fatalf("starter page: %d %q", resp.StatusCode, body)
 	}
 	// Remove the folder behind the console's back: the engine cannot open it and refuses.
-	os.RemoveAll(filepath.Join(r.dir, "sites", id))
+	os.RemoveAll(filepath.Join(r.m.siteDir(id)))
 	r.create("redirects", map[string]any{"name": "old", "enabled": true, "domains": []string{"old.test"}, "to": "https://docs.test", "code": 301})
 	if msg := r.fail(422, "POST", "/config/publish", nil); !strings.Contains(msg, "previous one keeps running") {
 		t.Errorf("refusal: %s", msg)
@@ -451,7 +451,7 @@ func TestSiteFilesAndReleases(t *testing.T) {
 		t.Errorf("symlink in archive: %s", msg)
 	}
 	r.fail(400, "POST", base+"/releases", []byte("this is not a zip"))
-	if entries, _ := os.ReadDir(filepath.Join(r.dir, "sites", id, "releases")); len(entries) != 2 {
+	if entries, _ := os.ReadDir(filepath.Join(r.m.siteDir(id), "releases")); len(entries) != 2 {
 		t.Errorf("refused archives left %d folders behind", len(entries))
 	}
 	if _, err := os.Stat("/tmp/etc/cron.d/x"); err == nil {
@@ -498,7 +498,7 @@ func TestSiteFilesAndReleases(t *testing.T) {
 			t.Errorf("path %q read something: %d", p, code)
 		}
 	}
-	os.Symlink(secret, filepath.Join(r.dir, "sites", id, "releases", "2", "leak"))
+	os.Symlink(secret, filepath.Join(r.m.siteDir(id), "releases", "2", "leak"))
 	if code, _, _ := r.do("GET", base+"/files/content?path=leak", nil); code == 200 {
 		t.Errorf("a link out of the site was followed")
 	}

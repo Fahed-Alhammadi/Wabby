@@ -868,7 +868,8 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 		m.log.Error("cannot save", "kind", def.kind, "error", err.Error())
 		return nil, &apiError{Status: 500, Code: "internal", Message: "The change could not be saved."}
 	}
-	if def.kind == kindSite && old == nil {
+	// A website that only passes requests on has no files; its folder is made when it gets some.
+	if def.kind == kindSite && siteUsesFiles(data) {
 		if err := m.initSiteFiles(ctx, id, actor); err != nil {
 			m.log.Error("cannot create the site folder", "site", id, "error", err.Error())
 		}
@@ -915,7 +916,11 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 		m.rulesDirty.Store(true)
 		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
 		if deleteFiles && validID(id) {
-			os.RemoveAll(filepath.Join(m.opt.SitesDir, id))
+			os.RemoveAll(m.siteDir(id))
+		}
+		// Without its files the folder name is free again; with files kept, so is the link to them.
+		if deleteFiles {
+			m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", id)
 		}
 	}
 	m.afterChange(def.kind)
@@ -932,6 +937,24 @@ func (m *Manager) afterChange(kind string) {
 	default:
 		m.hub.publish("config", nil)
 	}
+}
+
+// siteUsesFiles says whether a website serves files Wabby keeps for it (a static or PHP route on
+// the site folder). initSiteFiles does nothing when the folder is already there.
+func siteUsesFiles(data []byte) bool {
+	var s SiteRes
+	if json.Unmarshal(data, &s) != nil {
+		return true
+	}
+	for _, rt := range s.Routes {
+		if a := rt.Action.Static; a != nil && strings.HasPrefix(a.Root, managedRoot) {
+			return true
+		}
+		if a := rt.Action.FastCGI; a != nil && strings.HasPrefix(a.Root, managedRoot) {
+			return true
+		}
+	}
+	return false
 }
 
 func validID(id string) bool {

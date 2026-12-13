@@ -164,6 +164,33 @@ step('a website covered by an existing wildcard certificate uses it', async () =
   check((await page.getByText('wiki.home.test').count()) === 0, 'a separate certificate was requested for the covered website')
 })
 
+step('a website has file tabs, a reverse proxy does not', async () => {
+  await menu('Websites').click()
+  await page.getByRole('link', { name: 'Shop', exact: true }).first().click()
+  await page.getByRole('tab', { name: 'Files' }).click()
+  await page.getByRole('button', { name: 'Upload folder' }).waitFor()
+  // The folder on the server carries the website's name.
+  await page.getByText('sites/shop', { exact: true }).waitFor()
+
+  await menu('Reverse proxies').click()
+  await page.getByRole('link', { name: /New reverse proxy/ }).first().click()
+  const next = page.getByRole('button', { name: /^Next/ })
+  await next.click()
+  await page.getByLabel('Name').fill('Notes app')
+  await page.getByLabel('Domains').fill('notes.test')
+  await next.click()
+  await page.getByLabel('Address of the app').fill('http://127.0.0.1:9')
+  await next.click() // HTTPS
+  await next.click() // protection
+  await next.click() // review
+  await page.getByRole('button', { name: 'Create website' }).click()
+  await page.getByRole('heading', { name: /Notes app/ }).waitFor()
+  await page.getByRole('tab', { name: 'Routes' }).waitFor()
+  for (const name of ['Files', 'Releases', 'Git deploy']) {
+    check(!(await page.getByRole('tab', { name }).count()), `a reverse proxy shows the ${name} tab`)
+  }
+})
+
 step('the audit log filters by area', async () => {
   await menu('Audit log').click()
   await page.getByRole('heading', { name: 'Audit log' }).waitFor()

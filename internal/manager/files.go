@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
@@ -55,7 +56,76 @@ const starterPage = `<!doctype html>
 </html>
 `
 
-func (m *Manager) siteDir(id string) string { return filepath.Join(m.opt.SitesDir, id) }
+// siteFolder is the name of a website's folder under the sites folder: the one given when its
+// files were first created (after the website's name), or the id for older websites.
+func (m *Manager) siteFolder(id string) string {
+	var f string
+	if m.db.QueryRow("SELECT folder FROM site_folders WHERE site_id = ?", id).Scan(&f) == nil && f != "" {
+		return f
+	}
+	return id
+}
+
+func (m *Manager) siteDir(id string) string { return filepath.Join(m.opt.SitesDir, m.siteFolder(id)) }
+
+// folderName turns a website's name into a folder name: lower case letters, digits and dashes.
+func folderName(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+			dash = false
+		case b.Len() > 0 && !dash:
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 48 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// nameSiteFolder gives a website without files yet a folder named after it. The name stays when
+// the website is renamed later, so its files never move.
+func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
+	var have int
+	if m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM site_folders WHERE site_id = ?", siteID).Scan(&have); have > 0 {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(m.opt.SitesDir, siteID)); err == nil {
+		return // an older website: its files are in the folder named by its id
+	}
+	base := folderName(name)
+	if base == "" {
+		return
+	}
+	for i := 1; i < 1000; i++ {
+		f := base
+		if i > 1 {
+			f = fmt.Sprintf("%s-%d", base, i)
+		}
+		if _, err := os.Lstat(filepath.Join(m.opt.SitesDir, f)); err == nil {
+			continue
+		}
+		if _, err := m.db.ExecContext(ctx, "INSERT INTO site_folders (site_id, folder) VALUES (?, ?)", siteID, f); err == nil {
+			return
+		} else if !isUnique(err) {
+			return
+		}
+	}
+}
+
+// uploadName is the name a browser sent for an uploaded file, with its folders when a whole
+// folder was chosen. (Part.FileName drops the folders.)
+func uploadName(part *multipart.Part) string {
+	if _, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
+		return params["filename"]
+	}
+	return part.FileName()
+}
 
 func htmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
@@ -66,6 +136,11 @@ func (m *Manager) initSiteFiles(ctx context.Context, siteID, author string) erro
 	if !validID(siteID) {
 		return errors.New("invalid site id")
 	}
+	name := siteID
+	if r, err := m.getResource(ctx, m.db, kindSite, siteID); err == nil {
+		name = r.Name
+	}
+	m.nameSiteFolder(ctx, siteID, name)
 	dir := m.siteDir(siteID)
 	if _, err := os.Lstat(filepath.Join(dir, "current")); err == nil {
 		return nil
@@ -73,10 +148,6 @@ func (m *Manager) initSiteFiles(ctx context.Context, siteID, author string) erro
 	rel := filepath.Join(dir, "releases", "1")
 	if err := os.MkdirAll(rel, 0o755); err != nil {
 		return err
-	}
-	name := siteID
-	if r, err := m.getResource(ctx, m.db, kindSite, siteID); err == nil {
-		name = r.Name
 	}
 	if entries, _ := os.ReadDir(rel); len(entries) == 0 {
 		os.WriteFile(filepath.Join(rel, "index.html"), []byte(fmt.Sprintf(starterPage, htmlEscape(name), htmlEscape(name))), 0o644)
@@ -270,7 +341,7 @@ func (m *Manager) fileRoutes() {
 			}
 			return strings.ToLower(out[i]["name"].(string)) < strings.ToLower(out[j]["name"].(string))
 		})
-		return c.ok(map[string]any{"path": rel, "release": n, "entries": out})
+		return c.ok(map[string]any{"path": rel, "release": n, "entries": out, "folder": m.siteFolder(c.param("id"))})
 	})
 	m.route("GET", "/sites/{id}/files/content", roleViewer, "Files", "Download a file", func(c *ctx) error {
 		root, _, _, ae := m.siteRoot(c, false)
@@ -354,8 +425,8 @@ func (m *Manager) fileRoutes() {
 			if part.FileName() == "" {
 				continue
 			}
-			// A browser may send a relative path for folder uploads; keep it, cleaned.
-			name := part.FileName()
+			// A browser sends a relative path for folder uploads; keep it, cleaned.
+			name := uploadName(part)
 			if rp := part.Header.Get("X-Relative-Path"); rp != "" {
 				name = rp
 			}

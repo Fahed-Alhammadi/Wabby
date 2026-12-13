@@ -10,6 +10,17 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**Website folders carry the website's name, and a whole folder can be uploaded.** Nothing to do before updating.
+
+- **A new website's folder is named after it** (`sites/my-blog`, not a random id), so you can find it on the
+  server. The Files tab shows the name. It stays the same when you rename the website. Websites you already
+  have keep their folder.
+- **Upload folder:** the Files tab can upload a whole folder with everything inside it, keeping its structure.
+- **A reverse proxy has no file tabs.** A website that only passes requests on no longer shows Files, Releases
+  and Git deploy, and no folder is made for it. They appear when you add a route that serves files.
+
 ## 0.2.5 (2026-12-13)
 
 **The firewall no longer breaks apps that use more than GET and POST.** Nothing to do before updating.

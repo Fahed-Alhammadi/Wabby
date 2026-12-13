@@ -103,7 +103,7 @@ var builtinBots = config.BotLists{
 
 func (m *Manager) managedPath(siteID, root string) string {
 	sub := strings.TrimPrefix(root, managedRoot)
-	return path.Join(filepath.ToSlash(m.opt.SitesDir), siteID, "current", path.Clean("/"+sub))
+	return path.Join(filepath.ToSlash(m.opt.SitesDir), m.siteFolder(siteID), "current", path.Clean("/"+sub))
 }
 
 // compile turns a dump into the snapshot the engine runs.

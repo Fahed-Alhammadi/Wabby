@@ -87,6 +87,9 @@ var migrations = []string{
 		encrypted INTEGER NOT NULL, kind TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', includes TEXT NOT NULL DEFAULT '',
 		version TEXT NOT NULL DEFAULT '', verified_at TEXT NOT NULL DEFAULT '');
 	CREATE TABLE webhook_deliveries (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, time TEXT NOT NULL);`,
+	// The folder of a website under the sites folder, named after the website. Websites made
+	// before this table keep the folder named by their id.
+	`CREATE TABLE site_folders (site_id TEXT PRIMARY KEY, folder TEXT NOT NULL UNIQUE);`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

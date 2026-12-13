@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUp, CheckCircle2, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, Pencil, Play, Plus, Rocket, Trash2, Upload, X, XCircle,
+  ArrowUp, CheckCircle2, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
 import type { AccessPolicy, Certificate, DNSProvider, Pool, Profile, Res, Route, Site, SiteTLS, Upstream } from './api'
@@ -569,8 +569,9 @@ export function FileManager({ siteId }: { siteId: string }) {
   const [mkdir, setMkdir] = useState<string | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
   const base = `/sites/${siteId}/files`
-  const q = useQuery({ queryKey: ['files', siteId, path], queryFn: () => get<{ path: string; release: number; entries: Entry[] }>(base + qs({ path })) })
+  const q = useQuery({ queryKey: ['files', siteId, path], queryFn: () => get<{ path: string; release: number; entries: Entry[]; folder?: string }>(base + qs({ path })) })
   const refresh = () => qc.invalidateQueries({ queryKey: ['files', siteId] })
   const join = (name: string) => (path === '.' ? name : `${path}/${name}`)
   const act = useMutation({ mutationFn: (fn: () => Promise<any>) => fn(), onSuccess: refresh, onError: (e) => toast(errText(e), 'bad') })
@@ -578,7 +579,8 @@ export function FileManager({ siteId }: { siteId: string }) {
 
   const doUpload = async (files: FileList | File[]) => {
     const fd = new FormData()
-    for (const f of Array.from(files)) fd.append('file', f, f.name)
+    // A file from a chosen folder carries its path inside that folder; the server keeps it.
+    for (const f of Array.from(files)) fd.append('file', f, f.webkitRelativePath || f.name)
     setProgress(0)
     try {
       const r = await upload('POST', `${base}/upload${qs({ path })}`, fd, setProgress)
@@ -588,6 +590,7 @@ export function FileManager({ siteId }: { siteId: string }) {
       toast(errText(e), 'bad')
     } finally {
       setProgress(null)
+      if (folderInput.current) folderInput.current.value = ''
       if (input.current) input.current.value = ''
     }
   }
@@ -622,10 +625,13 @@ export function FileManager({ siteId }: { siteId: string }) {
           ))}
         </nav>
         {q.data ? <Badge tone="muted" icon={false}>Release {q.data.release}</Badge> : null}
+        {q.data?.folder ? <span className="font-mono text-[12px] text-muted" title="The website's folder on the server, under the sites folder">sites/{q.data.folder}</span> : null}
         {canFiles ? (
           <>
             <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
-            <Button small icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload'}</Button>
+            <input ref={folderInput} type="file" multiple hidden aria-label="Folder to upload" {...({ webkitdirectory: '' } as object)} onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
+            <Button small icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload files'}</Button>
+            <Button small icon={FolderUp} disabled={progress !== null} onClick={() => folderInput.current?.click()}>Upload folder</Button>
             <Button small icon={FilePlus2} onClick={() => setEdit({ path: join('new-file.html'), text: '', isNew: true })}>New file</Button>
             <Button small icon={FolderPlus} onClick={() => setMkdir('')}>New folder</Button>
           </>

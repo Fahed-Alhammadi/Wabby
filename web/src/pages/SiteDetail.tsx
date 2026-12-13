@@ -56,6 +56,8 @@ function Inner({ site }: { site: Res<Site> }) {
     window.history.replaceState(null, '', '#' + tab)
   }, [tab])
   const formTabs: Tab[] = ['settings', 'https', 'security']
+  const usesFiles = site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed'))
+  const shown: Tab = !usesFiles && (tab === 'files' || tab === 'releases' || tab === 'deploy') ? 'overview' : tab
   return (
     <>
       <PageHeader
@@ -72,18 +74,21 @@ function Inner({ site }: { site: Res<Site> }) {
       />
       {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload your files under Files.' : ''}</Notice></div> : null}
       <Tabs<Tab>
-        value={tab}
+        value={shown}
         onChange={setTab}
         tabs={[
           { id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Domains' }, { id: 'routes', label: 'Routes', count: site.data.routes.length }, { id: 'https', label: 'HTTPS' },
-          { id: 'security', label: 'Security' }, { id: 'files', label: 'Files' }, { id: 'releases', label: 'Releases' }, { id: 'deploy', label: 'Git deploy' }, { id: 'logs', label: 'Logs' },
+          { id: 'security', label: 'Security' },
+          // A website that only passes requests on has no files of its own.
+          ...(usesFiles ? [{ id: 'files' as Tab, label: 'Files' }, { id: 'releases' as Tab, label: 'Releases' }, { id: 'deploy' as Tab, label: 'Git deploy' }] : []),
+          { id: 'logs', label: 'Logs' },
         ]}
       />
-      {tab === 'overview' ? <Overview site={site} /> : null}
-      {tab === 'routes' ? <Routes site={site} /> : null}
-      {tab === 'files' ? <Card pad={false}><FileManager siteId={site.id} /></Card> : null}
-      {tab === 'releases' ? <Card pad={false}><Releases siteId={site.id} /></Card> : null}
-      {tab === 'deploy' ? <Deploy site={site} /> : null}
+      {shown === 'overview' ? <Overview site={site} /> : null}
+      {shown === 'routes' ? <Routes site={site} /> : null}
+      {shown === 'files' ? <Card pad={false}><FileManager siteId={site.id} /></Card> : null}
+      {shown === 'releases' ? <Card pad={false}><Releases siteId={site.id} /></Card> : null}
+      {shown === 'deploy' ? <Deploy site={site} /> : null}
       {tab === 'logs' ? <SiteLogs siteId={site.id} /> : null}
       {formTabs.includes(tab) ? (
         <FormErrors error={save.error}>

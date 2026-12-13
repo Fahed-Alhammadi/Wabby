@@ -46,7 +46,7 @@ export default function Dashboard() {
       />
       {sites.data && sites.data.length === 0 ? (
         <Card className="mb-4">
-          <EmptyState icon={Globe} title="Nothing is being served yet" action={canWrite ? <><LinkButton to="/sites/new" icon={Plus} variant="primary">Create your first website</LinkButton><LinkButton to="/settings/import">Import from another proxy</LinkButton></> : undefined}>
+          <EmptyState icon={Globe} title="Nothing is being served yet" action={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">Create your first website</LinkButton> : undefined}>
             A website can serve a folder of files, pass requests on to an app, or both. The wizard takes about a minute.
           </EmptyState>
         </Card>

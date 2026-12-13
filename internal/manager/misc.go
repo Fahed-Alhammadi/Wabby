@@ -286,6 +286,7 @@ func (m *Manager) housekeeping(ctx context.Context) {
 	m.insights.ExecContext(ctx, "DELETE FROM stats_hour WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.HourDays).Unix())
 	m.insights.ExecContext(ctx, "DELETE FROM events WHERE time < ?", time.Now().AddDate(0, 0, -st.Retention.EventDays).Unix())
 	m.scheduledBackup(ctx, st)
+	m.removeUnusedSiteFolders(ctx)
 }
 
 // openAPI describes every registered endpoint.

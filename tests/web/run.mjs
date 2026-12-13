@@ -109,6 +109,27 @@ step('maintenance mode closes the website for visitors', async () => {
   check(got.status === 503 && got.body.includes('Back at nine.'), `during maintenance: ${got.status}`)
 })
 
+step('website defaults: the Wabby page for every website', async () => {
+  await menu('Settings').click()
+  await page.getByRole('link', { name: /Website defaults/ }).click()
+  await page.getByRole('heading', { name: 'Website defaults' }).waitFor()
+  await page.getByText('Wabby page', { exact: true }).click()
+  await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Publish/ }).click()
+  await page.getByText(/Published as r\d+/).last().waitFor()
+  // A host name no website has: the page comes from the server, not from a website's folder.
+  let got
+  for (let i = 0; i < 20; i++) {
+    got = await visitAs('nobody.test', '/', { Accept: 'text/html' })
+    if (got.body.includes('<html')) break
+    await page.waitForTimeout(250)
+  }
+  check(got.status === 404 && got.body.includes('This page does not exist'), `an unknown host name: ${got.status}`)
+  const api = await visitAs('nobody.test', '/', { Accept: 'application/json' })
+  check(api.status === 404 && !api.body.includes('<html'), 'a program got the page instead of the short text')
+})
+
 step('the actions menu of a list with one row is visible', async () => {
   await menu('Websites').click()
   await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()

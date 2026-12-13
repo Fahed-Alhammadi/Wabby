@@ -10,7 +10,9 @@ import (
 	"github.com/fahed-alhammadi/wabby/internal/config"
 )
 
-// builtinErrorPage is shown when a site asks for an error page and brings none of its own.
+// builtinErrorPage is shown when the configuration asks for an error page and brings none of
+// its own. Like every error page it lives in the engine and the configuration, never in a
+// website's folder.
 // It loads nothing from anywhere and follows the light or dark setting of the device.
 const builtinErrorPage = `<!doctype html>
 <html lang="en">
@@ -41,13 +43,10 @@ small{color:#667085;font:.75rem ui-monospace,SFMono-Regular,Menlo,monospace}
 </html>
 `
 
-// errorPageFor says whether the engine's own answer with this status goes out as a page.
-// Only browsers get one: a program that asked for JSON keeps the short text.
+// errorPageFor says whether the engine's own error answer goes out as a page. Only browsers
+// get one: a program that asked for JSON keeps the short text.
 func errorPageFor(r *http.Request, info *reqInfo, code int) bool {
-	if info.errPage == nil {
-		return false
-	}
-	if code != http.StatusBadGateway && code != http.StatusServiceUnavailable && code != http.StatusGatewayTimeout {
+	if info.errPage == nil || code < 400 {
 		return false
 	}
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
@@ -81,14 +80,46 @@ func writeErrorPage(w http.ResponseWriter, r *http.Request, page *config.ErrorPa
 
 func errorTitle(code int) string {
 	switch code {
+	case http.StatusUnauthorized:
+		return "Sign in to open this page"
+	case http.StatusForbidden:
+		return "You cannot open this page"
+	case http.StatusNotFound:
+		return "This page does not exist"
+	case http.StatusRequestEntityTooLarge:
+		return "This upload is too large"
+	case http.StatusMisdirectedRequest:
+		return "This address is not served here"
+	case http.StatusTooManyRequests:
+		return "Too many requests"
 	case http.StatusGatewayTimeout:
 		return "This site took too long to answer"
-	default:
-		return "This site is not available right now"
 	}
+	if code < 500 {
+		return "This request cannot be handled"
+	}
+	return "This site is not available right now"
 }
 
 const errorAdvice = "The server behind this address did not answer. Please try again in a moment."
+
+// errorMessage is the sentence under the title. A reason the caller gives is shown for refused
+// requests only; what went wrong behind the engine is never told to visitors.
+func errorMessage(code int, msg string) string {
+	switch {
+	case code >= 500:
+		return errorAdvice
+	case msg != "":
+		return msg
+	case code == http.StatusNotFound:
+		return "Check the address, or go back to the start page."
+	case code == http.StatusForbidden:
+		return "Access to this page is not allowed."
+	case code == http.StatusTooManyRequests:
+		return "Please wait a moment and try again."
+	}
+	return "The request could not be completed."
+}
 
 // ---- maintenance mode ----
 

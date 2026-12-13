@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.2.8. Last checked: 13 December 2026.
+Version 0.3.0. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -26,7 +26,9 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Reverse proxy, forwarded headers, trusted proxies | tested | `TestProxyForwarding`, `TestProxyTrustedProxyChain`, `TestProxyFailures` |
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
-| Maintenance mode and error pages for 502/503/504 | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`. Seen by hand in a browser. |
+| Maintenance mode and error pages for the engine's own errors | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`, `TestWebsiteDefaults` (404 on a website and on an unknown host name). Seen by hand in a browser. |
+| Website defaults (redirect, HSTS, error page) and a website's own choice | tested | `TestWebsiteDefaults`, `TestSiteDefaultsAndOwnChoice` (also: a website from an older version behaves as before). Seen by hand in a browser. |
+| Starter folders of websites without files are removed | tested | `TestUnusedSiteFoldersAreRemoved`. Not seen on an installation updated from an older version. |
 | Admin credentials from a file (`_FILE`, Docker secrets) | tested | `tests/smoke.sh`: a root-only file in a hardened container, sign-in with it, both set refused, missing file refused. By hand: a file only PUID can read, and a Windows line ending. Not tried with Swarm secrets. |
 | Ports 80 and 443 inside the container, old ports kept | tested | `tests/smoke.sh` on 13 December 2026: the hardened container (PUID, no capabilities) serves a website on 80 and 443, and still answers on 8080 and 8443. `TestSeveralListenAddresses`: every address that opens serves, a busy one is skipped. HTTP/3 on UDP 443 was not requested by a client in the test. Not tried on Podman or with host networking. |
 | HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
@@ -67,7 +69,6 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Backups: create, verify, restore | tested | `TestBackupVerifyRestore` |
 | Notifications: webhook, ntfy | tested against test servers | `TestNotificationChannels` |
 | Notifications: email | **not tested against a mail server** | The message is built and sent with `net/smtp`; no delivery was observed. |
-| Importers: Nginx Proxy Manager, Traefik, Caddy | tested with sample files written for the tests, not with exports from real installations | `TestImporters` |
 | Export and import of the configuration | tested | `TestExportImportRoundTrip`; manual run with `wabby-cli config export` |
 | Country database upload | tested | `TestCountryDatabaseUpload` |
 | API document, health | tested | `TestAPIDocumentAndHealth` |

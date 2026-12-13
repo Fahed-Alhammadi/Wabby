@@ -56,6 +56,8 @@ type Global struct {
 	BotLists             BotLists  `json:"botLists"`
 	GeoIPFile            string    `json:"geoipFile,omitempty"`
 	CrowdSec             *CrowdSec `json:"crowdsec,omitempty"`
+	// ErrorPage is used for requests that belong to no site (an unknown host name).
+	ErrorPage *ErrorPage `json:"errorPage,omitempty"`
 }
 
 // AccessLog controls the engine's request log files.
@@ -105,8 +107,9 @@ type Maintenance struct {
 }
 
 // ErrorPage shows browsers a page instead of a line of text when the engine itself answers
-// 502, 503 or 504 (the app behind it is down or too slow). An empty HTML means the built-in
-// page. In HTML, {{status}}, {{message}} and {{request_id}} are filled in.
+// with an error: the app behind it is down or too slow (502, 503, 504), nothing is served at
+// the address (404), the request was refused (403, 429) and so on. An empty HTML means the
+// built-in page. In HTML, {{status}}, {{message}} and {{request_id}} are filled in.
 type ErrorPage struct {
 	HTML string `json:"html,omitempty"`
 }

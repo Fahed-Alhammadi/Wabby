@@ -26,7 +26,7 @@ What you decide per app:
 | --- | --- | --- |
 | Largest upload | The route, "Limits, protection and headers" | 100 MB (Settings, Engine and network) |
 | Wait for the first byte | The route, "Advanced" | 60 seconds |
-| HSTS | The website, HTTPS tab | Off |
+| HSTS | Settings, Website defaults; or the website, HTTPS tab | Off |
 | Firewall | The website, Security tab | The profile you choose |
 | Cache | The route | Off |
 
@@ -41,7 +41,7 @@ docker inspect wabby --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 **In Wabby**
 
 - Pool: `http://nextcloud:80` (the Apache image) or the address of your web container.
-- HTTPS tab: turn on "Tell browsers to always use HTTPS (HSTS)". The default of 180 days is what Nextcloud's check asks for (`max-age=15552000`).
+- HTTPS tab: choose "Set for this website" and turn on "Tell browsers to always use HTTPS (HSTS)", or turn it on for every website under Settings, Website defaults. The default of 180 days is what Nextcloud's check asks for (`max-age=15552000`).
 - Route: set "Largest upload" to the largest file you want to sync, for example 10240 MB. Set "Wait for the first byte" to 3600 seconds if large uploads time out.
 - Security tab: start with a profile in monitor mode. File sync and WebDAV use requests that strict firewall rules read as attacks. Look at Security events for a few days, add exclusions, then switch to blocking.
 - Cache: leave it off.

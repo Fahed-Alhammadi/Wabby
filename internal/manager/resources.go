@@ -57,8 +57,44 @@ type SiteRes struct {
 	AccessLog           bool                `json:"accessLog"`
 	Maintenance         *config.Maintenance `json:"maintenance,omitempty"`
 	ErrorPage           *config.ErrorPage   `json:"errorPage,omitempty"`
+	Own                 *SiteOwn            `json:"own,omitempty"`
 	Notes               string              `json:"notes"`
 	Deploy              *DeployRes          `json:"deploy,omitempty"`
+}
+
+// SiteOwn says for which choices a website goes its own way. Where a field is false the
+// website follows the defaults under Settings and its own value is kept but not used.
+type SiteOwn struct {
+	HTTPS     bool `json:"https"`     // tls.redirectHttp and tls.hsts
+	ErrorPage bool `json:"errorPage"` // errorPage
+}
+
+// own is what the website decides for itself. A website saved before there were defaults has
+// no record of it: it follows the defaults where it has the values every website started with
+// (redirect on, HSTS off, short text) and keeps its own choice where it differs.
+func (s *SiteRes) own() SiteOwn {
+	if s.Own != nil {
+		return *s.Own
+	}
+	return SiteOwn{HTTPS: s.TLS.Enabled && (!s.TLS.RedirectHTTP || s.TLS.HSTS != nil), ErrorPage: s.ErrorPage != nil}
+}
+
+// effective is the website's HTTPS rules and error page with the defaults filled in.
+func (s *SiteRes) effective(d SiteDefaults) (config.SiteTLS, *config.ErrorPage) {
+	own, tls, page := s.own(), s.TLS, s.ErrorPage
+	if !own.HTTPS {
+		tls.RedirectHTTP, tls.HSTS = d.RedirectHTTP, nil
+		if d.HSTS {
+			tls.HSTS = &config.HSTS{MaxAgeSec: d.HSTSMaxAgeSec}
+		}
+	}
+	if !tls.Enabled {
+		tls.RedirectHTTP, tls.HSTS = false, nil
+	}
+	if !own.ErrorPage {
+		page = d.ErrorPage
+	}
+	return tls, page
 }
 
 // DeployRes connects a site to a Git repository that holds its ready-to-serve files.
@@ -432,6 +468,10 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		}
 		s.Name = strings.TrimSpace(s.Name)
 		s.Domains = normDomains(s.Domains, &f)
+		if s.Own == nil { // written down at the first save, so a later change of the values cannot flip it
+			own := s.own()
+			s.Own = &own
+		}
 		checkCertMode(&s.CertMode, &s.ACMEChallenge, &s.DNSProviderID, s.Domains, s.TLS.Enabled, &f)
 		checkKeyType(&s.KeyType, &f)
 		if s.CertMode == "auto" && s.ACMEChallenge == "dns-01" && s.DNSProviderID != "" {

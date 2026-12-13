@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUp, CheckCircle2, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
-import type { AccessPolicy, Certificate, DNSProvider, Pool, Profile, Res, Route, Site, SiteTLS, Upstream } from './api'
+import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream } from './api'
 import { managedRoot, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
 import { ago, clone, cls, fmtBytes, fmtDate, utc } from './lib'
@@ -242,31 +243,147 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
   )
 }
 
-export function TLSFields({ tls, onChange }: { tls: SiteTLS; onChange: (t: SiteTLS) => void }) {
+// ---- website defaults (Settings) and a website's own choice ----
+
+// The starting point for "My own page".
+export const ownErrorPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not available</title>
+</head>
+<body style="font-family: system-ui, sans-serif; max-width: 30rem; margin: 20vh auto; padding: 0 1.5rem">
+<h1>We will be right back</h1>
+<p>{{message}}</p>
+<p><small>{{status}} · {{request_id}}</small></p>
+</body>
+</html>
+`
+
+export function useSiteDefaults(): SiteDefaults | undefined {
+  return useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: { siteDefaults: SiteDefaults } }>('/settings/engine') }).data?.settings.siteDefaults
+}
+
+// What a website decides for itself. A website saved before there were defaults has no record
+// of it: it follows the defaults where it has the values every website started with.
+export function siteOwn(site: Site): SiteOwn {
+  return site.own ?? { https: site.tls.enabled && (!site.tls.redirectHttp || !!site.tls.hsts), errorPage: !!site.errorPage }
+}
+
+type PageKind = 'text' | 'page' | 'own'
+const pageKind = (p?: ErrorPage | null): PageKind => (p ? (p.html ? 'own' : 'page') : 'text')
+const pageOptions: { value: PageKind; title: string; text: string }[] = [
+  { value: 'text', title: 'Short text', text: 'One line with the error and the request ID.' },
+  { value: 'page', title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' },
+  { value: 'own', title: 'My own page', text: 'Your HTML, kept in the configuration.' },
+]
+const pageHint = 'Put styles inside the page. {{status}}, {{title}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode.'
+
+export const describeDefaults = (d?: SiteDefaults) => ({
+  page: d ? pageOptions.find((o) => o.value === pageKind(d.errorPage))!.title : '',
+  https: d ? `HTTP is ${d.redirectHttp ? 'sent to HTTPS' : 'not sent to HTTPS'}. HSTS is ${d.hsts ? `on (${Math.round(d.hstsMaxAgeSec / 86400)} days)` : 'off'}.` : '',
+})
+
+// The error page choice under Settings: it applies to every website that has not made its own.
+export function ErrorPageFields({ value, onChange, name }: { value: ErrorPage | null; onChange: (p: ErrorPage | null) => void; name: string }) {
+  const [last, setLast] = useState(value?.html || ownErrorPage)
+  const html = (v: string) => (setLast(v), onChange({ html: v }))
+  return (
+    <>
+      <Choice label="Error page" value={pageKind(value)} columns={3} options={pageOptions} onChange={(v: PageKind) => onChange(v === 'text' ? null : { html: v === 'own' ? last : '' })} />
+      {value?.html ? <TextArea label="HTML" name={name} mono rows={8} hint={pageHint} value={value.html} onChange={html} /> : null}
+    </>
+  )
+}
+
+// The same choice on a website, with "follow the setting" first.
+export function SiteErrorPageFields({ site, onChange }: { site: Site; onChange: (p: Partial<Site>) => void }) {
+  const defaults = useSiteDefaults()
+  const own = siteOwn(site)
+  const [last, setLast] = useState(site.errorPage?.html || ownErrorPage)
+  const pick = (v: 'global' | PageKind) =>
+    v === 'global' ? onChange({ own: { ...own, errorPage: false } }) : onChange({ own: { ...own, errorPage: true }, errorPage: v === 'text' ? null : { html: v === 'own' ? last : '' } })
+  return (
+    <>
+      <Choice
+        label="Error page"
+        value={own.errorPage ? pageKind(site.errorPage) : 'global'}
+        columns={2}
+        onChange={pick}
+        options={[{ value: 'global' as const, title: 'Use the global setting', text: defaults ? `Now: ${describeDefaults(defaults).page}.` : undefined }, ...pageOptions]}
+      />
+      {own.errorPage && site.errorPage?.html ? <TextArea label="HTML" name="errorPage.html" mono rows={8} hint={pageHint} value={site.errorPage.html} onChange={(v) => (setLast(v), onChange({ errorPage: { html: v } }))} /> : null}
+      {!own.errorPage ? <DefaultsLink /> : null}
+    </>
+  )
+}
+
+function DefaultsLink() {
+  return <p className="text-[13px] text-muted">The global setting is under <Link className="text-primary-ink hover:underline" to="/settings/websites">Settings, Website defaults</Link>.</p>
+}
+
+const hstsDays = (sec: number) => Math.round(sec / 86400)
+
+export function TLSFields({ site, onChange }: { site: Site; onChange: (p: Partial<Site>) => void }) {
+  const defaults = useSiteDefaults()
+  const own = siteOwn(site)
+  const tls = site.tls
+  const set = (t: SiteTLS) => onChange({ tls: t })
+  // Going its own way starts from what the website does now, so nothing changes at that moment.
+  const pick = (v: 'global' | 'own') =>
+    v === 'global'
+      ? onChange({ own: { ...own, https: false } })
+      : onChange({ own: { ...own, https: true }, tls: defaults ? { ...tls, redirectHttp: defaults.redirectHttp, hsts: defaults.hsts ? { maxAgeSec: defaults.hstsMaxAgeSec, includeSubdomains: false, preload: false } : null } : tls })
   return (
     <div className="space-y-4">
-      <Toggle label="Send visitors from HTTP to HTTPS" checked={tls.redirectHttp} onChange={(v) => onChange({ ...tls, redirectHttp: v })} />
-      <Toggle
-        label="Tell browsers to always use HTTPS (HSTS)"
-        hint="Turn this on only when HTTPS works reliably: browsers remember it for a long time."
-        checked={!!tls.hsts}
-        onChange={(v) => onChange({ ...tls, hsts: v ? { maxAgeSec: 15552000, includeSubdomains: false, preload: false } : null })}
+      <Choice
+        label="HTTP to HTTPS and HSTS"
+        value={own.https ? 'own' : 'global'}
+        onChange={pick}
+        options={[{ value: 'global' as const, title: 'Use the global setting', text: describeDefaults(defaults).https || undefined }, { value: 'own' as const, title: 'Set for this website', text: 'Also for subdomains and the browser preload list.' }]}
       />
-      {tls.hsts ? (
-        <div className="ml-12 grid gap-4 sm:grid-cols-2">
-          <NumberField label="Remember for" suffix="days" min={1} value={Math.round(tls.hsts.maxAgeSec / 86400)} onChange={(v) => onChange({ ...tls, hsts: { ...tls.hsts!, maxAgeSec: v * 86400 } })} />
-          <div className="space-y-3 pt-5">
-            <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => onChange({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v, preload: v ? tls.hsts!.preload : false } })} />
-            <Toggle
-              label="Allow the browser preload list"
-              hint="Needs subdomains included and at least 365 days; turning this on sets both. It only allows the listing: you still submit the domain at hstspreload.org, and getting off the list again takes months."
-              checked={tls.hsts.preload}
-              onChange={(v) => onChange({ ...tls, hsts: v ? { maxAgeSec: Math.max(tls.hsts!.maxAgeSec, 31536000), includeSubdomains: true, preload: true } : { ...tls.hsts!, preload: false } })}
-            />
-          </div>
+      {own.https ? (
+        <>
+          <Toggle label="Send visitors from HTTP to HTTPS" checked={tls.redirectHttp} onChange={(v) => set({ ...tls, redirectHttp: v })} />
+          <Toggle
+            label="Tell browsers to always use HTTPS (HSTS)"
+            hint="Turn this on only when HTTPS works reliably: browsers remember it for a long time."
+            checked={!!tls.hsts}
+            onChange={(v) => set({ ...tls, hsts: v ? { maxAgeSec: 15552000, includeSubdomains: false, preload: false } : null })}
+          />
+          {tls.hsts ? (
+            <div className="ml-12 grid gap-4 sm:grid-cols-2">
+              <NumberField label="Remember for" suffix="days" min={1} value={hstsDays(tls.hsts.maxAgeSec)} onChange={(v) => set({ ...tls, hsts: { ...tls.hsts!, maxAgeSec: v * 86400 } })} />
+              <div className="space-y-3 pt-5">
+                <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => set({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v, preload: v ? tls.hsts!.preload : false } })} />
+                <Toggle
+                  label="Allow the browser preload list"
+                  hint="Needs subdomains included and at least 365 days; turning this on sets both. It only allows the listing: you still submit the domain at hstspreload.org, and getting off the list again takes months."
+                  checked={tls.hsts.preload}
+                  onChange={(v) => set({ ...tls, hsts: v ? { maxAgeSec: Math.max(tls.hsts!.maxAgeSec, 31536000), includeSubdomains: true, preload: true } : { ...tls.hsts!, preload: false } })}
+                />
+              </div>
+            </div>
+          ) : null}
+        </>
+      ) : <DefaultsLink />}
+      <SelectField label="Oldest TLS version accepted" value={tls.minVersion || '1.2'} onChange={(v) => set({ ...tls, minVersion: v })} options={[{ value: '1.2', label: 'TLS 1.2 (works with all current devices)' }, { value: '1.3', label: 'TLS 1.3 only' }]} className="max-w-sm" />
+    </div>
+  )
+}
+
+// The HTTPS rules under Settings.
+export function DefaultTLSFields({ value, onChange }: { value: SiteDefaults; onChange: (d: SiteDefaults) => void }) {
+  return (
+    <div className="space-y-4">
+      <Toggle label="Send visitors from HTTP to HTTPS" checked={value.redirectHttp} onChange={(v) => onChange({ ...value, redirectHttp: v })} />
+      <Toggle label="Tell browsers to always use HTTPS (HSTS)" hint="Turn this on only when HTTPS works reliably on every website that follows this setting: browsers remember it for a long time." checked={value.hsts} onChange={(v) => onChange({ ...value, hsts: v })} />
+      {value.hsts ? (
+        <div className="ml-12 max-w-[220px]">
+          <NumberField label="Remember for" name="siteDefaults.hstsMaxAgeSec" suffix="days" min={1} max={730} value={hstsDays(value.hstsMaxAgeSec)} onChange={(v) => onChange({ ...value, hstsMaxAgeSec: v * 86400 })} />
         </div>
       ) : null}
-      <SelectField label="Oldest TLS version accepted" value={tls.minVersion || '1.2'} onChange={(v) => onChange({ ...tls, minVersion: v })} options={[{ value: '1.2', label: 'TLS 1.2 (works with all current devices)' }, { value: '1.3', label: 'TLS 1.3 only' }]} className="max-w-sm" />
     </div>
   )
 }
@@ -550,7 +667,7 @@ export const redirectCodes = [
 ]
 
 export const blankSite: Site = {
-  name: '', enabled: true, type: 'static', domains: [], tls: { enabled: false, redirectHttp: false, hsts: null }, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256',
+  name: '', enabled: true, type: 'static', domains: [], tls: { enabled: false, redirectHttp: false, hsts: null }, own: { https: false, errorPage: false }, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256',
   routes: [], profileId: '', accessPolicyId: '', allowEncodedSlashes: false, accessLog: true, notes: '',
 }
 

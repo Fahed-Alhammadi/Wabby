@@ -38,6 +38,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			info.HTTPS = true
 		}
 	}
+	info.errPage = rt.snap.Global.ErrorPage // until the request is known to belong to a site
 	r = withInfo(r, info)
 	rec := &recorder{ResponseWriter: w}
 	if r.Body != nil && r.Body != http.NoBody {

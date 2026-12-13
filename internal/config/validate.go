@@ -224,6 +224,9 @@ func (v *validator) global(g *Global) {
 			v.add(fmt.Sprintf("global.trustedProxies[%d]", i), "%v", err)
 		}
 	}
+	if p := g.ErrorPage; p != nil && len(p.HTML) > MaxErrorPageBytes {
+		v.add("global.errorPage.html", "must be at most 64 KB")
+	}
 	if g.MaxHeaderBytes < 4096 || g.MaxHeaderBytes > 1<<20 {
 		v.add("global.maxHeaderBytes", "must be between 4096 and 1048576")
 	}

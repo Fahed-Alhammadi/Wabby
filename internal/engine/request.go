@@ -37,7 +37,7 @@ type reqInfo struct {
 	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth
 	Country        string
 	BytesIn        int64
-	errPage        *config.ErrorPage // the site's page for 502, 503 and 504, if it wants one
+	errPage        *config.ErrorPage // the page for the engine's own error answers, if one is wanted
 	done           []func()
 }
 
@@ -317,7 +317,7 @@ func (b countingBody) Read(p []byte) (int, error) {
 func plainError(w http.ResponseWriter, r *http.Request, code int, msg string) {
 	info := infoFrom(r)
 	if errorPageFor(r, info, code) {
-		writeErrorPage(w, r, info.errPage, code, errorTitle(code), errorAdvice)
+		writeErrorPage(w, r, info.errPage, code, errorTitle(code), errorMessage(code, msg))
 		return
 	}
 	id := info.ID

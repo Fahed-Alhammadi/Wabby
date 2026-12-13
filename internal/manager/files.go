@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,6 +118,77 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 			return
 		}
 	}
+}
+
+// starterPageRE matches the starter page of any website name, as initSiteFiles wrote it.
+var starterPageRE = regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(starterPage), "%s", "[^<]*") + "$")
+
+// removeUnusedSiteFolders removes the folder of a website that serves no files of its own (it
+// only passes requests on) when the folder holds nothing but the starter page Wabby put there.
+// Earlier versions made such a folder for every website. A folder with anything else in it,
+// a second release or a Git connection is never touched.
+func (m *Manager) removeUnusedSiteFolders(ctx context.Context) {
+	m.editMu.Lock()
+	defer m.editMu.Unlock()
+	draft, err := m.listResources(ctx, m.db, kindSite)
+	if err != nil {
+		return
+	}
+	inUse := map[string]bool{} // websites whose running configuration still serves their folder
+	if rev, err := m.activeRevision(ctx); err == nil && rev != nil {
+		if d, err := rev.load(); err == nil {
+			for _, r := range d.Resources[kindSite] {
+				inUse[r.ID] = siteUsesFiles(r.Data)
+			}
+		}
+	}
+	for _, r := range draft {
+		var s SiteRes
+		if json.Unmarshal(r.Data, &s) != nil || s.Deploy != nil || siteUsesFiles(r.Data) || inUse[r.ID] {
+			continue
+		}
+		dir := m.siteDir(r.ID)
+		if !onlyStarterPage(dir) {
+			continue
+		}
+		var releases int
+		if m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM releases WHERE site_id = ? AND NOT (number = 1 AND source = 'system')", r.ID).Scan(&releases) != nil || releases > 0 {
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			m.log.Warn("cannot remove an unused site folder", "site", r.ID, "error", err.Error())
+			continue
+		}
+		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", r.ID)
+		m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", r.ID)
+		m.log.Info("removed the unused folder of a website that serves no files", "site", r.ID, "name", r.Name)
+	}
+}
+
+// onlyStarterPage says whether a website folder is exactly what initSiteFiles made: the link
+// "current", and release 1 with the untouched starter page.
+func onlyStarterPage(dir string) bool {
+	top, err := os.ReadDir(dir)
+	if err != nil || len(top) != 2 {
+		return false
+	}
+	for _, e := range top {
+		if n := e.Name(); n != "current" && n != "releases" {
+			return false
+		}
+	}
+	if activeRelease(dir) != 1 {
+		return false
+	}
+	if rels, err := os.ReadDir(filepath.Join(dir, "releases")); err != nil || len(rels) != 1 || rels[0].Name() != "1" || !rels[0].IsDir() {
+		return false
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "releases", "1"))
+	if err != nil || len(files) != 1 || files[0].Name() != "index.html" || !files[0].Type().IsRegular() {
+		return false
+	}
+	page, err := os.ReadFile(filepath.Join(dir, "releases", "1", "index.html"))
+	return err == nil && len(page) < 4096 && starterPageRE.Match(page)
 }
 
 // uploadName is the name a browser sent for an uploaded file, with its folders when a whole

@@ -10,6 +10,28 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.3.0 (2026-12-13)
+
+**Website defaults: set the HTTPS rules and the error page once, for every website.** Nothing to do before
+updating: every website behaves as it did.
+
+- New page **Settings, Website defaults**: "Send visitors from HTTP to HTTPS", HSTS and the error page (short text,
+  Wabby page or your own HTML). Every website follows it. A change goes to the draft and is live when you publish.
+- Each website can make its own choice: "Set for this website" on its HTTPS tab, and the error page on its Settings
+  tab. Including subdomains and the browser preload list stay per website.
+- After the update the defaults are what websites started with before (redirect on, HSTS off, short text). A
+  website with these values now follows the defaults; a website with other values keeps them as its own choice.
+- The error page is now used for every error Wabby answers itself, not only 502, 503 and 504: also 404 (nothing
+  is served at the address), refused requests (403, 429) and host names no website has. Programs that ask for JSON
+  still get the short text. A static website's own 404 file still comes first.
+- Error pages are part of the configuration and never files of a website. Wabby also removes the folder of a
+  website that serves no files (it only passes requests on) when the folder holds nothing but the starter page an
+  earlier version put there. A folder with anything else in it is not touched.
+- **Removed: "Import from another proxy"** (Nginx Proxy Manager, Traefik, Caddy) and its API (`/import/preview`,
+  `/import/apply`). Export and import of Wabby's own configuration are unchanged.
+- API: a website has a new field `own` (`https`, `errorPage`). A website sent without it follows the defaults
+  where it has the starting values. Send `"own": {"https": true}` to make the values in `tls` count.
+
 ## 0.2.8 (2026-12-13)
 
 **Old CBC cipher suites are off.**

@@ -7,7 +7,7 @@ import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
 import { useAuth, useOne, useSave } from '../data'
 import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
-import { CertFields, FileManager, JobDialog, Releases, RouteFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
+import { CertFields, FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
   Badge, Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
   Metric, Notice, PageHeader, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
@@ -16,22 +16,6 @@ import { DeleteDialog } from '../parts'
 import { StatusCell } from './Logs'
 
 type Tab = 'overview' | 'settings' | 'routes' | 'https' | 'security' | 'files' | 'releases' | 'deploy' | 'logs'
-
-// The starting point for "My own page".
-const ownErrorPage = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Not available</title>
-</head>
-<body style="font-family: system-ui, sans-serif; max-width: 30rem; margin: 20vh auto; padding: 0 1.5rem">
-<h1>We will be right back</h1>
-<p>{{message}}</p>
-<p><small>Error {{status}} · Request ID {{request_id}}</small></p>
-</body>
-</html>
-`
 
 export default function SiteDetail() {
   const { id } = useParams()
@@ -114,28 +98,21 @@ function Inner({ site }: { site: Res<Site> }) {
                       </>
                     ) : null}
                   </FormSection>
-                  <FormSection title="When the app is down" description="What browsers see when the server behind this website does not answer (502, 503, 504). Programs that call an API always get the short text.">
-                    <Choice
-                      label="Error page"
-                      value={(draft.errorPage ? (draft.errorPage.html !== undefined && draft.errorPage.html !== '' ? 'own' : 'page') : 'text') as 'text' | 'page' | 'own'}
-                      onChange={(v: string) => patch({ errorPage: v === 'text' ? null : { html: v === 'own' ? draft.errorPage?.html || ownErrorPage : '' } })}
-                      columns={3}
-                      options={[{ value: 'text', title: 'Short text', text: 'One line with the error and the request ID.' }, { value: 'page', title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' }, { value: 'own', title: 'My own page', text: 'Your HTML, in one file.' }]}
-                    />
-                    {draft.errorPage?.html ? <TextArea label="HTML" name="errorPage.html" mono rows={8} hint="Put styles inside the page. {{status}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode." value={draft.errorPage.html} onChange={(v) => patch({ errorPage: { html: v } })} /> : null}
+                  <FormSection title="When something goes wrong" description="What browsers see when Wabby itself answers with an error: the app behind this website is down (502, 503, 504), nothing is served at the address (404) or the request was refused. Programs that call an API always get the short text. The page is part of the configuration, not a file of the website.">
+                    <SiteErrorPageFields site={draft} onChange={patch} />
                   </FormSection>
                 </>
               ) : null}
               {tab === 'https' ? (
                 <>
                   <FormSection title="HTTPS" description="With HTTPS off the website is reachable over plain HTTP only.">
-                    <Toggle label="Use HTTPS for this website" checked={draft.tls.enabled} onChange={(v) => patch({ tls: { ...draft.tls, enabled: v, redirectHttp: v ? draft.tls.redirectHttp : false } })} />
+                    <Toggle label="Use HTTPS for this website" checked={draft.tls.enabled} onChange={(v) => patch({ tls: { ...draft.tls, enabled: v } })} />
                     {draft.tls.enabled ? <CertFields certMode={draft.certMode} acmeChallenge={draft.acmeChallenge} dnsProviderId={draft.dnsProviderId} keyType={draft.keyType} domains={draft.domains} onChange={(p) => patch(p as Partial<Site>)} /> : null}
                     {draft.tls.enabled ? <p className="text-[13px] text-muted">The certificate itself and its state are listed under <Link className="text-primary-ink hover:underline" to="/certificates">Certificates</Link>.</p> : null}
                   </FormSection>
                   {draft.tls.enabled ? (
                     <>
-                      <FormSection title="Connection rules"><TLSFields tls={draft.tls} onChange={(t) => patch({ tls: t })} /></FormSection>
+                      <FormSection title="Connection rules"><TLSFields site={draft} onChange={patch} /></FormSection>
                       <FormSection title="Client certificates" description="Only visitors that present a certificate signed by your own authority get in (mutual TLS).">
                         <Choice label="Client certificate" value={(draft.tls.clientAuth?.mode as 'require' | 'optional') ?? 'off'} onChange={(v: string) => patch({ tls: { ...draft.tls, clientAuth: v === 'off' ? null : { mode: v, caPem: draft.tls.clientAuth?.caPem ?? '' } } })} columns={3}
                           options={[{ value: 'off' as any, title: 'Not asked for' }, { value: 'optional', title: 'Optional', text: 'Checked when presented.' }, { value: 'require', title: 'Required', text: 'No certificate, no connection.' }]} />

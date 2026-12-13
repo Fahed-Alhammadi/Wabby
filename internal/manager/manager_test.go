@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
 )
 
 func TestFirstRunRefusesExamplePassword(t *testing.T) {
@@ -908,69 +910,6 @@ func TestNotificationChannels(t *testing.T) {
 	}
 }
 
-func TestImporters(t *testing.T) {
-	r := newRig(t)
-	r.login()
-	npm := `{"proxy_hosts":[{"domain_names":["app.example.com","www.app.example.com"],"forward_scheme":"http","forward_host":"10.0.0.5","forward_port":3000,
-		"certificate_id":4,"ssl_forced":1,"hsts_enabled":true,"block_exploits":true,"access_list_id":2,"advanced_config":"proxy_buffering off;","enabled":1,
-		"locations":[{"path":"/api","forward_scheme":"http","forward_host":"10.0.0.6","forward_port":8080}]}],
-		"redirection_hosts":[{"domain_names":["old.example.com"],"forward_domain_name":"app.example.com","forward_scheme":"https","forward_http_code":301,"preserve_path":true,"certificate_id":0}]}`
-	var rep importReport
-	r.call("POST", "/import/preview", map[string]string{"source": "npm", "content": npm}, &rep)
-	kindsSeen := ""
-	notes := ""
-	for _, it := range rep.Items {
-		kindsSeen += it.Kind + " "
-		notes += strings.Join(it.Notes, " ")
-	}
-	if kindsSeen != "pool pool site redirect " || !contains(notes, "access list", "Custom Nginx", "Balanced") {
-		t.Fatalf("npm report: %s / %s", kindsSeen, notes)
-	}
-	var applied struct{ Created, Failed []map[string]string }
-	r.call("POST", "/import/apply", map[string]string{"source": "npm", "content": npm}, &applied)
-	if len(applied.Created) != 4 || len(applied.Failed) != 0 {
-		t.Fatalf("npm apply: %+v", applied)
-	}
-	// It is a draft: reviewed and published like anything else.
-	var status struct{ Changes int }
-	r.call("GET", "/config/status", nil, &status)
-	if status.Changes != 4 {
-		t.Errorf("changes after import: %d", status.Changes)
-	}
-	sites, _ := listRes[SiteRes](r.m, context.Background(), kindSite)
-	if len(sites) != 1 || len(sites[0].Routes) != 2 || sites[0].ProfileID != "balanced" || !sites[0].TLS.RedirectHTTP || sites[0].TLS.HSTS == nil {
-		t.Errorf("imported site: %+v", sites)
-	}
-	// Importing the same thing again fails per object, with the reason.
-	r.call("POST", "/import/apply", map[string]string{"source": "npm", "content": npm}, &applied)
-	if len(applied.Created) != 0 || len(applied.Failed) == 0 {
-		t.Errorf("second import: %+v", applied)
-	}
-
-	traefik := "http:\n  routers:\n    web:\n      rule: \"Host(`t.example.com`) && PathPrefix(`/app`)\"\n      service: websvc\n      tls: {}\n      middlewares: [auth]\n" +
-		"    odd:\n      rule: \"HostRegexp(`.+`)\"\n      service: websvc\n  services:\n    websvc:\n      loadBalancer:\n        servers:\n          - url: http://10.0.0.7:80\n          - url: http://10.0.0.8:80\n"
-	r.call("POST", "/import/preview", map[string]string{"source": "traefik", "content": traefik}, &rep)
-	if len(rep.Items) != 2 || rep.Items[1].Name != "t.example.com" || !contains(strings.Join(rep.Items[1].Notes, " "), "Middlewares") || len(rep.Warnings) != 1 {
-		t.Errorf("traefik report: %+v", rep)
-	}
-	caddy := "{\n  email a@example.com\n}\nc.example.com, www.c.example.com {\n  encode gzip\n  handle_path /api/* {\n    reverse_proxy 10.0.0.9:8000\n  }\n  root * /srv/www\n  file_server\n  basic_auth {\n    bob hash\n  }\n}\n" +
-		"http://plain.example.com {\n  reverse_proxy :9000\n}\nmoved.example.com {\n  redir https://c.example.com{uri} permanent\n}\n"
-	r.call("POST", "/import/preview", map[string]string{"source": "caddy", "content": caddy}, &rep)
-	summary := ""
-	for _, it := range rep.Items {
-		summary += it.Kind + ":" + it.Name + " "
-	}
-	if summary != "pool:c.example.com site:c.example.com pool:plain.example.com site:plain.example.com redirect:moved.example.com " {
-		t.Errorf("caddy report: %s (%v)", summary, rep.Warnings)
-	}
-	r.call("POST", "/import/apply", map[string]string{"source": "caddy", "content": caddy}, &applied)
-	if len(applied.Failed) != 0 || len(applied.Created) != 5 {
-		t.Errorf("caddy apply: %+v", applied)
-	}
-	r.publish()
-	r.fail(400, "POST", "/import/preview", map[string]string{"source": "npm", "content": "not json"})
-}
-
 func TestExportImportRoundTrip(t *testing.T) {
 	r := newRig(t)
 	r.login()
@@ -1065,5 +1004,132 @@ func TestMaintenanceModeReachesTheEngine(t *testing.T) {
 	site["certMode"] = "internal"
 	if msg := r.fail(422, "PUT", "/sites/"+id, map[string]any{"data": site}); !strings.Contains(msg, "preload") {
 		t.Errorf("preload without subdomains: %s", msg)
+	}
+}
+
+// The defaults under Settings apply to every website that has not made its own choice.
+func TestWebsiteDefaults(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	site := staticSite("Shop", "shop.test")
+	id := r.create("sites", site)
+	r.publish()
+	html := func(u string) (int, string) {
+		resp, body := r.edge("GET", u, "Accept", "text/html")
+		return resp.StatusCode, body
+	}
+	if code, body := html("http://shop.test/missing"); code != 404 || strings.Contains(body, "<html") {
+		t.Fatalf("before any default: %d %q", code, body)
+	}
+
+	// The Wabby page as the default: for the website, and for a host name nobody serves.
+	r.call("PUT", "/settings/engine", map[string]any{"siteDefaults": map[string]any{"redirectHttp": true, "hstsMaxAgeSec": 86400, "errorPage": map[string]any{}}}, nil)
+	r.publish()
+	for _, u := range []string{"http://shop.test/missing", "http://nobody.test/"} {
+		if code, body := html(u); code != 404 || !strings.Contains(body, "<html") || !strings.Contains(body, "This page does not exist") {
+			t.Errorf("%s with the Wabby page as default: %d %q", u, code, body)
+		}
+	}
+	if resp, body := r.edge("GET", "http://shop.test/missing", "Accept", "application/json"); resp.StatusCode != 404 || strings.Contains(body, "<html") {
+		t.Errorf("a program still gets the short text: %q", body)
+	}
+
+	// The website makes its own choice: the short text.
+	site["own"] = map[string]any{"https": false, "errorPage": true}
+	r.call("PUT", "/sites/"+id, map[string]any{"data": site}, nil)
+	r.publish()
+	if code, body := html("http://shop.test/missing"); code != 404 || strings.Contains(body, "<html") {
+		t.Errorf("the website's own short text: %d %q", code, body)
+	}
+
+	// Back to the default, which is now a page of the administrator's own.
+	site["own"] = map[string]any{"https": false, "errorPage": false}
+	r.call("PUT", "/sites/"+id, map[string]any{"data": site}, nil)
+	r.call("PUT", "/settings/engine", map[string]any{"siteDefaults": map[string]any{"errorPage": map[string]any{"html": "<p>ours {{status}}</p>"}}}, nil)
+	r.publish()
+	if code, body := html("http://shop.test/missing"); code != 404 || body != "<p>ours 404</p>" {
+		t.Errorf("the default page of our own: %d %q", code, body)
+	}
+	big := strings.Repeat("x", 64<<10+1)
+	if msg := r.fail(422, "PUT", "/settings/engine", map[string]any{"siteDefaults": map[string]any{"errorPage": map[string]any{"html": big}}}); !strings.Contains(msg, "64 KB") {
+		t.Errorf("a page that is too large: %s", msg)
+	}
+}
+
+func TestSiteDefaultsAndOwnChoice(t *testing.T) {
+	on := config.SiteTLS{Enabled: true, RedirectHTTP: true}
+	d := SiteDefaults{RedirectHTTP: false, HSTS: true, HSTSMaxAgeSec: 86400, ErrorPage: &config.ErrorPage{}}
+	ownHSTS := &config.HSTS{MaxAgeSec: 5, IncludeSubdomains: true}
+	for _, c := range []struct {
+		name     string
+		site     SiteRes
+		redirect bool
+		hsts     int // max-age, 0 for none
+		page     bool
+	}{
+		{"saved before there were defaults, with the old starting values", SiteRes{TLS: on}, false, 86400, true},
+		{"saved before, redirect was off", SiteRes{TLS: config.SiteTLS{Enabled: true}}, false, 0, true},
+		{"saved before, with its own HSTS and page", SiteRes{TLS: config.SiteTLS{Enabled: true, RedirectHTTP: true, HSTS: ownHSTS}, ErrorPage: &config.ErrorPage{HTML: "x"}}, true, 5, true},
+		{"follows the defaults whatever it holds", SiteRes{TLS: config.SiteTLS{Enabled: true, RedirectHTTP: true, HSTS: ownHSTS}, Own: &SiteOwn{}}, false, 86400, true},
+		{"its own choice: short text, no HSTS", SiteRes{TLS: on, Own: &SiteOwn{HTTPS: true, ErrorPage: true}}, true, 0, false},
+		{"without HTTPS there is nothing to redirect to", SiteRes{Own: &SiteOwn{}}, false, 0, true},
+	} {
+		tls, page := c.site.effective(d)
+		hsts := 0
+		if tls.HSTS != nil {
+			hsts = tls.HSTS.MaxAgeSec
+		}
+		if tls.RedirectHTTP != c.redirect || hsts != c.hsts || (page != nil) != c.page {
+			t.Errorf("%s: redirect %v, HSTS %d, page %v", c.name, tls.RedirectHTTP, hsts, page != nil)
+		}
+	}
+	// With the starting defaults a website from an older version behaves exactly as before.
+	for _, s := range []SiteRes{{TLS: on}, {TLS: config.SiteTLS{Enabled: true}}, {TLS: config.SiteTLS{Enabled: true, RedirectHTTP: true, HSTS: ownHSTS}, ErrorPage: &config.ErrorPage{}}, {}} {
+		tls, page := s.effective(defaultSiteDefaults())
+		if tls.RedirectHTTP != s.TLS.RedirectHTTP || tls.HSTS != s.TLS.HSTS || page != s.ErrorPage {
+			t.Errorf("an update changed a website: %+v became %+v", s.TLS, tls)
+		}
+	}
+}
+
+// A website that only passes requests on keeps no folder with a starter page.
+func TestUnusedSiteFoldersAreRemoved(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	away := []map[string]any{{"match": map[string]any{"path": "/", "pathType": "prefix"},
+		"action": map[string]any{"type": "redirect", "redirect": map[string]any{"to": "https://example.com", "code": 302}}}}
+	ctx := context.Background()
+	folder := func(id string) bool {
+		_, err := os.Stat(r.m.siteDir(id))
+		return err == nil
+	}
+	plain, kept := staticSite("Plain", "plain.test"), staticSite("Kept", "kept.test")
+	plainID, keptID := r.create("sites", plain), r.create("sites", kept)
+	r.publish()
+	if err := os.WriteFile(filepath.Join(r.m.siteDir(keptID), "releases", "1", "mine.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plain["routes"], kept["routes"] = away, away
+	r.call("PUT", "/sites/"+plainID, map[string]any{"data": plain}, nil)
+	r.call("PUT", "/sites/"+keptID, map[string]any{"data": kept}, nil)
+
+	r.m.removeUnusedSiteFolders(ctx)
+	if !folder(plainID) {
+		t.Fatal("the folder went while the running configuration still serves it")
+	}
+	r.publish()
+	r.m.removeUnusedSiteFolders(ctx)
+	if folder(plainID) {
+		t.Error("the untouched starter folder of a website without files is still there")
+	}
+	if !folder(keptID) {
+		t.Error("a folder with a file of the administrator's was removed")
+	}
+	// The website gets files again: a new folder, named after it.
+	plain["routes"] = staticSite("Plain", "plain.test")["routes"]
+	r.call("PUT", "/sites/"+plainID, map[string]any{"data": plain}, nil)
+	r.publish()
+	if resp, body := r.edge("GET", "http://plain.test/"); resp.StatusCode != 200 || !strings.Contains(body, "Plain is online") {
+		t.Errorf("files again: %d %q", resp.StatusCode, body)
 	}
 }

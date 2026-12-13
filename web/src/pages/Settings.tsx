@@ -3,15 +3,17 @@ import type { ReactNode } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { Archive, Bell, BellRing, ChevronRight, Database, FileInput, Info, KeyRound, Lock, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Archive, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, Lock, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
 import {
   Badge, Button, Card, Choice, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, ListField, Load, Notice, NumberField, PageHeader,
-  SaveError, SecretField, SelectField, TextArea, TextField, Toggle, useToast,
+  SaveError, SecretField, SelectField, TextField, Toggle, useToast,
 } from '../ui'
 import { roleLabel } from './Users'
+import type { SiteDefaults } from '../api'
+import { DefaultTLSFields, ErrorPageFields } from '../parts'
 
 // ---- the Settings list ----
 
@@ -34,7 +36,7 @@ function Rows({ rows }: { rows: Row[] }) {
 }
 
 function Index() {
-  const { user, role, isAdmin, canWrite } = useAuth()
+  const { user, role, isAdmin } = useAuth()
   const initials = (user.name || user.username).split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
     <>
@@ -51,6 +53,7 @@ function Index() {
         </Link>
         <Rows rows={[
           { to: '/settings/general', label: 'Sign-in and sessions', detail: 'Session length, lockout, upload size, public address', icon: SlidersHorizontal, color: '#64748B', show: isAdmin },
+          { to: '/settings/websites', label: 'Website defaults', detail: 'HTTPS rules and the error page every website follows', icon: Globe, color: '#0284C7' },
           { to: '/settings/engine', label: 'Engine and network', detail: 'Trusted proxies, HTTP/3, limits, access log, CrowdSec', icon: Radio, color: '#2563EB' },
           { to: '/settings/certificates', label: 'Certificates', detail: "Let's Encrypt account and renewal", icon: Lock, color: '#16A34A', show: isAdmin },
         ]} />
@@ -65,7 +68,6 @@ function Index() {
           { to: '/settings/retention', label: 'Data retention', detail: 'How long statistics, events and the audit log are kept', icon: Database, color: '#0D9488', show: isAdmin },
           { to: '/settings/backups', label: 'Scheduled backups', detail: 'Daily backup and how many to keep', icon: Archive, color: '#4F46E5', show: isAdmin },
         ]} />
-        <Rows rows={[{ to: '/settings/import', label: 'Import from another proxy', detail: 'Nginx Proxy Manager, Traefik, Caddy', icon: FileInput, color: '#475569', show: canWrite }]} />
         <Rows rows={[{ to: '/about', label: 'About Wabby', icon: Info, color: '#1D4ED8' }]} />
       </div>
     </>
@@ -394,69 +396,45 @@ function Tokens() {
   )
 }
 
-// ---- import from another proxy ----
+// ---- website defaults (part of the configuration, like the engine settings) ----
 
-type Report = { source: string; items: { kind: string; ref: string; name: string; data: any; notes: string[] }[]; warnings: string[] }
-const kindNoun: Record<string, string> = { site: 'Website', pool: 'Upstream pool', redirect: 'Redirect', stream: 'Stream', 'access-policy': 'Sign-in policy' }
-const sources = {
-  npm: { title: 'Nginx Proxy Manager', help: 'Paste the JSON of your proxy hosts: in a browser signed in to Nginx Proxy Manager, open /api/nginx/proxy-hosts and copy everything. Redirection hosts (/api/nginx/redirection-hosts) can be imported the same way.' },
-  traefik: { title: 'Traefik', help: 'Paste a dynamic configuration file (YAML) with http.routers and http.services. Labels on containers are not read.' },
-  caddy: { title: 'Caddy', help: 'Paste your Caddyfile. Site blocks with reverse_proxy, file_server, redir and basic matchers are understood.' },
-}
-
-function Import() {
+function WebsiteDefaults() {
+  const { canWrite } = useAuth()
   const qc = useQueryClient()
-  const [source, setSource] = useState<keyof typeof sources>('npm')
-  const [content, setContent] = useState('')
-  const [report, setReport] = useState<Report | null>(null)
-  const [skip, setSkip] = useState<string[]>([])
-  const [done, setDone] = useState<{ created: any[]; failed: any[] } | null>(null)
-  const preview = useMutation({ mutationFn: () => post<Report>('/import/preview', { source, content }), onSuccess: (r) => (setReport(r), setSkip([]), setDone(null)) })
-  const apply = useMutation({ mutationFn: () => post<{ created: any[]; failed: any[] }>('/import/apply', { source, content, skip }), onSuccess: (r) => (setDone(r), setReport(null), invalidateConfig(qc)) })
-  const key = (i: Report['items'][number]) => `${i.kind}:${i.ref}`
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: { siteDefaults: SiteDefaults } }>('/settings/engine') })
+  const [d, setD] = useState<SiteDefaults | null>(null)
+  useEffect(() => {
+    if (q.data) setD(clone(q.data.settings.siteDefaults))
+  }, [q.data])
+  const save = useMutation({ mutationFn: () => put('/settings/engine', { siteDefaults: d }), onSuccess: () => (invalidateConfig(qc), toast('Saved to the draft. Publish to make it live.')) })
+  const dirty = d && JSON.stringify(d) !== JSON.stringify(q.data?.settings.siteDefaults)
   return (
     <>
-      <PageHeader title="Import from another proxy" description="Reads the configuration of another proxy and creates matching websites in the draft. Nothing goes live until you review and publish. Certificates and passwords are not imported." crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'Import' }]} />
-      <div className="max-w-[960px] space-y-4">
-        <Card>
-          <div className="space-y-4">
-            <Choice label="Import from" value={source} onChange={(v) => (setSource(v), setReport(null))} columns={3} options={Object.entries(sources).map(([value, s]) => ({ value: value as keyof typeof sources, title: s.title }))} />
-            <p className="text-[13px] text-muted">{sources[source].help}</p>
-            <TextArea label="Configuration" mono rows={10} value={content} onChange={(v) => (setContent(v), setReport(null))} spellCheck={false} />
-            <input type="file" aria-label="Or choose a file" onChange={(e) => e.target.files?.[0]?.text().then((t) => (setContent(t), setReport(null)))} className="text-[13px] text-muted" />
-            <div><Button variant="primary" busy={preview.isPending} disabled={!content.trim()} onClick={() => preview.mutate()}>Read it</Button></div>
-            <SaveError error={preview.error} />
-          </div>
-        </Card>
-        {report ? (
-          <Card title={`Found ${report.items.length} object${report.items.length === 1 ? '' : 's'}`}>
-            <div className="space-y-4">
-              {report.warnings?.length ? <Notice tone="warn" title="Not everything could be read"><ul className="list-disc pl-5">{report.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Notice> : null}
-              {report.items.length === 0 ? <p className="text-muted">Nothing that Wabby can import was found.</p> : (
-                <ul className="divide-y divide-line/60 rounded-card border border-line">
-                  {report.items.map((it) => (
-                    <li key={key(it)} className="flex items-start gap-3 px-3 py-2.5">
-                      <input type="checkbox" className="mt-1" aria-label={`Import ${it.name}`} checked={!skip.includes(key(it))} onChange={(e) => setSkip(e.target.checked ? skip.filter((k) => k !== key(it)) : [...skip, key(it)])} />
-                      <div className="min-w-0 flex-1">
-                        <div><Badge tone="muted" icon={false}>{kindNoun[it.kind] ?? it.kind}</Badge> <span className="font-medium">{it.name}</span>{it.data?.domains ? <span className="ml-2 font-mono text-[12px] text-muted">{it.data.domains.join(', ')}</span> : null}</div>
-                        {it.notes?.length ? <ul className="mt-1 list-disc pl-5 text-[13px] text-warn">{it.notes.map((n, i) => <li key={i}>{n}</li>)}</ul> : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex gap-2"><Button variant="primary" busy={apply.isPending} disabled={report.items.length === skip.length} onClick={() => apply.mutate()}>Create {report.items.length - skip.length} in the draft</Button></div>
-              <SaveError error={apply.error} />
-            </div>
-          </Card>
+      <PageHeader title="Website defaults" description="What every website does unless it makes its own choice. A website changes it on its Settings and HTTPS tabs. A change here goes to the draft and takes effect when you publish." crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'Website defaults' }]} />
+      <Load q={q}>
+        {() => d ? (
+          <FormErrors error={save.error}>
+            <Card className="max-w-[860px]">
+              <fieldset disabled={!canWrite} className="min-w-0">
+                <FormSection title="HTTPS" description="For websites that use HTTPS. Including subdomains and the browser preload list are set per website only.">
+                  <DefaultTLSFields value={d} onChange={setD} />
+                </FormSection>
+                <FormSection title="When something goes wrong" description="What browsers see when Wabby itself answers with an error: the app behind a website is down (502, 503, 504), nothing is served at the address (404), the request was refused, or the website is in maintenance mode. Programs that call an API always get the short text. The page is kept in the configuration, never in a website's folder.">
+                  <ErrorPageFields value={d.errorPage} onChange={(p) => setD({ ...d, errorPage: p })} name="siteDefaults.errorPage.html" />
+                </FormSection>
+              </fieldset>
+              {canWrite ? (
+                <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
+                  <Button variant="primary" icon={Save} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save to draft</Button>
+                  {dirty ? <Button onClick={() => setD(clone(q.data!.settings.siteDefaults))}>Undo changes</Button> : null}
+                </div>
+              ) : null}
+              <div className="mt-3"><SaveError error={save.error} /></div>
+            </Card>
+          </FormErrors>
         ) : null}
-        {done ? (
-          <Notice tone={done.failed.length ? 'warn' : 'ok'} title={`${done.created.length} object${done.created.length === 1 ? '' : 's'} created in the draft`} actions={<Link to="/sites" className="text-[13px] font-medium text-primary-ink hover:underline">Open Websites</Link>}>
-            Check each website, turn HTTPS on where you want it, then review and publish.
-            {done.failed.length ? <ul className="mt-2 list-disc pl-5">{done.failed.map((f: any, i: number) => <li key={i}>{f.name ?? f.ref}: {f.error ?? f.message}</li>)}</ul> : null}
-          </Notice>
-        ) : null}
-      </div>
+      </Load>
     </>
   )
 }
@@ -473,7 +451,7 @@ export default function SettingsPage() {
       <Route path="retention" element={<Retention />} />
       <Route path="backups" element={<BackupSchedule />} />
       <Route path="tokens" element={<Tokens />} />
-      <Route path="import" element={<Import />} />
+      <Route path="websites" element={<WebsiteDefaults />} />
       <Route path="*" element={<Index />} />
     </Routes>
   )

@@ -142,11 +142,16 @@ export type Route = {
   requestHeaders?: HeaderOps; responseHeaders?: HeaderOps
 }
 export type SiteTLS = { enabled: boolean; redirectHttp: boolean; hsts?: { maxAgeSec: number; includeSubdomains: boolean; preload: boolean } | null; minVersion?: string; clientAuth?: { mode: string; caPem: string } | null }
+export type ErrorPage = { html?: string }
+// Where a field is false the website follows the defaults under Settings.
+export type SiteOwn = { https: boolean; errorPage: boolean }
+export type SiteDefaults = { redirectHttp: boolean; hsts: boolean; hstsMaxAgeSec: number; errorPage: ErrorPage | null }
 export type Site = {
   id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed'; domains: string[]; tls: SiteTLS
   certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; keyType?: string; routes: Route[]
   profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
-  maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: { html?: string } | null
+  maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: ErrorPage | null
+  own?: SiteOwn | null
   deploy?: { repo: string; branch: string; subdir: string; token: string; tokenSet?: boolean; webhookSecret: string; webhookSecretSet?: boolean; autoActivate: boolean } | null
 }
 export type Upstream = { id?: string; url: string; weight?: number; backup?: boolean; drain?: boolean }

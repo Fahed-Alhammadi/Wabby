@@ -48,7 +48,7 @@ In scope:
 - the engine: request handling, routing, the reverse proxy and its cache, TLS, the firewall and the other
   protection rules (a request that gets past a rule that should stop it, or reaches another website's content);
 - the console: API, sign-in (passwords, two-factor codes, single sign-on, sessions, API tokens, lockout), roles,
-  file uploads and Git deploy, backups and restore, importers;
+  file uploads and Git deploy, backups and restore;
 - the web interface served by the console;
 - the control channel between console and engine;
 - how secrets are stored (certificate keys, DNS credentials, notification passwords);

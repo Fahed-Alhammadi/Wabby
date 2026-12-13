@@ -118,6 +118,7 @@ type EngineSettings struct {
 	CacheMB              int              `json:"cacheMB"` // memory for cached upstream answers
 	AccessLog            config.AccessLog `json:"accessLog"`
 	GeoIP                bool             `json:"geoip"`
+	SiteDefaults         SiteDefaults     `json:"siteDefaults"`
 	CrowdSec             struct {
 		Enabled     bool   `json:"enabled"`
 		URL         string `json:"url"`
@@ -127,10 +128,27 @@ type EngineSettings struct {
 	} `json:"crowdsec"`
 }
 
+// SiteDefaults are the choices every website follows unless it makes its own (SiteRes.Own).
+type SiteDefaults struct {
+	RedirectHTTP  bool              `json:"redirectHttp"`  // send visitors from HTTP to HTTPS
+	HSTS          bool              `json:"hsts"`          // tell browsers to always use HTTPS
+	HSTSMaxAgeSec int               `json:"hstsMaxAgeSec"` // how long browsers remember it
+	ErrorPage     *config.ErrorPage `json:"errorPage"`     // nil: the short text
+}
+
+// The values websites had before there were defaults. A website saved by an older version
+// follows the defaults where it matches these, and keeps its own choice where it differs.
+const defaultHSTSMaxAgeSec = 180 * 86400
+
+func defaultSiteDefaults() SiteDefaults {
+	return SiteDefaults{RedirectHTTP: true, HSTSMaxAgeSec: defaultHSTSMaxAgeSec}
+}
+
 func defaultEngineSettings() EngineSettings {
 	e := EngineSettings{TrustedProxies: []string{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64}
 	e.AccessLog = config.AccessLog{Enabled: true, MaxSizeMB: 50, MaxFiles: 10}
 	e.CrowdSec.IntervalSec = 30
+	e.SiteDefaults = defaultSiteDefaults()
 	return e
 }
 
@@ -159,6 +177,9 @@ func (m *Manager) engineSettings(ctx context.Context, q querier) EngineSettings 
 	m.loadSetting(ctx, q, "engine", &e)
 	if e.TrustedProxies == nil {
 		e.TrustedProxies = []string{}
+	}
+	if e.SiteDefaults.HSTSMaxAgeSec <= 0 {
+		e.SiteDefaults.HSTSMaxAgeSec = defaultHSTSMaxAgeSec
 	}
 	return e
 }
@@ -271,6 +292,15 @@ func (m *Manager) settingsRoutes() {
 		in.CrowdSec.APIKeySet = false
 		if in.TrustedProxies == nil {
 			in.TrustedProxies = []string{}
+		}
+		if sd := &in.SiteDefaults; sd.HSTSMaxAgeSec < 86400 || sd.HSTSMaxAgeSec > 730*86400 {
+			if sd.HSTS {
+				return errInvalid([]fieldError{{"siteDefaults.hstsMaxAgeSec", "Choose between 1 and 730 days."}}, "Check how long browsers remember HTTPS.")
+			}
+			sd.HSTSMaxAgeSec = defaultHSTSMaxAgeSec
+		}
+		if p := in.SiteDefaults.ErrorPage; p != nil && len(p.HTML) > config.MaxErrorPageBytes {
+			return errInvalid([]fieldError{{"siteDefaults.errorPage.html", "The page must be at most 64 KB."}}, "The error page is too large.")
 		}
 		if in.GeoIP {
 			if _, err := os.Stat(m.geoipPath()); err != nil {

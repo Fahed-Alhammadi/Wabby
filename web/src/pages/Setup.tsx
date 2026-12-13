@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import { Archive, Check, Globe, Lock, ShieldCheck, Smartphone } from 'lucide-react'
@@ -42,7 +41,6 @@ export default function Setup() {
           {isAdmin ? <Step done={(backups.data ?? []).length > 0} icon={Archive} title="Make a backup" text="Encrypted, with the configuration, certificates and website files." to="/backups" action="Back up" /> : null}
         </ul>
       </Card>
-      <p className="mt-4 max-w-[860px] text-[13px] text-muted">Moving from another proxy? <Link className="text-primary-ink hover:underline" to="/settings/import">Import from Nginx Proxy Manager, Traefik or Caddy</Link>.</p>
     </>
   )
 }

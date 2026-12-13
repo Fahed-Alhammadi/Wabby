@@ -116,6 +116,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
 	g.CacheBytes = int64(e.CacheMB) << 20
 	g.AccessLog, g.BotLists = e.AccessLog, builtinBots
+	g.ErrorPage = e.SiteDefaults.ErrorPage
 	if e.GeoIP {
 		if _, err := os.Stat(m.geoipPath()); err == nil {
 			g.GeoIPFile = m.geoipPath()
@@ -168,9 +169,10 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		if !sr.Enabled {
 			continue
 		}
-		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: sr.TLS, ProfileID: sr.ProfileID,
+		tls, page := sr.effective(e.SiteDefaults)
+		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: tls, ProfileID: sr.ProfileID,
 			AccessPolicyID: sr.AccessPolicyID, ResponseHeaders: sr.ResponseHeaders, AllowEncodedSlashes: sr.AllowEncodedSlashes, AccessLog: sr.AccessLog,
-			Maintenance: sr.Maintenance, ErrorPage: sr.ErrorPage}
+			Maintenance: sr.Maintenance, ErrorPage: page}
 		for _, rt := range sr.Routes {
 			if a := rt.Action.Static; a != nil && strings.HasPrefix(a.Root, managedRoot) {
 				cp := *a
@@ -195,7 +197,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			continue
 		}
 		s.Sites = append(s.Sites, config.Site{ID: "redirect-" + rr.ID, Name: rr.Name, Domains: rr.Domains,
-			TLS: config.SiteTLS{Enabled: rr.TLS}, AccessLog: true,
+			TLS: config.SiteTLS{Enabled: rr.TLS}, AccessLog: true, ErrorPage: e.SiteDefaults.ErrorPage,
 			Routes: []config.Route{{ID: "redirect", Match: config.Match{Path: "/", PathType: config.PathPrefix},
 				Action: config.Action{Type: config.ActionRedirect, Redirect: &config.RedirectAction{To: rr.To, Code: rr.Code,
 					PreservePath: rr.PreservePath, PreserveQuery: rr.PreserveQuery}}}}})

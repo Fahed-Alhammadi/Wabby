@@ -65,7 +65,8 @@ to write.
 - Static websites and single-page apps, with compression, caching headers, range requests and custom error pages
 - Reverse proxy over HTTP/1.1, HTTP/2 and HTTP/3, including WebSocket, server-sent events and gRPC
 - Response cache for proxied sites, in memory, following what the app says in `Cache-Control`
-- Maintenance mode per website, and a page instead of a line of text when the app behind it is down
+- Maintenance mode per website, and a page instead of a line of text for the errors Wabby answers itself (404, 502 and so on)
+- Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
 - PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Upload files or a ZIP in the browser; every upload can become a release you can switch back from
@@ -93,7 +94,6 @@ to write.
 - Encrypted backups with restore, scheduled or by hand
 - Users with roles, two-factor sign-in, single sign-on (OpenID Connect), API tokens, audit log
 - Notifications by email, ntfy or webhook
-- Import from Nginx Proxy Manager, Traefik and Caddy
 - A REST API (`/api/v1/openapi.json`) and a command line tool, `wabby-cli`
 
 ## How it is built
@@ -231,7 +231,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.8`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.3.0`.
 
 **Ports since 0.2.7.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"` and
 `"443:443"`. A compose file from before, with `"80:8080"` and `"443:8443"`, keeps working: the old ports are still

@@ -19,7 +19,7 @@ export class ApiError extends Error {
 // from something in front of it: a reverse proxy or its firewall.
 function notFromConsole(status: number): string {
   if (status === 403) {
-    return 'A proxy or firewall in front of the console refused this request (403). If the console is behind Wabby itself, see Security events and set the security profile of that website to None.'
+    return 'A proxy or firewall in front of the console refused this request (403). If the console is behind Wabby itself, publish once from the console's own port, or see Security events.'
   }
   if (status === 502 || status === 503 || status === 504) return `The console could not be reached (${status}). It may be restarting; try again in a moment.`
   return `The console answered ${status}.`

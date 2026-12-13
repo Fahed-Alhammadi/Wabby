@@ -209,6 +209,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			s.Streams = append(s.Streams, st.Stream)
 		}
 	}
+	m.exemptConsole(s)
 	s.Defaults()
 	return s, nil
 }
@@ -393,6 +394,9 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 	warnings := resp.Warnings
 	if warnings == nil {
 		warnings = []string{}
+	}
+	for _, name := range consoleSites(snap) {
+		warnings = append(warnings, fmt.Sprintf("The website %s leads to this console, so the firewall of its security profile is off for it. The rest of the profile still applies.", name))
 	}
 	m.db.ExecContext(ctx, "UPDATE revisions SET status = 'applied', applied_at = ?, warnings = ? WHERE id = ?", now(), mustJSON(warnings), id)
 	m.certsDirty.Store(true)

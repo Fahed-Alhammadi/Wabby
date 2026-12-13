@@ -164,7 +164,7 @@ services:
 
 - **Your own folders:** to serve a folder that already exists on the server, add it under `/mounts/`, read-only. It then appears in the folder picker.
 - **Console only for you:** change its port line to `"127.0.0.1:8090:8090"` and reach it through an SSH tunnel or a VPN. Do not expose the console to the internet without HTTPS in front of it.
-- **Console behind Wabby itself:** add a reverse proxy to `http://127.0.0.1:8090` with no security profile (the firewall reads the console's own forms as attacks; use an IP rule or sign-in protection instead), set `WABBY_TRUSTED_PROXIES=127.0.0.1/32` in `.env`, then change the port line to `"127.0.0.1:8090:8090"`. Not tested end to end yet.
+- **Console behind Wabby itself:** add a reverse proxy to `http://127.0.0.1:8090`, set `WABBY_TRUSTED_PROXIES=127.0.0.1/32` in `.env`, then change the port line to `"127.0.0.1:8090:8090"`. Wabby notices that the website leads to its own console and turns the firewall off for it (the console's forms look like attacks to a firewall); the rest of the security profile still applies, and publishing says so. Add an IP rule or sign-in protection if the name is reachable from the internet.
 - **Extra ports** for TCP / UDP forwarding are added as more lines under `ports`.
 
 ### Settings
@@ -231,7 +231,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.5`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.6`.
 
 ## Backup and restore
 

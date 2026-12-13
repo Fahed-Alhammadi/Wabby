@@ -10,14 +10,18 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
-## Unreleased
+## 0.2.6 (2026-12-13)
 
-**Website folders carry the website's name, and a whole folder can be uploaded.** Nothing to do before updating.
+**Website folders carry the website's name, a whole folder can be uploaded, and the console works behind Wabby itself.** Nothing to do before updating.
 
 - **A new website's folder is named after it** (`sites/my-blog`, not a random id), so you can find it on the
   server. The Files tab shows the name. It stays the same when you rename the website. Websites you already
   have keep their folder.
 - **Upload folder:** the Files tab can upload a whole folder with everything inside it, keeping its structure.
+- **The console works behind Wabby itself.** A website that leads to Wabby's own console no longer has its
+  saves refused by the firewall of its security profile: the firewall is off for that website, the rest of the
+  profile (rate limits, bots, countries, bans) still applies, and publishing says so. To get it, update and
+  publish once from the console's own port.
 - **A reverse proxy has no file tabs.** A website that only passes requests on no longer shows Files, Releases
   and Git deploy, and no folder is made for it. They appear when you add a route that serves files.
 

@@ -10,7 +10,7 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
-## Unreleased
+## 0.3.1 (2026-12-13)
 
 **A new look for the console.** Nothing to do before updating.
 

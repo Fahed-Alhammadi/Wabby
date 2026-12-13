@@ -525,6 +525,10 @@ func explainACME(err error) string {
 
 // startIssue runs issuance or renewal of one certificate as a background job.
 func (m *Manager) startIssue(c *Certificate, author string) (*Job, error) {
+	// The job runs on its own; work on a copy so the caller may go on changing its value.
+	cp := *c
+	cp.Domains = append([]string(nil), c.Domains...)
+	c = &cp
 	return m.startJob("certificate.issue", c.ID, author, "", func(ctx context.Context, j *jobRun) error {
 		m.db.ExecContext(ctx, "UPDATE certificates SET status = CASE WHEN cert_pem = '' THEN 'issuing' ELSE status END, last_attempt = ? WHERE id = ?", now(), c.ID)
 		j.logf("Certificate %s for %s", c.Name, strings.Join(c.Domains, ", "))

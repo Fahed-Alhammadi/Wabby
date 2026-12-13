@@ -228,12 +228,25 @@ func (c *challengeStore) gc() {
 
 const acmeALPN = "acme-tls/1"
 
+// tls12Suites is what TLS 1.2 clients may use: forward secrecy with AES-GCM or ChaCha20 only.
+// Go's defaults also allow two CBC suites, which only very old clients (Safari 8 and older) need.
+// TLS 1.3 suites are fixed by Go and are not listed here.
+var tls12Suites = []uint16{
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+}
+
 // tlsConfig builds the listener's TLS configuration. Everything that can change is looked up
 // per handshake from the current runtime and certificate store.
 func (e *Engine) tlsConfig() *tls.Config {
 	base := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
+		MinVersion:   tls.VersionTLS12,
+		CipherSuites: tls12Suites,
+		NextProtos:   []string{"h2", "http/1.1"},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			name := strings.ToLower(hello.ServerName)
 			if name == "" {

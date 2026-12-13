@@ -95,7 +95,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			}
 		}
 		if sc.TLS.MinVersion == "1.3" || sc.TLS.ClientAuth != nil {
-			tc := &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
+			tc := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: tls12Suites, NextProtos: []string{"h2", "http/1.1"}}
 			if sc.TLS.MinVersion == "1.3" {
 				tc.MinVersion = tls.VersionTLS13
 			}

@@ -585,6 +585,35 @@ func TestExpiredCertificateIsStillPresented(t *testing.T) {
 	}
 }
 
+// TLS 1.2 clients get AES-GCM or ChaCha20; the old CBC suites are refused.
+func TestNoCBCSuites(t *testing.T) {
+	te := newTestEngine(t)
+	te.ca = newTestCA(t)
+	te.writeFile("a/index.html", "A")
+	a := site("a", []string{"a.test"}, staticRoute("r", "/", te.sites+"/a"))
+	a.TLS = config.SiteTLS{Enabled: true}
+	te.apply(snapshot("r1", []config.Site{a}))
+	if err := te.SetCertificates([]config.Certificate{te.ca.issue(t, "ca", time.Now().Add(12*time.Hour), "a.test")}); err != nil {
+		t.Fatal(err)
+	}
+	dial := func(suites ...uint16) (uint16, error) {
+		c, err := tls.Dial("tcp", te.Addr("https"), &tls.Config{ServerName: "a.test", RootCAs: te.ca.pool(),
+			MaxVersion: tls.VersionTLS12, CipherSuites: suites})
+		if err != nil {
+			return 0, err
+		}
+		defer c.Close()
+		return c.ConnectionState().CipherSuite, nil
+	}
+	if _, err := dial(tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA,
+		tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA); err == nil {
+		t.Error("a client that offers only CBC suites must be refused")
+	}
+	if _, err := dial(tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256); err != nil {
+		t.Errorf("AES-GCM over TLS 1.2: %v", err)
+	}
+}
+
 func TestMutualTLS(t *testing.T) {
 	te := newTestEngine(t)
 	te.ca = newTestCA(t)

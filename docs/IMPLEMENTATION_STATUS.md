@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.2.7. Last checked: 13 December 2026.
+Version 0.2.8. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 

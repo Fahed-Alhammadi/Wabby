@@ -10,6 +10,13 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.2.8 (2026-12-13)
+
+**Old CBC cipher suites are off.**
+
+- TLS 1.2 visitors now get AES-GCM or ChaCha20 only. The two CBC suites that SSL Labs marks as weak are gone.
+  Very old clients that know nothing else (Safari 8 and older, from 2015 and before) can no longer connect.
+
 ## 0.2.7 (2026-12-13)
 
 **The port lines are now the usual `"80:80"` and `"443:443"`.** Nothing to do before updating: your compose file

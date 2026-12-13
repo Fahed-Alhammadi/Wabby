@@ -574,11 +574,11 @@ func TestCertificates(t *testing.T) {
 	}
 
 	// Import: key must match; export needs the explicit right and is audited.
-	certPEM, keyPEM, err := r.m.issueInternal(context.Background(), []string{"import.test"})
+	certPEM, keyPEM, err := r.m.issueInternal(context.Background(), []string{"import.test"}, defaultKeyType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherCert, _, _ := r.m.issueInternal(context.Background(), []string{"other.test"})
+	otherCert, _, _ := r.m.issueInternal(context.Background(), []string{"other.test"}, defaultKeyType)
 	if msg := r.fail(422, "POST", "/certificates/import", map[string]string{"certPem": otherCert, "keyPem": keyPEM}); !strings.Contains(msg, "does not belong") {
 		t.Errorf("mismatched key: %s", msg)
 	}

@@ -155,7 +155,26 @@ export function JobDialog({ id, title, onClose }: { id: string | null; title: st
 
 // ---- HTTPS settings shared by websites and redirects ----
 
-export function CertFields({ certMode, acmeChallenge, dnsProviderId, onChange, domains }: { certMode: string; acmeChallenge: string; dnsProviderId: string; domains: string[]; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string }) => void }) {
+// The private key types Wabby can ask for. Let's Encrypt issues for these and no others.
+export const KEY_TYPES = [
+  { value: 'ec256', label: 'ECDSA P-256 (recommended)' },
+  { value: 'ec384', label: 'ECDSA P-384' },
+  { value: 'rsa2048', label: 'RSA 2048' },
+  { value: 'rsa3072', label: 'RSA 3072' },
+  { value: 'rsa4096', label: 'RSA 4096' },
+]
+export const KEY_TYPE_HINT = 'ECDSA is smaller and faster. Choose RSA only for old devices that need it.'
+
+// keyTypeName also names the key of an imported certificate, which can be of any type.
+export function keyTypeName(id: string | undefined): string {
+  if (!id) return '—'
+  if (id === 'ed25519') return 'Ed25519'
+  if (id.startsWith('ec')) return 'ECDSA P-' + id.slice(2)
+  if (id.startsWith('rsa')) return 'RSA ' + id.slice(3)
+  return id
+}
+
+export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains }: { certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
   const look = useLookups()
   const wildcard = domains.some((d) => d.startsWith('*.'))
   return (
@@ -171,9 +190,9 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, onChange, d
         ]}
         columns={3}
       />
-      {certMode === 'auto' ? (
+      {certMode === 'auto' || certMode === 'internal' ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <SelectField
+          {certMode === 'auto' ? <SelectField
             label="How Let's Encrypt checks the domain"
             name="acmeChallenge"
             value={acmeChallenge || 'http-01'}
@@ -184,8 +203,9 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, onChange, d
               { value: 'dns-01', label: 'DNS (through a DNS provider)' },
             ]}
             hint={wildcard && acmeChallenge !== 'dns-01' ? 'A wildcard domain needs the DNS method.' : undefined}
-          />
-          {acmeChallenge === 'dns-01' ? <SelectField label="DNS provider" name="dnsProviderId" value={dnsProviderId} onChange={(v) => onChange({ dnsProviderId: v })} options={look.dnsOptions} hint={look.dns.length === 0 ? 'Add one under HTTPS, DNS providers first.' : undefined} /> : null}
+          /> : null}
+          {certMode === 'auto' && acmeChallenge === 'dns-01' ? <SelectField label="DNS provider" name="dnsProviderId" value={dnsProviderId} onChange={(v) => onChange({ dnsProviderId: v })} options={look.dnsOptions} hint={look.dns.length === 0 ? 'Add one under HTTPS, DNS providers first.' : undefined} /> : null}
+          <SelectField label="Key type" name="keyType" value={keyType || 'ec256'} onChange={(v) => onChange({ keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} />
         </div>
       ) : null}
     </>
@@ -485,7 +505,7 @@ export const redirectCodes = [
 ]
 
 export const blankSite: Site = {
-  name: '', enabled: true, type: 'static', domains: [], tls: { enabled: false, redirectHttp: false, hsts: null }, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '',
+  name: '', enabled: true, type: 'static', domains: [], tls: { enabled: false, redirectHttp: false, hsts: null }, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256',
   routes: [], profileId: '', accessPolicyId: '', allowEncodedSlashes: false, accessLog: true, notes: '',
 }
 

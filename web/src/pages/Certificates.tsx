@@ -6,7 +6,7 @@ import { del, get, post, put } from '../api'
 import type { Certificate, Job, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, until, utc } from '../lib'
-import { JobDialog, useLookups } from '../parts'
+import { JobDialog, KEY_TYPES, KEY_TYPE_HINT, keyTypeName, useLookups } from '../parts'
 import { Badge, Button, Card, Choice, Code, ConfirmDialog, DataTable, DefList, Dialog, EmptyState, FormErrors, ListField, Load, Notice, PageHeader, RowMenu, SaveError, SelectField, TextArea, TextField, Toggle, errText, useToast } from '../ui'
 import { certLabel, certTone } from './Dashboard'
 
@@ -24,7 +24,7 @@ export default function Certificates() {
   const [job, setJob] = useState<string | null>(null)
   const [request, setRequest] = useState(false)
   const [imp, setImp] = useState(false)
-  const [req, setReq] = useState({ source: 'acme', domains: [] as string[], challenge: 'http-01', dnsProviderId: '', name: '' })
+  const [req, setReq] = useState({ source: 'acme', domains: [] as string[], challenge: 'http-01', dnsProviderId: '', keyType: 'ec256', name: '' })
   const [pem, setPem] = useState({ name: '', certPem: '', keyPem: '' })
   const refresh = () => qc.invalidateQueries({ queryKey: ['certificates'] })
   const renew = useMutation({ mutationFn: (id: string) => post<Job>(`/certificates/${id}/renew`), onSuccess: (j) => (setJob(j.id), refresh()), onError: (e) => toast(errText(e), 'bad') })
@@ -85,6 +85,7 @@ export default function Certificates() {
               ['Domains', <span className="font-mono text-[13px]">{detail.domains.join(', ')}</span>],
               ['From', sourceName[detail.source]],
               ['Issued by', detail.issuer || '—'],
+              ['Key type', keyTypeName(detail.keyType)],
               ['Valid from', fmtDate(detail.notBefore)],
               ['Valid until', fmtDate(detail.notAfter)],
               ['Fingerprint (SHA-256)', detail.fingerprint ? <Code>{detail.fingerprint}</Code> : '—'],
@@ -107,6 +108,7 @@ export default function Certificates() {
                 {req.challenge === 'dns-01' ? <SelectField label="DNS provider" name="dnsProviderId" value={req.dnsProviderId} onChange={(v) => setReq({ ...req, dnsProviderId: v })} options={look.dnsOptions} /> : null}
               </div>
             ) : null}
+            <SelectField label="Key type" name="keyType" value={req.keyType} onChange={(v) => setReq({ ...req, keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} />
             <SaveError error={doRequest.error} />
           </div>
         </FormErrors>

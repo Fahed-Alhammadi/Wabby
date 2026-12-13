@@ -90,7 +90,7 @@ function Inner({ site }: { site: Res<Site> }) {
                 <>
                   <FormSection title="HTTPS" description="With HTTPS off the website is reachable over plain HTTP only.">
                     <Toggle label="Use HTTPS for this website" checked={draft.tls.enabled} onChange={(v) => patch({ tls: { ...draft.tls, enabled: v, redirectHttp: v ? draft.tls.redirectHttp : false } })} />
-                    {draft.tls.enabled ? <CertFields certMode={draft.certMode} acmeChallenge={draft.acmeChallenge} dnsProviderId={draft.dnsProviderId} domains={draft.domains} onChange={(p) => patch(p as Partial<Site>)} /> : null}
+                    {draft.tls.enabled ? <CertFields certMode={draft.certMode} acmeChallenge={draft.acmeChallenge} dnsProviderId={draft.dnsProviderId} keyType={draft.keyType} domains={draft.domains} onChange={(p) => patch(p as Partial<Site>)} /> : null}
                     {draft.tls.enabled ? <p className="text-[13px] text-muted">The certificate itself and its state are listed under <Link className="text-primary-ink hover:underline" to="/certificates">Certificates</Link>.</p> : null}
                   </FormSection>
                   {draft.tls.enabled ? (

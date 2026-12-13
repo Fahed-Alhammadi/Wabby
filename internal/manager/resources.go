@@ -48,6 +48,7 @@ type SiteRes struct {
 	CertMode            string            `json:"certMode"`      // auto, internal, manual or none
 	ACMEChallenge       string            `json:"acmeChallenge"` // http-01, tls-alpn-01, dns-01
 	DNSProviderID       string            `json:"dnsProviderId"`
+	KeyType             string            `json:"keyType"` // ec256, ec384, rsa2048, rsa3072, rsa4096
 	Routes              []config.Route    `json:"routes"`
 	ProfileID           string            `json:"profileId"`
 	AccessPolicyID      string            `json:"accessPolicyId"`
@@ -82,6 +83,7 @@ type RedirectRes struct {
 	CertMode      string   `json:"certMode"`
 	ACMEChallenge string   `json:"acmeChallenge"`
 	DNSProviderID string   `json:"dnsProviderId"`
+	KeyType       string   `json:"keyType"`
 }
 
 type StreamRes struct {
@@ -118,8 +120,10 @@ type IPRuleRes struct {
 type DNSProviderRes struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
-	Type  string `json:"type"` // cloudflare
+	Type  string `json:"type"` // an ID from dnsProviderTypes
 	Token string `json:"token"`
+	// Credentials holds the fields of the type other than "token". Secret ones are sealed.
+	Credentials map[string]string `json:"credentials,omitempty"`
 }
 
 type ChannelRes struct {
@@ -165,7 +169,7 @@ var kinds = []kindDef{
 	{kindProfile, "profiles", "Security profile", true, nil},
 	{kindPolicy, "access-policies", "Access policy", true, nil},
 	{kindIPRule, "ip-rules", "IP rule", false, nil},
-	{kindDNS, "dns-providers", "DNS provider", false, []string{"token"}},
+	{kindDNS, "dns-providers", "DNS provider", false, dnsSecretPaths()},
 	{kindChannel, "channels", "Notification channel", false, []string{"smtp.password", "ntfy.token", "webhook.secret"}},
 }
 
@@ -427,6 +431,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		s.Name = strings.TrimSpace(s.Name)
 		s.Domains = normDomains(s.Domains, &f)
 		checkCertMode(&s.CertMode, &s.ACMEChallenge, &s.DNSProviderID, s.Domains, s.TLS.Enabled, &f)
+		checkKeyType(&s.KeyType, &f)
 		if s.CertMode == "auto" && s.ACMEChallenge == "dns-01" && s.DNSProviderID != "" {
 			if _, err := m.getResource(ctx, m.db, kindDNS, s.DNSProviderID); err != nil {
 				f = append(f, fe("dnsProviderId", "This DNS provider does not exist."))
@@ -482,6 +487,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			r.Code = 308
 		}
 		checkCertMode(&r.CertMode, &r.ACMEChallenge, &r.DNSProviderID, r.Domains, r.TLS, &f)
+		checkKeyType(&r.KeyType, &f)
 		name, v = r.Name, &r
 	case kindPool:
 		var p config.Pool
@@ -604,12 +610,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			return "", nil, errBad("The provider data is not valid: %v", err)
 		}
 		d.Name = strings.TrimSpace(d.Name)
-		if d.Type != "cloudflare" {
-			f = append(f, fe("type", "Cloudflare is the DNS provider supported in this version."))
-		}
-		if d.Token == "" {
-			f = append(f, fe("token", "Enter the API token."))
-		}
+		checkDNSProvider(&d, &f)
 		name, v = d.Name, &d
 	case kindChannel:
 		var c ChannelRes

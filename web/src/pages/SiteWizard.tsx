@@ -159,7 +159,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
                 <Choice label="HTTPS" value={https} onChange={setHttps} options={[{ value: 'on', title: 'Use HTTPS', text: 'Recommended for anything reachable from the internet.' }, { value: 'off', title: 'HTTP only', text: 'For a first test, or when another proxy in front already does HTTPS.' }]} />
                 {https === 'on' ? (
                   <>
-                    <CertFields certMode={site.certMode} acmeChallenge={site.acmeChallenge} dnsProviderId={site.dnsProviderId} domains={site.domains} onChange={(p) => patch(p as Partial<Site>)} />
+                    <CertFields certMode={site.certMode} acmeChallenge={site.acmeChallenge} dnsProviderId={site.dnsProviderId} keyType={site.keyType} domains={site.domains} onChange={(p) => patch(p as Partial<Site>)} />
                     <Toggle label="Send visitors from HTTP to HTTPS" checked={site.tls.redirectHttp} onChange={(v) => patch({ tls: { ...site.tls, redirectHttp: v } })} />
                     {site.certMode === 'auto' ? <Notice tone="info">Let's Encrypt needs your email address and agreement to its terms once, under Settings, Certificates. Until the certificate arrives, visitors see a certificate warning.</Notice> : null}
                   </>

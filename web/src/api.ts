@@ -134,7 +134,7 @@ export type Route = {
 export type SiteTLS = { enabled: boolean; redirectHttp: boolean; hsts?: { maxAgeSec: number; includeSubdomains: boolean; preload: boolean } | null; minVersion?: string; clientAuth?: { mode: string; caPem: string } | null }
 export type Site = {
   id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed'; domains: string[]; tls: SiteTLS
-  certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; routes: Route[]
+  certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; keyType?: string; routes: Route[]
   profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
   deploy?: { repo: string; branch: string; subdir: string; token: string; tokenSet?: boolean; webhookSecret: string; webhookSecretSet?: boolean; autoActivate: boolean } | null
 }
@@ -146,7 +146,7 @@ export type Pool = {
   tls?: { serverName?: string; caPem?: string; insecureSkipVerify?: boolean; clientCertPem?: string; clientKeyPem?: string; clientKeyPemSet?: boolean } | null
   h2c?: boolean; sticky?: { cookieName: string; ttlSec: number } | null
 }
-export type Redirect = { name: string; enabled: boolean; domains: string[]; to: string; code: number; preservePath: boolean; preserveQuery: boolean; tls: boolean; certMode: string; acmeChallenge: string; dnsProviderId: string }
+export type Redirect = { name: string; enabled: boolean; domains: string[]; to: string; code: number; preservePath: boolean; preserveQuery: boolean; tls: boolean; certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string }
 export type Stream = { name: string; enabled: boolean; protocol: 'tcp' | 'udp'; listen: string; upstreams: string[]; sniRoutes?: { serverName: string; upstreams: string[] }[]; proxyProtocol?: string; idleTimeoutSec?: number; maxConnections?: number; allowCidrs?: string[] }
 export type RateLimit = { id?: string; name?: string; key: string; requests: number; windowSec: number; burst: number; pathPrefix?: string; methods?: string[]; action: string }
 export type Profile = {
@@ -160,7 +160,9 @@ export type Profile = {
 }
 export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
 export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string }
-export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean }
+export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean; credentials?: Record<string, string | boolean> }
+export type DNSField = { key: string; label: string; secret: boolean; optional: boolean; hint?: string; placeholder?: string }
+export type DNSProviderType = { id: string; label: string; note?: string; fields: DNSField[] }
 export type Channel = {
   name: string; type: 'smtp' | 'ntfy' | 'webhook'; enabled: boolean; minSeverity: string; kinds: string[]
   smtp?: { host: string; port: number; security: string; username: string; password: string; passwordSet?: boolean; from: string; to: string[] } | null
@@ -168,7 +170,7 @@ export type Channel = {
   webhook?: { url: string; secret: string; secretSet?: boolean } | null
 }
 export type Certificate = {
-  id: string; name: string; domains: string[]; source: 'acme' | 'internal' | 'imported'; issuer: string; challenge: string; dnsProviderId: string
+  id: string; name: string; domains: string[]; source: 'acme' | 'internal' | 'imported'; issuer: string; challenge: string; dnsProviderId: string; keyType: string
   notBefore: string; notAfter: string; fingerprint: string; status: 'pending' | 'issuing' | 'valid' | 'failed' | 'expired'; autoRenew: boolean
   siteId: string; lastError: string; lastAttempt: string; nextAttempt: string; failures: number; createdAt: string; updatedAt: string; daysLeft: number | null
 }

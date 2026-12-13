@@ -5,7 +5,7 @@ import { useAuth, useList } from '../data'
 import { CertFields, DeleteDialog, EditDialog, redirectCodes } from '../parts'
 import { Badge, Button, Card, Code, DataTable, EmptyState, ListField, Load, PageHeader, RowMenu, SelectField, TextField, Toggle } from '../ui'
 
-const blank: Redirect = { name: '', enabled: true, domains: [], to: '', code: 301, preservePath: true, preserveQuery: true, tls: false, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '' }
+const blank: Redirect = { name: '', enabled: true, domains: [], to: '', code: 301, preservePath: true, preserveQuery: true, tls: false, certMode: 'auto', acmeChallenge: 'http-01', keyType: 'ec256', dnsProviderId: '' }
 
 export default function Redirects() {
   const { canWrite } = useAuth()
@@ -49,7 +49,7 @@ export default function Redirects() {
               <span className="text-muted">Example: </span><Code>http{v.tls ? 's' : ''}://{v.domains[0] || 'old.example.com'}/page?x=1</Code> <span className="text-muted">goes to</span> <Code>{(v.to || 'https://www.example.com').replace(/\/$/, '')}{v.preservePath ? '/page' : ''}{v.preserveQuery ? '?x=1' : ''}</Code>
             </p>
             <Toggle label="Also answer over HTTPS" hint="Needed when visitors may type https:// for the old domain. Wabby then needs a certificate for it." checked={v.tls} onChange={(x) => set({ tls: x })} />
-            {v.tls ? <CertFields certMode={v.certMode} acmeChallenge={v.acmeChallenge} dnsProviderId={v.dnsProviderId} domains={v.domains} onChange={(p) => set(p)} /> : null}
+            {v.tls ? <CertFields certMode={v.certMode} acmeChallenge={v.acmeChallenge} dnsProviderId={v.dnsProviderId} keyType={v.keyType} domains={v.domains} onChange={(p) => set(p)} /> : null}
             <Toggle label="Enabled" checked={v.enabled} onChange={(x) => set({ enabled: x })} />
           </>
         )}

@@ -55,7 +55,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | File manager, ZIP upload, releases | tested | `TestSiteFilesAndReleases` |
 | Certificates: internal CA, import, renewal logic, validation of requests | tested | `TestCertificates` |
 | Certificates: issuing from an ACME service | **not tested end to end** | The request path is tested up to the call into lego. No certificate has been issued from Let's Encrypt, its staging service or a local ACME server yet. |
-| DNS-01 through Cloudflare | **not tested end to end** | Needs a real zone and token. |
+| DNS-01 through a DNS provider (30 types) | **not tested end to end** | `TestDNSProviderTypesBuild` builds every type from the fields the interface asks for (Azure DNS excepted: its setup contacts Azure). `TestDNSProviderFields` covers saving, sealing and hiding the credentials. No type has added a record at the real service. |
+| Key type per certificate (ECDSA P-256/P-384, RSA 2048/3072/4096) | **works with the internal CA** | `TestCertificateKeyTypes` issues each type, checks the key in the certificate, and that changing a site's key type issues a new certificate. Seen by hand: the engine served an RSA 4096 and a P-384 certificate over TLS. With Let's Encrypt the type is passed to the same library, not tried. |
 | IP rules that act at once, security events | tested | `TestIPRulesAndSecurityEvents` |
 | Secrets never returned by the API | tested | `TestSecretsStayInside` |
 | Backups: create, verify, restore | tested | `TestBackupVerifyRestore` |
@@ -101,7 +102,7 @@ Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
-Listed in the README under Known limitations: DNS providers other than Cloudflare, build steps in Git deploy, clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
+Listed in the README under Known limitations: build steps in Git deploy, clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
 
 ## CI and release
 

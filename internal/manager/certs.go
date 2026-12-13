@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -28,7 +30,6 @@ import (
 	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/go-acme/lego/v4/challenge/tlsalpn01"
 	"github.com/go-acme/lego/v4/lego"
-	"github.com/go-acme/lego/v4/providers/dns/cloudflare"
 	"github.com/go-acme/lego/v4/registration"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
@@ -45,6 +46,7 @@ type Certificate struct {
 	Issuer        string   `json:"issuer"`
 	Challenge     string   `json:"challenge"`
 	DNSProviderID string   `json:"dnsProviderId"`
+	KeyType       string   `json:"keyType"` // what the certificate has; before the first issue, what was asked for
 	NotBefore     string   `json:"notBefore"`
 	NotAfter      string   `json:"notAfter"`
 	Fingerprint   string   `json:"fingerprint"`
@@ -62,13 +64,13 @@ type Certificate struct {
 	keySecret     string
 }
 
-const certCols = `id, name, domains, source, issuer, challenge, dns_provider_id, not_before, not_after, fingerprint, cert_pem,
+const certCols = `id, name, domains, source, issuer, challenge, dns_provider_id, key_type, not_before, not_after, fingerprint, cert_pem,
 	key_secret, status, auto_renew, site_id, last_error, last_attempt, next_attempt, failures, created_at, updated_at`
 
 func scanCert(row interface{ Scan(...any) error }) (*Certificate, error) {
 	var c Certificate
 	var domains string
-	err := row.Scan(&c.ID, &c.Name, &domains, &c.Source, &c.Issuer, &c.Challenge, &c.DNSProviderID, &c.NotBefore, &c.NotAfter,
+	err := row.Scan(&c.ID, &c.Name, &domains, &c.Source, &c.Issuer, &c.Challenge, &c.DNSProviderID, &c.KeyType, &c.NotBefore, &c.NotAfter,
 		&c.Fingerprint, &c.certPEM, &c.keySecret, &c.Status, &c.AutoRenew, &c.SiteID, &c.LastError, &c.LastAttempt, &c.NextAttempt,
 		&c.Failures, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -202,9 +204,9 @@ func (m *Manager) storeCertMaterial(ctx context.Context, id, certPEM, keyPEM str
 	if issuer == "" && len(leaf.Issuer.Organization) > 0 {
 		issuer = leaf.Issuer.Organization[0]
 	}
-	_, err = m.db.ExecContext(ctx, `UPDATE certificates SET cert_pem = ?, key_secret = ?, domains = ?, issuer = ?, not_before = ?, not_after = ?,
+	_, err = m.db.ExecContext(ctx, `UPDATE certificates SET cert_pem = ?, key_secret = ?, domains = ?, issuer = ?, key_type = ?, not_before = ?, not_after = ?,
 		fingerprint = ?, status = 'valid', last_error = '', failures = 0, next_attempt = '', updated_at = ? WHERE id = ?`,
-		certPEM, keyID, mustJSON(certDomains(leaf)), issuer, leaf.NotBefore.UTC().Format(time.RFC3339Nano), leaf.NotAfter.UTC().Format(time.RFC3339Nano),
+		certPEM, keyID, mustJSON(certDomains(leaf)), issuer, keyTypeOf(leaf), leaf.NotBefore.UTC().Format(time.RFC3339Nano), leaf.NotAfter.UTC().Format(time.RFC3339Nano),
 		hex.EncodeToString(fp[:]), now(), id)
 	if err != nil {
 		return err
@@ -265,18 +267,25 @@ func (m *Manager) internalCA(ctx context.Context) (*x509.Certificate, *ecdsa.Pri
 
 // issueInternal signs a 90-day certificate with the internal authority. It is for private
 // names and test setups: browsers trust it only after the authority is installed on the device.
-func (m *Manager) issueInternal(ctx context.Context, domains []string) (certPEM, keyPEM string, err error) {
+func (m *Manager) issueInternal(ctx context.Context, domains []string, keyType string) (certPEM, keyPEM string, err error) {
 	ca, caKey, caPEM, err := m.internalCA(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := certcrypto.GeneratePrivateKey(legoKeyType(keyType))
 	if err != nil {
 		return "", "", err
+	}
+	signer, ok := key.(crypto.Signer)
+	if !ok {
+		return "", "", errors.New("this key type cannot sign")
 	}
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 126))
 	tpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: domains[0]}, NotBefore: time.Now().Add(-time.Hour),
 		NotAfter: time.Now().AddDate(0, 0, 90), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	if _, isRSA := key.(*rsa.PrivateKey); isRSA {
+		tpl.KeyUsage |= x509.KeyUsageKeyEncipherment
+	}
 	for _, d := range domains {
 		if ip := net.ParseIP(d); ip != nil {
 			tpl.IPAddresses = append(tpl.IPAddresses, ip)
@@ -284,13 +293,66 @@ func (m *Manager) issueInternal(ctx context.Context, domains []string) (certPEM,
 			tpl.DNSNames = append(tpl.DNSNames, d)
 		}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, ca, &key.PublicKey, caKey)
+	der, err := x509.CreateCertificate(rand.Reader, tpl, ca, signer.Public(), caKey)
 	if err != nil {
 		return "", "", err
 	}
-	kder, _ := x509.MarshalECPrivateKey(key)
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + caPEM,
-		string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder})), nil
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + caPEM, string(certcrypto.PEMEncode(key)), nil
+}
+
+// ---- key types ----
+
+// keyTypes are the private key types a certificate can be asked for. Let's Encrypt issues for
+// these and no others: it has no P-521 and no RSA above 4096 bits.
+var keyTypes = []struct {
+	ID    string
+	Label string
+	lego  certcrypto.KeyType
+}{
+	{"ec256", "ECDSA P-256", certcrypto.EC256},
+	{"ec384", "ECDSA P-384", certcrypto.EC384},
+	{"rsa2048", "RSA 2048", certcrypto.RSA2048},
+	{"rsa3072", "RSA 3072", certcrypto.RSA3072},
+	{"rsa4096", "RSA 4096", certcrypto.RSA4096},
+}
+
+const defaultKeyType = "ec256"
+
+func legoKeyType(id string) certcrypto.KeyType {
+	for _, k := range keyTypes {
+		if k.ID == id {
+			return k.lego
+		}
+	}
+	return certcrypto.EC256
+}
+
+// checkKeyType fills in the default and reports a type that is not offered.
+func checkKeyType(kt *string, f *[]fieldError) {
+	if *kt == "" {
+		*kt = defaultKeyType
+		return
+	}
+	for _, k := range keyTypes {
+		if k.ID == *kt {
+			return
+		}
+	}
+	*f = append(*f, fe("keyType", "Choose ECDSA P-256, ECDSA P-384, RSA 2048, RSA 3072 or RSA 4096."))
+}
+
+// keyTypeOf names the key of a certificate in the same form, also for imported certificates
+// with a type Wabby does not issue itself (for example "ec521" or "ed25519").
+func keyTypeOf(leaf *x509.Certificate) string {
+	switch k := leaf.PublicKey.(type) {
+	case *ecdsa.PublicKey:
+		return fmt.Sprintf("ec%d", k.Curve.Params().BitSize)
+	case *rsa.PublicKey:
+		return fmt.Sprintf("rsa%d", k.N.BitLen())
+	case ed25519.PublicKey:
+		return "ed25519"
+	}
+	return "other"
 }
 
 // ---- ACME ----
@@ -316,7 +378,7 @@ func (m *Manager) acmeDirectory(st Settings) string {
 }
 
 // acmeClient returns a client with a registered account for the configured authority.
-func (m *Manager) acmeClient(ctx context.Context, st Settings) (*lego.Client, error) {
+func (m *Manager) acmeClient(ctx context.Context, st Settings, keyType string) (*lego.Client, error) {
 	dir := m.acmeDirectory(st)
 	user := &acmeUser{email: st.ACME.Email}
 	var accID, keySecret, regJSON string
@@ -345,7 +407,7 @@ func (m *Manager) acmeClient(ctx context.Context, st Settings) (*lego.Client, er
 	}
 	cfg := lego.NewConfig(user)
 	cfg.CADirURL = dir
-	cfg.Certificate.KeyType = certcrypto.EC256
+	cfg.Certificate.KeyType = legoKeyType(keyType)
 	cfg.UserAgent = "wabby"
 	if len(m.opt.ACMETestRoots) > 0 {
 		pool := x509.NewCertPool()
@@ -412,7 +474,8 @@ func (m *Manager) issueACME(ctx context.Context, c *Certificate, j *jobRun) (cer
 		return "", "", errors.New("the engine is not reachable, so the challenge cannot be answered")
 	}
 	j.logf("Certificate authority: %s", m.acmeDirectory(st))
-	client, err := m.acmeClient(ctx, st)
+	j.logf("Key type: %s", keyTypeLabel(c.KeyType))
+	client, err := m.acmeClient(ctx, st, c.KeyType)
 	if err != nil {
 		return "", "", err
 	}
@@ -425,10 +488,7 @@ func (m *Manager) issueACME(ctx context.Context, c *Certificate, j *jobRun) (cer
 		if perr != nil {
 			return "", "", errors.New("the DNS provider of this certificate no longer exists")
 		}
-		token, _ := m.unseal(p.Token)
-		cf := cloudflare.NewDefaultConfig()
-		cf.AuthToken = token
-		provider, perr := cloudflare.NewDNSProviderConfig(cf)
+		provider, perr := m.dnsSolver(p)
 		if perr != nil {
 			return "", "", fmt.Errorf("DNS provider %s: %v", p.Name, perr)
 		}
@@ -473,7 +533,7 @@ func (m *Manager) startIssue(c *Certificate, author string) (*Job, error) {
 		var err error
 		switch c.Source {
 		case "internal":
-			certPEM, keyPEM, err = m.issueInternal(ctx, c.Domains)
+			certPEM, keyPEM, err = m.issueInternal(ctx, c.Domains, c.KeyType)
 		case "acme":
 			certPEM, keyPEM, err = m.issueACME(ctx, c, j)
 		default:
@@ -517,9 +577,27 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
+func keyTypeLabel(id string) string {
+	for _, k := range keyTypes {
+		if k.ID == id {
+			return k.Label
+		}
+	}
+	return id
+}
+
 type certWant struct {
-	id, name, mode, challenge, dns string
-	domains                        []string
+	id, name, mode, challenge, dns, keyType string
+	domains                                 []string
+}
+
+// wantKeyType reads the key type of a published site. Sites saved before the choice existed
+// have none, which means the default.
+func wantKeyType(kt string) string {
+	if kt == "" {
+		return defaultKeyType
+	}
+	return kt
 }
 
 // certificateTick creates the certificates that published sites ask for, renews the ones that
@@ -539,13 +617,13 @@ func (m *Manager) certificateTick(ctx context.Context) {
 	for _, r := range d.Resources[kindSite] {
 		var s SiteRes
 		if json.Unmarshal(r.Data, &s) == nil && s.Enabled && s.TLS.Enabled && (s.CertMode == "auto" || s.CertMode == "internal") {
-			wants = append(wants, certWant{s.ID, s.Name, s.CertMode, s.ACMEChallenge, s.DNSProviderID, s.Domains})
+			wants = append(wants, certWant{s.ID, s.Name, s.CertMode, s.ACMEChallenge, s.DNSProviderID, wantKeyType(s.KeyType), s.Domains})
 		}
 	}
 	for _, r := range d.Resources[kindRedirect] {
 		var s RedirectRes
 		if json.Unmarshal(r.Data, &s) == nil && s.Enabled && s.TLS && (s.CertMode == "auto" || s.CertMode == "internal") {
-			wants = append(wants, certWant{"redirect-" + s.ID, s.Name, s.CertMode, s.ACMEChallenge, s.DNSProviderID, s.Domains})
+			wants = append(wants, certWant{"redirect-" + s.ID, s.Name, s.CertMode, s.ACMEChallenge, s.DNSProviderID, wantKeyType(s.KeyType), s.Domains})
 		}
 	}
 	certs, err := m.listCerts(ctx)
@@ -578,8 +656,8 @@ func (m *Manager) certificateTick(ctx context.Context) {
 		c := bySite[w.id]
 		if c == nil {
 			id, t := newID(), now()
-			if _, err := m.db.ExecContext(ctx, `INSERT INTO certificates (id, name, domains, source, challenge, dns_provider_id, status, site_id, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, id, w.name, mustJSON(w.domains), source, w.challenge, w.dns, w.id, t, t); err != nil {
+			if _, err := m.db.ExecContext(ctx, `INSERT INTO certificates (id, name, domains, source, challenge, dns_provider_id, key_type, status, site_id, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, id, w.name, mustJSON(w.domains), source, w.challenge, w.dns, w.keyType, w.id, t, t); err != nil {
 				continue
 			}
 			if c, err = m.getCert(ctx, id); err == nil {
@@ -590,12 +668,13 @@ func (m *Manager) certificateTick(ctx context.Context) {
 		if running[c.ID] {
 			continue
 		}
-		if c.Source != source || c.Challenge != w.challenge || c.DNSProviderID != w.dns || c.Name != w.name || !coversAll(c.Domains, w.domains) {
-			changedNames := !coversAll(c.Domains, w.domains) || c.Source != source
-			m.db.ExecContext(ctx, "UPDATE certificates SET name = ?, source = ?, challenge = ?, dns_provider_id = ?, updated_at = ? WHERE id = ?",
-				w.name, source, w.challenge, w.dns, now(), c.ID)
+		if c.Source != source || c.Challenge != w.challenge || c.DNSProviderID != w.dns || c.Name != w.name || c.KeyType != w.keyType || !coversAll(c.Domains, w.domains) {
+			// A new key type needs a new certificate, like new names do.
+			changedNames := !coversAll(c.Domains, w.domains) || c.Source != source || c.KeyType != w.keyType
+			m.db.ExecContext(ctx, "UPDATE certificates SET name = ?, source = ?, challenge = ?, dns_provider_id = ?, key_type = ?, updated_at = ? WHERE id = ?",
+				w.name, source, w.challenge, w.dns, w.keyType, now(), c.ID)
 			if changedNames {
-				c.Source, c.Challenge, c.DNSProviderID, c.Domains, c.Failures = source, w.challenge, w.dns, w.domains, 0
+				c.Source, c.Challenge, c.DNSProviderID, c.KeyType, c.Domains, c.Failures = source, w.challenge, w.dns, w.keyType, w.domains, 0
 				m.startIssue(c, "system")
 				continue
 			}
@@ -651,6 +730,9 @@ func (m *Manager) certRoutes() {
 			return err
 		}
 		return c.ok(certs)
+	})
+	m.route("GET", "/dns-provider-types", roleViewer, "Certificates", "The DNS services Wabby can use, with the fields each one needs", func(c *ctx) error {
+		return c.ok(dnsProviderTypes)
 	})
 	m.route("GET", "/certificates/ca", roleViewer, "Certificates", "The internal certificate authority (public part)", func(c *ctx) error {
 		_, _, pemText, err := m.internalCA(c.r.Context())
@@ -708,8 +790,8 @@ func (m *Manager) certRoutes() {
 	})
 	m.route("POST", "/certificates/request", roleOperator, "Certificates", "Request a certificate (Let's Encrypt or internal)", func(c *ctx) error {
 		var in struct {
-			Name, Source, Challenge, DNSProviderID string
-			Domains                                []string
+			Name, Source, Challenge, DNSProviderID, KeyType string
+			Domains                                         []string
 		}
 		if err := c.bind(&in); err != nil {
 			return err
@@ -728,6 +810,7 @@ func (m *Manager) certRoutes() {
 		if in.Source == "internal" {
 			in.Challenge, in.DNSProviderID = "", ""
 		}
+		checkKeyType(&in.KeyType, &f)
 		if len(f) > 0 {
 			return errInvalid(f, "Check the marked fields.")
 		}
@@ -735,8 +818,8 @@ func (m *Manager) certRoutes() {
 			in.Name = domains[0]
 		}
 		id, t := newID(), now()
-		if _, err := m.db.ExecContext(rctx, `INSERT INTO certificates (id, name, domains, source, challenge, dns_provider_id, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, truncate(in.Name, 100), mustJSON(domains), in.Source, in.Challenge, in.DNSProviderID, t, t); err != nil {
+		if _, err := m.db.ExecContext(rctx, `INSERT INTO certificates (id, name, domains, source, challenge, dns_provider_id, key_type, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, truncate(in.Name, 100), mustJSON(domains), in.Source, in.Challenge, in.DNSProviderID, in.KeyType, t, t); err != nil {
 			return err
 		}
 		cert, _ := m.getCert(rctx, id)

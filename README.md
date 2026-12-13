@@ -22,7 +22,9 @@ It is its own engine, written in Go. It is not a front end for Nginx, Caddy or T
 
 **HTTPS**
 - Certificates from Let's Encrypt (or another ACME service), requested and renewed automatically
-- HTTP-01, TLS-ALPN-01 and DNS-01 (Cloudflare) validation, wildcard certificates
+- HTTP-01, TLS-ALPN-01 and DNS-01 validation, wildcard certificates
+- DNS-01 through 30 DNS services: Cloudflare, Amazon Route 53, Azure DNS, Google Cloud DNS, DigitalOcean, Hetzner, GoDaddy, Namecheap, OVH, Porkbun, Gandi, IONOS, Linode, Vultr and more, plus your own DNS server (RFC 2136) or your own script
+- Key type per certificate: ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096
 - A built-in certificate authority for names that only exist on your network
 - Your own certificates, mutual TLS, HSTS, minimum TLS version
 
@@ -211,8 +213,9 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 Wabby is at version 0.1. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
 
-- **Not yet tried against the real services:** issuing from Let's Encrypt, DNS-01 through Cloudflare and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet. Use the Let's Encrypt *staging* directory for your first certificate.
-- **DNS providers:** Cloudflare only.
+- **Not yet tried against the real services:** issuing from Let's Encrypt, DNS-01 through any of the DNS services and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet. Use the Let's Encrypt *staging* directory for your first certificate.
+- **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
+- **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Git deploy** copies files that are ready to serve. It does not run a build (no `npm run build`).
 - **One engine.** No clustering or shared state between several engines.
 - **Country rules** need a country database (`.mmdb`) that you upload yourself. None is bundled.

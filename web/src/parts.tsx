@@ -191,58 +191,6 @@ export function coveredBy(domains: string[], certs: Certificate[] | undefined): 
   return out
 }
 
-export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains, suggest }: { certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; suggest?: boolean; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
-  const look = useLookups()
-  const wildcard = domains.some((d) => d.startsWith('*.'))
-  const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates') })
-  const have = coveredBy(domains, certs.data)
-  const haveNames = have?.map((c) => c.domains[0] + (c.domains.length > 1 ? ` +${c.domains.length - 1}` : '')).join(', ')
-  // In the wizard: a certificate that already covers the names is the natural choice, so start
-  // with it. Once only; the person can still choose another.
-  const suggested = useRef(false)
-  useEffect(() => {
-    if (!suggest || suggested.current || !have) return
-    suggested.current = true
-    if (certMode === 'auto') onChange({ certMode: 'manual' })
-  }, [suggest, have, certMode, onChange])
-  return (
-    <>
-      <Choice
-        label="Certificate"
-        value={certMode as 'auto' | 'internal' | 'manual'}
-        onChange={(v) => onChange({ certMode: v })}
-        options={[
-          { value: 'auto', title: "Let's Encrypt", text: 'Free public certificate, requested and renewed by Wabby.' },
-          { value: 'internal', title: 'Internal CA', text: 'For names only reachable on your own network. Devices must trust the Wabby CA.' },
-          { value: 'manual', title: 'An existing certificate', text: 'One you requested or imported under Certificates. Wabby picks it by domain name.' },
-        ]}
-        columns={3}
-      />
-      {certMode === 'manual' && have ? <Notice tone="ok">Wabby will use the certificate {haveNames}. Nothing new is requested.</Notice> : null}
-      {certMode === 'manual' && !have && certs.data && domains.some((d) => d.trim()) ? <Notice tone="warn">No valid certificate under Certificates covers every domain of this website yet. Request or import one there, or visitors see a certificate warning.</Notice> : null}
-      {certMode === 'auto' && have ? <Notice tone="info">The certificate {haveNames} already covers this website. Choose "An existing certificate" to use it instead of requesting another one.</Notice> : null}
-      {certMode === 'auto' || certMode === 'internal' ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {certMode === 'auto' ? <SelectField
-            label="How Let's Encrypt checks the domain"
-            name="acmeChallenge"
-            value={acmeChallenge || 'http-01'}
-            onChange={(v) => onChange({ acmeChallenge: v })}
-            options={[
-              { value: 'http-01', label: 'HTTP (port 80 reachable from the internet)' },
-              { value: 'tls-alpn-01', label: 'TLS (port 443 reachable from the internet)' },
-              { value: 'dns-01', label: 'DNS (through a DNS provider)' },
-            ]}
-            hint={wildcard && acmeChallenge !== 'dns-01' ? 'A wildcard domain needs the DNS method.' : undefined}
-          /> : null}
-          {certMode === 'auto' && acmeChallenge === 'dns-01' ? <SelectField label="DNS provider" name="dnsProviderId" value={dnsProviderId} onChange={(v) => onChange({ dnsProviderId: v })} options={look.dnsOptions} hint={look.dns.length === 0 ? 'Add one under HTTPS, DNS providers first.' : undefined} /> : null}
-          <SelectField label="Key type" name="keyType" value={keyType || 'ec256'} onChange={(v) => onChange({ keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} />
-        </div>
-      ) : null}
-    </>
-  )
-}
-
 // ---- website defaults (Settings) and a website's own choice ----
 
 // The starting point for "My own page".

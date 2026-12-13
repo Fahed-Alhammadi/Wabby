@@ -6,7 +6,7 @@ import { get, post, put, qs } from '../api'
 import type { Profile, Res, SecEvent, Site } from '../api'
 import { invalidateConfig, useAuth, useList } from '../data'
 import { countryName, download, eventTypeLabel, fmtDate, fmtTime, toCSV, utc } from '../lib'
-import { Badge, Button, Card, Code, DataTable, DefList, Dialog, EmptyState, Load, Notice, PageHeader, SearchBox, Select, TextField, errText, useToast } from '../ui'
+import { Badge, Button, Card, Code, Country, DataTable, DefList, Dialog, EmptyState, Flag, Load, Notice, PageHeader, SearchBox, Select, TextField, errText, useToast } from '../ui'
 
 export function actionBadge(e: { action: string; severity: string }) {
   return e.action === 'block' ? <Badge tone="bad">Blocked</Badge> : e.action === 'detect' || e.action === 'log' ? <Badge tone="warn">Detected</Badge> : <Badge tone="muted">Info</Badge>
@@ -87,7 +87,7 @@ export default function SecurityEvents() {
                   { key: 'a', header: 'Action', cell: actionBadge, width: '110px' },
                   { key: 'k', header: 'Kind', cell: (e) => eventTypeLabel[e.type] ?? e.type, hideBelow: 'md' },
                   { key: 'm', header: 'What happened', cell: (e) => <div className="max-w-[520px]"><div className="truncate">{e.message}</div>{e.path ? <div className="truncate font-mono text-[12px] text-muted">{e.method} {e.host}{e.path}</div> : null}</div> },
-                  { key: 'ip', header: 'Client', cell: (e) => <span className="font-mono text-[13px]">{e.clientIp}{e.country ? <span className="text-muted"> {e.country}</span> : null}</span>, hideBelow: 'md' },
+                  { key: 'ip', header: 'Client', cell: (e) => <span className="inline-flex items-center gap-2 font-mono text-[13px]"><Flag code={e.country} /><span title={e.country ? `${countryName(e.country)} (by IP address)` : undefined}>{e.clientIp}</span></span>, hideBelow: 'md' },
                   { key: 's', header: 'Website', cell: (e) => e.siteName || <span className="text-muted">—</span>, hideBelow: 'lg' },
                 ]}
               />
@@ -112,7 +112,7 @@ export default function SecurityEvents() {
             ['Message', detail.message],
             ['Rule', detail.ruleId ? <Code>{detail.ruleId}</Code> : '—'],
             ['Request', detail.path ? <Code>{detail.method} {detail.host}{detail.path}</Code> : '—'],
-            ['Client', <span className="font-mono text-[13px]">{detail.clientIp || '—'}{detail.country ? ` (${countryName(detail.country)})` : ''}</span>],
+            ['Client', <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="font-mono text-[13px]">{detail.clientIp || '—'}</span>{detail.country ? <Country code={detail.country} /> : null}</span>],
             ['Website', detail.siteId ? <Link className="text-primary-ink hover:underline" to={`/sites/${detail.siteId}`}>{detail.siteName || detail.siteId}</Link> : '—'],
             ['Profile', p?.name ?? '—'],
             ['Request ID', detail.requestId ? <Link className="font-mono text-[13px] text-primary-ink hover:underline" to={`/logs?q=${detail.requestId}`}>{detail.requestId}</Link> : '—'],

@@ -35,7 +35,7 @@ export default function Setup() {
         <ul className="divide-y divide-line/60">
           <Step done={list.length > 0} icon={Globe} title="Create your first website" text="Serve a folder of files, or put an app behind a domain as a reverse proxy." to={list.length ? '/sites' : '/sites/new'} action="New website" />
           <Step done={!!status.data?.active} icon={Check} title="Publish" text="Changes collect in a draft. “Review & publish” at the top shows what changed and makes it live." to="/revisions" action="Revisions" />
-          <Step done={(certs.data ?? []).some((c) => c.status === 'valid')} icon={Lock} title="Turn on HTTPS" text="Add your email for Let's Encrypt once; then each website gets and renews its certificate by itself." to={isAdmin ? '/settings/certificates' : '/certificates'} action="Set up" />
+          <Step done={(certs.data ?? []).some((c) => c.status === 'valid')} icon={Lock} title="Turn on HTTPS" text="Add your email for Let's Encrypt once; then each website gets and renews its certificate by itself." to={isAdmin ? '/certificates/account' : '/certificates'} action="Set up" />
           <Step done={list.some((s) => s.data.profileId)} icon={ShieldCheck} title="Protect a website" text="Assign a security profile: start with Monitor to see what would be blocked, then switch to Balanced." to="/security" action="Shield" />
           <Step done={!!user.totpEnabled} icon={Smartphone} title="Add two-factor sign-in" text="A code from your phone on top of your password." to="/settings/account" action="Set up" />
           {isAdmin ? <Step done={(backups.data ?? []).length > 0} icon={Archive} title="Make a backup" text="Encrypted, with the configuration, certificates and website files." to="/backups" action="Back up" /> : null}

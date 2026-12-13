@@ -34,6 +34,7 @@ Web interface (built into wabby-console)
   Tailwind CSS                   MIT            https://tailwindcss.com
   Inter typeface (Fontsource)    OFL-1.1        https://rsms.me/inter
   qrcode-generator               MIT            https://github.com/kazuhikoarase/qrcode-generator
+  country-flag-icons             MIT            https://gitlab.com/catamphetamine/country-flag-icons
 
 Container images
 

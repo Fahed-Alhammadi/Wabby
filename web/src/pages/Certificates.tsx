@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, FileUp, Info, Lock, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Download, FileUp, Info, Lock, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import type { Certificate, Job, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, until, utc } from '../lib'
-import { JobDialog, KEY_TYPES, KEY_TYPE_HINT, keyTypeName, useLookups } from '../parts'
-import { Badge, Button, Card, Choice, Code, ConfirmDialog, DataTable, DefList, Dialog, EmptyState, FormErrors, ListField, Load, Notice, PageHeader, RowMenu, SaveError, SelectField, TextArea, TextField, Toggle, errText, useToast } from '../ui'
+import { AccountSetupCard, RequestCertificateDialog } from '../certs'
+import { JobDialog, keyTypeName } from '../parts'
+import { Badge, Button, Card, Code, ConfirmDialog, DataTable, DefList, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, Segmented, TextArea, TextField, Toggle, errText, useToast } from '../ui'
 import { certLabel, certTone } from './Dashboard'
 
 const sourceName = { acme: "Let's Encrypt", internal: 'Internal CA', imported: 'Imported' }
@@ -16,19 +17,19 @@ export default function Certificates() {
   const { canWrite, isAdmin, user } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
-  const look = useLookups()
   const sites = useList<Site>('sites')
   const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates'), refetchInterval: 15000 })
+  // The account is asked for here only when something waits for it. The request window asks by itself.
+  const waiting = (sites.data ?? []).some((x) => x.data.enabled && x.data.tls.enabled && x.data.certMode === 'auto') || (certs.data ?? []).some((c) => c.source === 'acme' && c.status !== 'valid')
   const [detail, setDetail] = useState<Certificate | null>(null)
   const [remove, setRemove] = useState<Certificate | null>(null)
   const [job, setJob] = useState<string | null>(null)
   const [request, setRequest] = useState(false)
   const [imp, setImp] = useState(false)
-  const [req, setReq] = useState({ source: 'acme', domains: [] as string[], challenge: 'http-01', dnsProviderId: '', keyType: 'ec256', name: '' })
+  const [show, setShow] = useState<'all' | 'ok' | 'soon' | 'bad'>('all')
   const [pem, setPem] = useState({ name: '', certPem: '', keyPem: '' })
   const refresh = () => qc.invalidateQueries({ queryKey: ['certificates'] })
   const renew = useMutation({ mutationFn: (id: string) => post<Job>(`/certificates/${id}/renew`), onSuccess: (j) => (setJob(j.id), refresh()), onError: (e) => toast(errText(e), 'bad') })
-  const doRequest = useMutation({ mutationFn: () => post<{ job: Job }>('/certificates/request', req), onSuccess: (r) => (setRequest(false), setJob(r.job.id), refresh()) })
   const doImport = useMutation({ mutationFn: () => post('/certificates/import', pem), onSuccess: () => (setImp(false), setPem({ name: '', certPem: '', keyPem: '' }), toast('Certificate imported. The engine uses it at once.'), refresh()) })
   const doRemove = useMutation({ mutationFn: (id: string) => del('/certificates/' + id), onSuccess: () => (setRemove(null), toast('Certificate deleted.'), refresh()) })
   const setAuto = useMutation({ mutationFn: (c: Certificate) => put(`/certificates/${c.id}`, { name: c.name, autoRenew: !c.autoRenew }), onSuccess: refresh, onError: (e) => toast(errText(e), 'bad') })
@@ -40,20 +41,31 @@ export default function Certificates() {
       <PageHeader
         title="Certificates"
         description="Wabby requests and renews certificates for websites that use HTTPS. You can also request one yourself or import your own."
-        actions={canWrite ? <><Button icon={FileUp} onClick={() => (doImport.reset(), setImp(true))}>Import</Button><Button variant="primary" icon={Plus} onClick={() => (doRequest.reset(), setRequest(true))}>Request certificate</Button></> : undefined}
+        actions={canWrite ? <><Button icon={FileUp} onClick={() => (doImport.reset(), setImp(true))}>Import</Button><Button variant="primary" icon={Plus} onClick={() => setRequest(true)}>Request certificate</Button></> : undefined}
       />
+      {waiting ? <AccountSetupCard className="mb-4" /> : null}
       <Card pad={false}>
         <Load q={certs}>
-          {(rows) => (
+          {(all) => {
+            const kind = (c: Certificate) => { const t = certTone(c); return t === 'ok' ? 'ok' : t === 'warn' ? 'soon' : t === 'bad' ? 'bad' : 'ok' }
+            const count = (k: string) => all.filter((c) => kind(c) === k).length
+            const rows = show === 'all' ? all : all.filter((c) => kind(c) === show)
+            return (
             <DataTable<Certificate>
               rows={rows}
+              toolbar={all.length > 1 ? <Segmented small label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: `All ${all.length}` }, { value: 'ok', label: `Valid ${count('ok')}` }, { value: 'soon', label: `Expiring ${count('soon')}` }, { value: 'bad', label: `Problems ${count('bad')}` }]} /> : undefined}
               rowKey={(c) => c.id}
               search={(c) => c.domains.join(' ') + ' ' + c.name}
               onRowClick={setDetail}
               initialSort={{ key: 'exp', dir: 1 }}
-              empty={<EmptyState icon={Lock} title="No certificates yet">Turn on HTTPS for a website and Wabby requests one within a minute of publishing.</EmptyState>}
+              empty={all.length ? <div className="p-8 text-center text-muted">No certificate in this group.</div> : <EmptyState icon={Lock} title="No certificates yet" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setRequest(true)}>Request certificate</Button> : undefined}>Turn on HTTPS for a website and Wabby requests one within a minute of publishing. Or request one here, for example a wildcard that several websites share.</EmptyState>}
               columns={[
-                { key: 'dom', header: 'Domains', sort: (c) => c.domains[0] ?? '', cell: (c) => <span className="font-mono text-[13px]">{c.domains[0]}{c.domains.length > 1 ? <span className="text-muted"> +{c.domains.length - 1}</span> : null}</span> },
+                { key: 'dom', header: 'Domains', sort: (c) => c.domains[0] ?? '', cell: (c) => (
+                  <span className="block min-w-0">
+                    <span className="font-mono text-[13px]" title={c.domains.join(', ')}>{c.domains[0]}{c.domains.length > 1 ? <span className="text-muted"> +{c.domains.length - 1}</span> : null}</span>
+                    {c.lastError && c.status !== 'valid' ? <span className="mt-0.5 flex max-w-[46ch] items-start gap-1 text-[12px] text-bad"><AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden /><span className="line-clamp-2">{c.lastError}</span></span> : null}
+                  </span>
+                ) },
                 { key: 'src', header: 'From', cell: (c) => <span>{sourceName[c.source]}{c.source === 'acme' && c.challenge ? <span className="text-[12px] text-muted"> · {c.challenge}</span> : null}</span>, hideBelow: 'md' },
                 { key: 'site', header: 'Used by', cell: (c) => { const s = sites.data?.find((x) => x.id === c.siteId); return s ? <Link to={`/sites/${s.id}`} className="hover:underline">{s.name}</Link> : <span className="text-muted">By domain name</span> }, hideBelow: 'lg' },
                 { key: 'exp', header: 'Expires', sort: (c) => c.daysLeft ?? 99999, cell: (c) => (c.notAfter ? <span title={utc(c.notAfter)}>{fmtDate(c.notAfter).split(',').slice(0, 2).join(',')} <span className="text-muted">({c.daysLeft} days)</span></span> : '—') },
@@ -72,7 +84,8 @@ export default function Certificates() {
                 },
               ]}
             />
-          )}
+            )
+          }}
         </Load>
       </Card>
 
@@ -96,23 +109,7 @@ export default function Certificates() {
         ) : null}
       </Dialog>
 
-      <Dialog open={request} onClose={() => setRequest(false)} title="Request a certificate" width={640} footer={<><Button onClick={() => setRequest(false)}>Cancel</Button><Button variant="primary" busy={doRequest.isPending} onClick={() => doRequest.mutate()}>Request</Button></>}>
-        <FormErrors error={doRequest.error}>
-          <div className="space-y-4">
-            <p className="text-[13px] text-muted">Websites with HTTPS get their certificate by themselves. Request one here only for a name that no website uses yet.</p>
-            <Choice label="From" value={req.source as 'acme' | 'internal'} onChange={(v) => setReq({ ...req, source: v })} options={[{ value: 'acme', title: "Let's Encrypt", text: 'Trusted by every browser. The domain must be reachable or use DNS.' }, { value: 'internal', title: 'Internal CA', text: 'Issued at once. Devices must trust the Wabby CA.' }]} />
-            <ListField label="Domains" name="domains" value={req.domains} onChange={(v) => setReq({ ...req, domains: v })} placeholder="app.example.com" />
-            {req.source === 'acme' ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <SelectField label="How the domain is checked" name="challenge" value={req.challenge} onChange={(v) => setReq({ ...req, challenge: v })} options={[{ value: 'http-01', label: 'HTTP (port 80)' }, { value: 'tls-alpn-01', label: 'TLS (port 443)' }, { value: 'dns-01', label: 'DNS provider' }]} />
-                {req.challenge === 'dns-01' ? <SelectField label="DNS provider" name="dnsProviderId" value={req.dnsProviderId} onChange={(v) => setReq({ ...req, dnsProviderId: v })} options={look.dnsOptions} /> : null}
-              </div>
-            ) : null}
-            <SelectField label="Key type" name="keyType" value={req.keyType} onChange={(v) => setReq({ ...req, keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} />
-            <SaveError error={doRequest.error} />
-          </div>
-        </FormErrors>
-      </Dialog>
+      <RequestCertificateDialog open={request} onClose={() => (setRequest(false), refresh())} />
 
       <Dialog open={imp} onClose={() => setImp(false)} title="Import a certificate" width={680} footer={<><Button onClick={() => setImp(false)}>Cancel</Button><Button variant="primary" busy={doImport.isPending} onClick={() => doImport.mutate()}>Import</Button></>}>
         <FormErrors error={doImport.error}>

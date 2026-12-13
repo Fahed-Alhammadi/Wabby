@@ -7,7 +7,8 @@ import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
 import { useAuth, useOne, useSave } from '../data'
 import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
-import { CertFields, FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
+import { CertFields } from '../certs'
+import { FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
   Badge, Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
   Metric, Notice, PageHeader, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,

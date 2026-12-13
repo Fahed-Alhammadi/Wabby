@@ -231,7 +231,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.5.0`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.6.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -324,7 +324,7 @@ Wabby is at version 0.2. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **One engine.** No clustering or shared state between several engines.
 - **The cache** lives in memory. It is empty after a restart and after every publish, it is not shared between engines, and there is no button to clear a single address. Answers larger than 8 MB are not kept.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.
-- **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Protect, Countries to use that instead. A country is a hint, never proof.
+- **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Security profiles, Countries to use that instead. A country is a hint, never proof.
 - **The firewall** inspects request headers and bodies, not responses.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
 - **No Kubernetes, no Docker label discovery.** Routes are created in the console, by import or through the API.
@@ -348,7 +348,7 @@ Issues and pull requests are welcome. Before a pull request, run `make test lint
 Wabby is released under the [MIT License](LICENSE). The software is provided "as is", without warranty of any kind.
 
 The libraries Wabby is built with keep their own licenses; their notices are in [NOTICE](NOTICE). The web
-interface bundles the Plus Jakarta Sans and JetBrains Mono typefaces, both licensed under the SIL Open Font License 1.1.
+interface bundles the Plus Jakarta Sans and JetBrains Mono typefaces, both licensed under the SIL Open Font License 1.1, and the country flags of country-flag-icons (MIT License).
 
 ---
 

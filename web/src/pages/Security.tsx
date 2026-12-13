@@ -6,8 +6,8 @@ import { get } from '../api'
 import type { Profile, Site } from '../api'
 import { SecurityChart } from '../charts'
 import { useEngine, useList } from '../data'
-import { countryName, eventTypeLabel, fmtNum } from '../lib'
-import { Badge, Card, DataTable, Load, Metric, PageHeader, Select, TopList } from '../ui'
+import { eventTypeLabel, fmtNum } from '../lib'
+import { Badge, Card, Country, DataTable, Load, Metric, PageHeader, Segmented, TopList } from '../ui'
 
 type Sec = { hours: number; total: number; step: number; series: { ts: number; blocked: number; detected: number }[]; types: KC[]; rules: KC[]; clients: KC[]; countries: KC[]; paths: KC[] }
 type KC = { key: string; count: number }
@@ -24,7 +24,7 @@ export default function Security() {
   const profile = (id: string) => profiles.data?.find((p) => p.id === id)
   return (
     <>
-      <PageHeader title="Shield overview" description="What Wabby's protection saw and did: firewall, rate limits, bot rules, IP and country rules." actions={<Select label="Period" value={hours} onChange={setHours} options={[{ value: '1', label: 'Last hour' }, { value: '24', label: 'Last 24 hours' }, { value: '168', label: 'Last 7 days' }, { value: '720', label: 'Last 30 days' }]} />} />
+      <PageHeader title="Shield overview" description="What Wabby's protection saw and did: firewall, rate limits, bot rules, IP and country rules." actions={<Segmented label="Period" value={hours} onChange={setHours} options={[{ value: '1', label: '1 hour' }, { value: '24', label: '24 hours' }, { value: '168', label: '7 days' }, { value: '720', label: '30 days' }]} />} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label="Blocked" icon={ShieldX} value={q.data ? fmtNum(blocked) : '—'} hint="Requests refused" />
         <Metric label="Detected only" icon={ShieldAlert} value={q.data ? fmtNum(detected) : '—'} hint="Recorded by profiles in Monitor mode" />
@@ -41,7 +41,7 @@ export default function Security() {
         <Card title="Rules that matched most"><Load q={q}>{(d) => <TopList items={d.rules} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?rule=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
         <Card title="Addresses"><Load q={q}>{(d) => <TopList items={d.clients} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?ip=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
         <Card title="Paths"><Load q={q}>{(d) => <TopList items={d.paths} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
-        <Card title="Countries"><Load q={q}>{(d) => <TopList items={d.countries} format={fmtNum} label={countryName} empty="No country data. Install a country database under Protect, Countries." />}</Load></Card>
+        <Card title="Countries"><Load q={q}>{(d) => <TopList items={d.countries} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data. Install a country database under Security profiles, Countries." />}</Load></Card>
       </div>
       <Card title="Protection per website" pad={false} className="mt-4">
         <Load q={sites}>

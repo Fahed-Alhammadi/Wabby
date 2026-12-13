@@ -7,6 +7,7 @@ import type { Profile, Res, Site } from '../api'
 import { useAuth, useList, useSave } from '../data'
 import { fmtNum } from '../lib'
 import { DeleteDialog } from '../parts'
+import { Dropdown } from '../pick'
 import { Badge, Card, DataTable, EmptyState, LinkButton, Load, PageHeader, RowMenu, Toggle, errText, useToast } from '../ui'
 
 export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reverse proxy', php: 'PHP', mixed: 'Mixed' }
@@ -23,6 +24,7 @@ export default function Sites() {
   const [withFiles, setWithFiles] = useState(false)
   const req = new Map(overview.data?.sites.map((s) => [s.id, s.requests]))
   const profileName = (id: string | undefined) => (id ? (profiles.data?.find((p) => p.id === id)?.name ?? id) : '')
+  const profileOptions = [{ value: '', label: 'None', hint: 'No firewall, rate limits or bot rules' }, ...(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
   return (
     <>
       <PageHeader title="Websites" description="Each website answers for one or more domains. It can serve files, pass requests to an app, or both." actions={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton> : undefined} />
@@ -43,7 +45,13 @@ export default function Sites() {
                 { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Badge tone="ok">{({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[r.data.certMode] ?? 'On'}</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
                 {
                   key: 'profile', header: 'Security profile', sort: (r) => profileName(r.data.profileId).toLowerCase(), hideBelow: 'md',
-                  cell: (r) => (r.data.profileId ? <Link to={`/sites/${r.id}#security`} className="hover:underline">{profileName(r.data.profileId)}</Link> : <Badge tone="warn" title="No firewall, rate limits or bot rules apply to this website">None</Badge>),
+                  cell: (r) => canWrite ? (
+                    // Changed right here, so several websites can be set in a row and published together.
+                    <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <Dropdown small label={`Security profile of ${r.name}`} className={r.data.profileId ? 'w-36' : 'w-36 text-warn'} minWidth={220} value={r.data.profileId ?? ''} options={profileOptions} disabled={save.isPending}
+                        onChange={(v) => v !== (r.data.profileId ?? '') && save.mutate({ id: r.id, version: r.version, data: { ...r.data, profileId: v } }, { onSuccess: () => toast(`${r.name} gets ${v ? `the profile ${profileName(v)}` : 'no security profile'} when you publish.`), onError: (e) => toast(errText(e), 'bad') })} />
+                    </span>
+                  ) : (r.data.profileId ? profileName(r.data.profileId) : <Badge tone="warn" title="No firewall, rate limits or bot rules apply to this website">None</Badge>),
                 },
                 { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 'lg' },
                 { key: 'state', header: 'State', sort: (r) => (r.data.enabled ? 0 : 1), cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },

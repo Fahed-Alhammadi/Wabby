@@ -116,12 +116,22 @@ pre,
 button:not(:disabled),
 [role='tab'],
 [role='switch']:not(:disabled),
-[role='option'],
-select:not(:disabled) {
+[role='option']:not([aria-disabled='true']),
+[role='radio'],
+[role='combobox']:not(input):not(:disabled) {
   cursor: pointer;
 }
 dialog {
   color: inherit;
+}
+/* A list that opens from a control. It is placed by the control itself. */
+.w-pop {
+  position: fixed;
+  inset: auto;
+  font: inherit;
+}
+.w-pop:popover-open {
+  animation: w-in 0.12s ease-out;
 }
 dialog::backdrop {
   background: rgb(4 8 18 / 0.62);

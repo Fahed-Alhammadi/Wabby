@@ -3,17 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { get, qs } from '../api'
 import type { Site, Summary } from '../api'
-import { BandwidthChart, Donut, LatencyChart, StatusChart, TrafficChart } from '../charts'
+import { BandwidthChart, Donut, LatencyChart, Sparkline, StatusChart, TrafficChart } from '../charts'
 import { useList } from '../data'
-import { countryName, download, fmtBytes, fmtMs, fmtNum, fmtPct, toCSV } from '../lib'
+import { download, fmtBytes, fmtMs, fmtNum, fmtPct, toCSV } from '../lib'
 import { describeRoute, useLookups } from '../parts'
-import { Button, Card, DataTable, Load, Metric, PageHeader, Select, TopList, Trend } from '../ui'
+import { Button, Card, Country, DataTable, Load, Metric, PageHeader, Segmented, Select, TopList, Trend } from '../ui'
 
 type Overview = { start: number; end: number; step: number; total: Summary; previous: { requests: number; blocked: number; bytesOut: number }; series: any[]; sites: (Summary & { id: string; name: string })[] }
 type KC = { key: string; count: number }
 type Recent = { sample: number; from: string; to: string; paths: KC[]; clients: KC[]; userAgents: KC[]; countries: KC[]; referers: KC[]; statuses: KC[] }
 
-const ranges = [{ value: '1h', label: 'Last hour' }, { value: '6h', label: 'Last 6 hours' }, { value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' }, { value: '90d', label: 'Last 90 days' }]
+const ranges = [{ value: '1h', label: '1 hour' }, { value: '6h', label: '6 hours' }, { value: '24h', label: '24 hours' }, { value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }]
 
 export default function Analytics() {
   const [range, setRange] = useState('24h')
@@ -24,6 +24,7 @@ export default function Analytics() {
   const routes = useQuery({ queryKey: ['insights', 'routes', range, site], queryFn: () => get<(Summary & { id: string })[]>('/insights/routes' + qs({ range, site })), enabled: !!site })
   const recent = useQuery({ queryKey: ['insights', 'recent', site], queryFn: () => get<Recent>('/insights/recent' + qs({ site })), refetchInterval: 30000, retry: false })
   const t = q.data?.total
+  const shape = (key: string) => <Sparkline values={q.data?.series.map((p) => Number(p[key]) || 0) ?? []} color={key === 'blocked' || key === 's5' ? 'bad' : key === 'bytesOut' ? 'accent' : key === 'p95Ms' ? 'ok' : 'primary'} width={84} height={30} />
   const exportCSV = () => q.data && download(`wabby-traffic-${range}.csv`, toCSV([['time (UTC)', 'requests', '2xx', '3xx', '4xx', '5xx', 'blocked', 'bytes sent', 'bytes received', 'p95 ms'], ...q.data.series.map((s) => [new Date(s.ts * 1000).toISOString(), s.requests, s.s2, s.s3, s.s4, s.s5, s.blocked, s.bytesOut, s.bytesIn, Math.round(s.p95Ms)])]), 'text/csv')
   const siteData = sites.data?.find((s) => s.id === site)
   const routeLabel = (id: string) => {
@@ -37,17 +38,17 @@ export default function Analytics() {
         description="Traffic figures kept on this server. Nothing is sent anywhere, and visitors are counted without storing their addresses."
         actions={<>
           <Select label="Website" value={site} onChange={setSite} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
-          <Select label="Period" value={range} onChange={setRange} options={ranges} />
+          <Segmented label="Period" value={range} onChange={setRange} options={ranges} />
           <Button icon={Download} disabled={!q.data} onClick={exportCSV}>Export CSV</Button>
         </>}
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Metric label="Requests" value={t ? fmtNum(t.requests) : '—'} hint={q.data ? <Trend now={t!.requests} before={q.data.previous.requests} /> : undefined} />
+        <Metric label="Requests" value={t ? fmtNum(t.requests) : '—'} hint={q.data ? <Trend now={t!.requests} before={q.data.previous.requests} /> : undefined} chart={shape('requests')} />
         <Metric label="Visitors (estimate)" value={t ? fmtNum(t.visitors) : '—'} hint="Distinct addresses" />
-        <Metric label="Data sent" value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} />
-        <Metric label="Server errors" value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} />
-        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} />
-        <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} />
+        <Metric label="Data sent" value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} chart={shape('bytesOut')} />
+        <Metric label="Server errors" value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} chart={shape('s5')} />
+        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} chart={shape('p95Ms')} />
+        <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} chart={shape('blocked')} />
       </div>
       <Load q={q}>
         {(d) => d.total.requests === 0 ? <Card className="mt-4"><p className="py-12 text-center text-muted">No requests in this period.</p></Card> : (
@@ -58,12 +59,9 @@ export default function Analytics() {
               <Card title="Data transferred"><BandwidthChart series={d.series} step={d.step} /></Card>
               <Card title="Response time"><LatencyChart series={d.series} step={d.step} /></Card>
             </div>
-            <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <Card title="Status classes">
-                <div className="grid items-center gap-4 sm:grid-cols-[160px_1fr]">
-                  <Donut center={fmtPct(d.total.requests ? (d.total.status['2xx'] / d.total.requests) * 100 : 0, 0)} height={160} parts={[{ name: 'Success (2xx)', value: d.total.status['2xx'], color: 'ok' }, { name: 'Redirect (3xx)', value: d.total.status['3xx'], color: 'accent' }, { name: 'Client error (4xx)', value: d.total.status['4xx'], color: 'warn' }, { name: 'Server error (5xx)', value: d.total.status['5xx'], color: 'bad' }]} />
-                  <TopList total={d.total.requests} format={fmtNum} items={[{ key: 'Success (2xx)', count: d.total.status['2xx'] }, { key: 'Redirect (3xx)', count: d.total.status['3xx'] }, { key: 'Client error (4xx)', count: d.total.status['4xx'] }, { key: 'Server error (5xx)', count: d.total.status['5xx'] }]} />
-                </div>
+                <Donut label="succeeded" center={fmtPct(d.total.requests ? (d.total.status['2xx'] / d.total.requests) * 100 : 0, 0)} parts={[{ name: '2xx Success', value: d.total.status['2xx'], color: 'ok' }, { name: '3xx Redirect', value: d.total.status['3xx'], color: 'accent' }, { name: '4xx Client error', value: d.total.status['4xx'], color: 'warn' }, { name: '5xx Server error', value: d.total.status['5xx'], color: 'bad' }]} />
               </Card>
               {site ? (
                 <Card title="Routes of this website" pad={false}>
@@ -100,9 +98,8 @@ export default function Analytics() {
           <Card title="Pages"><Load q={recent}>{(r) => <TopList items={r.paths} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
           <Card title="Clients"><Load q={recent}>{(r) => <TopList items={r.clients} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
           <Card title="Browsers and tools"><Load q={recent}>{(r) => <TopList items={r.userAgents} format={fmtNum} />}</Load></Card>
-          <Card title="Countries and referrers">
-            <Load q={recent}>{(r) => <><TopList items={r.countries} format={fmtNum} label={countryName} empty="No country data (no country database installed)." /><div className="my-3 border-t border-line" /><TopList items={r.referers} format={fmtNum} empty="No referrers." /></>}</Load>
-          </Card>
+          <Card title="Countries"><Load q={recent}>{(r) => <TopList items={r.countries} total={r.sample} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data yet. Country lookup is set under Security profiles, Countries." />}</Load></Card>
+          <Card title="Referrers" className="md:col-span-2 xl:col-span-4"><Load q={recent}>{(r) => <TopList items={r.referers} format={fmtNum} empty="No referrers. Browsers send one only when a visitor follows a link from another site." />}</Load></Card>
         </div>
       )}
     </>

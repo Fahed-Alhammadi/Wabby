@@ -10,6 +10,35 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.6.0 (2026-12-14)
+
+**A certificate is requested in one window, and the console is easier to read.** Nothing to do before updating.
+
+- Certificates: "Request certificate" now asks for everything in one window. The domains, who issues it, how the
+  domain is checked, the DNS provider (add one without leaving the window), and, the first time only, the contact
+  email and the Let's Encrypt terms. The progress and the result show in the same window. No trip to Settings or
+  to DNS providers first.
+- The same goes for a website: its HTTPS step lets you add a DNS provider and fill in the Let's Encrypt account
+  in place. A wildcard chooses the DNS method by itself.
+- The menu has an "HTTPS" group: Certificates, DNS providers, Internal CA and the Let's Encrypt account. The
+  account is no longer a row in Settings; its old address leads to the new page. Rate limits, Bots and Countries
+  are tabs of "Security profiles". The menu went from 28 entries to 26, and the search (Ctrl or Cmd + K) still
+  finds every page.
+- Websites: the Security profile column is a list you change in place, so several websites can get a profile in
+  a row and be published together.
+- Dashboard: a "Needs your attention" list on top (an upstream that is down, a failed or expiring certificate, a
+  website without a security profile, a certificate that waits for the Let's Encrypt account), and a card with
+  the countries visitors come from.
+- Countries show with their flag in the access log, security events, Shield overview, Insights and the dashboard.
+  The flags are drawings that come with Wabby (no emoji, nothing loaded from the internet). An unknown country
+  shows a globe. Countries in a security profile are picked from a list with flags instead of typed as codes.
+- Every list of choices is a dropdown in Wabby's own look, with a search box when the list is long. Lists of
+  values (domains, addresses, paths) are entered as chips: type, then Enter or a comma, or paste a whole list.
+- Charts: clearer tooltips with totals, softer grid, small trend lines in the figure tiles, and a period switch
+  instead of a list on Insights and Shield overview.
+- Fixed: the number in the middle of the ring charts was missing.
+- A person with the Operator role can see whether the Let's Encrypt account is set, but not the email address.
+
 ## 0.5.0 (2026-12-13)
 
 **A country database comes with Wabby. Nothing to upload.** Nothing to do before updating.

@@ -37,6 +37,7 @@ const Backups = lazy(() => import('./pages/Backups'))
 const UsersPage = lazy(() => import('./pages/Users'))
 const Audit = lazy(() => import('./pages/Audit'))
 const SettingsPage = lazy(() => import('./pages/Settings'))
+const LetsEncryptAccount = lazy(() => import('./pages/Settings').then((m) => ({ default: m.LetsEncryptAccount })))
 const Account = lazy(() => import('./pages/Account'))
 const About = lazy(() => import('./pages/About'))
 const Setup = lazy(() => import('./pages/Setup'))
@@ -113,6 +114,7 @@ function App() {
           <Route path="/files" element={page(<Files />)} />
           <Route path="/deployments" element={page(<Deployments />)} />
           <Route path="/certificates" element={page(<Certificates />)} />
+          <Route path="/certificates/account" element={page(<LetsEncryptAccount />)} />
           <Route path="/dns" element={page(<DNSProviders />)} />
           <Route path="/ca" element={page(<InternalCA />)} />
           <Route path="/security" element={page(<Security />)} />

@@ -4,10 +4,11 @@ import { Bot, Copy, Gauge, Globe2, Pencil, Plus, Save, SlidersHorizontal, Trash2
 import { del, get, put, upload } from '../api'
 import type { GeoInfo, Profile, RateLimit, Res, Site } from '../api'
 import { invalidateConfig, useAuth, useEngine, useList, useSave } from '../data'
-import { clone, countryName } from '../lib'
+import { clone } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
+import { SubNav } from '../shell'
 import {
-  Badge, Button, Card, Choice, DataTable, EmptyState, FormErrors, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SaveError, SelectField,
+  Badge, Button, Card, Choice, CountryField, DataTable, EmptyState, FormErrors, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SaveError, SelectField,
   Tabs, TextField, Toggle, errText, useToast,
 } from '../ui'
 
@@ -120,8 +121,8 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
             <Toggle label="Vulnerability scanners" hint="sqlmap, nikto, nuclei, masscan and similar tools." checked={p.bots.blockScanners} onChange={(v) => bots({ blockScanners: v })} />
             <Toggle label="Clients that send no user agent" hint="Mostly scripts. Some monitoring tools and APIs do this too." checked={p.bots.blockEmptyUa} onChange={(v) => bots({ blockEmptyUa: v })} />
             <div className="grid gap-4 sm:grid-cols-2">
-              <ListField label="Also match these user agents" hint="Part of the name is enough, one per line." value={p.bots.deny} onChange={(v) => bots({ deny: v })} mono />
-              <ListField label="Never match these" hint="For example your uptime monitor." value={p.bots.allow} onChange={(v) => bots({ allow: v })} mono />
+              <ListField label="Also match these user agents" hint="Part of the name is enough, one per line." value={p.bots.deny} onChange={(v) => bots({ deny: v })} mono lines />
+              <ListField label="Never match these" hint="For example your uptime monitor." value={p.bots.allow} onChange={(v) => bots({ allow: v })} mono lines />
             </div>
             <p className="text-[12px] text-muted">A user agent is only what a client claims to be. These rules stop honest crawlers and lazy tools; use rate limits and the firewall against the rest.</p>
           </>
@@ -135,8 +136,7 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
         <Choice label="Country rule" value={p.geo.mode as 'off' | 'allow' | 'deny'} onChange={(v) => geo({ mode: v })} columns={3} options={[{ value: 'off', title: 'Off' }, { value: 'deny', title: 'Block listed countries' }, { value: 'allow', title: 'Allow only listed countries' }]} />
         {p.geo.mode !== 'off' ? (
           <>
-            <ListField label="Countries" hint="Two-letter codes, one per line or separated by commas: DE, FR, US." value={p.geo.countries} onChange={(v) => geo({ countries: v.map((c) => c.toUpperCase().slice(0, 2)) })} mono />
-            {(p.geo.countries ?? []).length ? <p className="text-[13px] text-muted">{p.geo.countries!.map(countryName).join(', ')}</p> : null}
+            <CountryField label="Countries" hint="Type a name to find a country. The country of a visitor is looked up from the IP address." value={p.geo.countries} onChange={(v) => geo({ countries: v })} />
             <SelectField label="Addresses whose country is unknown" value={p.geo.unknown || 'allow'} onChange={(v) => geo({ unknown: v })} options={[{ value: 'allow', label: 'Let through' }, { value: 'deny', label: 'Block' }]} className="max-w-64" />
           </>
         ) : null}
@@ -238,6 +238,11 @@ function SectionCard({ profile, section }: { profile: Res<Profile>; section: Sec
   )
 }
 
+/** One row of tabs for the profiles and the three views that edit one part of every profile. */
+function ProfilesNav() {
+  return <SubNav items={[{ to: '/security/policies', label: 'Profiles', icon: SlidersHorizontal }, { to: '/security/rates', label: 'Rate limits', icon: Gauge }, { to: '/security/bots', label: 'Bots', icon: Bot }, { to: '/security/geo', label: 'Countries', icon: Globe2 }]} />
+}
+
 const pages = {
   bots: { title: 'Bots', icon: Bot, text: 'Rules for crawlers and automated tools, per security profile. A website gets them through its profile.' },
   rates: { title: 'Rate limits', icon: Gauge, text: 'How many requests a visitor may send, per security profile. Tight limits on sign-in pages stop password guessing.' },
@@ -259,6 +264,7 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
     return (
       <>
         <PageHeader title={pg.title} description={pg.text} />
+        <ProfilesNav />
         {section === 'geo' ? <GeoDatabase /> : null}
         <Load q={list}>{(rows) => (rows.length === 0 ? <Card><EmptyState icon={pg.icon} title="No security profiles" /></Card> : <>{rows.map((p) => <SectionCard key={p.id + p.version} profile={p} section={section} />)}</>)}</Load>
       </>
@@ -267,6 +273,7 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
   return (
     <>
       <PageHeader title="Security profiles" description="A profile bundles the firewall, rate limits, bot rules, country rules and browser headers. Assign one to a website, or to a single route." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => (setTemplate(blankProfile), setTab('waf'), setEdit('new'))}>New profile</Button> : undefined} />
+      <ProfilesNav />
       <Card pad={false}>
         <Load q={list}>
           {(rows) => (

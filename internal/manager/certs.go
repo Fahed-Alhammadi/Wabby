@@ -738,6 +738,50 @@ func (m *Manager) certRoutes() {
 	m.route("GET", "/dns-provider-types", roleViewer, "Certificates", "The DNS services Wabby can use, with the fields each one needs", func(c *ctx) error {
 		return c.ok(dnsProviderTypes)
 	})
+	// The account Wabby requests public certificates with. It lives in the console settings; these
+	// two routes let the certificate screens show and complete it in place, so a first request
+	// does not start with a detour through Settings.
+	m.route("GET", "/certificates/account", roleViewer, "Certificates", "Whether the certificate authority account is ready", func(c *ctx) error {
+		st := m.settings(c.r.Context())
+		out := map[string]any{
+			"ready":     st.ACME.AgreeTOS && strings.Contains(st.ACME.Email, "@"),
+			"emailSet":  strings.Contains(st.ACME.Email, "@"),
+			"agreeTos":  st.ACME.AgreeTOS,
+			"directory": st.ACME.Directory,
+			"canEdit":   c.role() == roleAdmin,
+		}
+		if c.role() == roleAdmin {
+			out["email"] = st.ACME.Email
+		}
+		return c.ok(out)
+	})
+	m.route("PUT", "/certificates/account", roleAdmin, "Certificates", "Set the contact email and accept the certificate authority's terms", func(c *ctx) error {
+		var in struct {
+			Email    string `json:"email"`
+			AgreeTOS bool   `json:"agreeTos"`
+		}
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+		in.Email = strings.TrimSpace(in.Email)
+		var f []fieldError
+		if at := strings.Index(in.Email, "@"); at < 1 || at == len(in.Email)-1 || strings.ContainsAny(in.Email, " \t\r\n") || len(in.Email) > 254 {
+			f = append(f, fe("email", "Enter an email address."))
+		}
+		if !in.AgreeTOS {
+			f = append(f, fe("agreeTos", "The certificate authority issues certificates only to people who accept its terms."))
+		}
+		if len(f) > 0 {
+			return errInvalid(f, "Check the marked fields.")
+		}
+		st := m.settings(c.r.Context())
+		st.ACME.Email, st.ACME.AgreeTOS = in.Email, true
+		if err := m.saveSetting(c.r.Context(), m.db, "console", st); err != nil {
+			return err
+		}
+		c.audit("settings.update", "settings", "console", "Console settings", "Certificate account set")
+		return c.noContent()
+	})
 	m.route("GET", "/certificates/ca", roleViewer, "Certificates", "The internal certificate authority (public part)", func(c *ctx) error {
 		_, _, pemText, err := m.internalCA(c.r.Context())
 		if err != nil {

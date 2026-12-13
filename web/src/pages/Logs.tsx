@@ -6,7 +6,7 @@ import { get, qs } from '../api'
 import type { LogEntry, Site } from '../api'
 import { useList } from '../data'
 import { cls, countryName, download, fmtBytes, fmtDate, fmtMs, fmtTime, toCSV, utc } from '../lib'
-import { Badge, Button, Card, Code, DefList, Dialog, EmptyState, ErrorState, PageHeader, SearchBox, Select, Skeleton } from '../ui'
+import { Badge, Button, Card, Code, Country, DefList, Dialog, EmptyState, ErrorState, Flag, PageHeader, SearchBox, Select, Skeleton } from '../ui'
 
 const shieldLabel: Record<string, string> = { waf: 'Firewall', detect: 'Detected only', 'waf-skip': 'Firewall skipped (large body)', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection', ban: 'Banned', crowdsec: 'CrowdSec', conn: 'Connection limit' }
 
@@ -78,7 +78,7 @@ export default function Logs() {
                     <td className="px-4 py-1.5 whitespace-nowrap tnum" title={utc(e.time)}>{live ? fmtTime(e.time) : fmtDate(e.time)}</td>
                     <td className="px-4 py-1.5"><StatusCell e={e} /></td>
                     <td className="max-w-[560px] px-4 py-1.5"><div className="truncate font-mono text-[13px]"><span className="text-muted">{e.method}</span> {e.host}{e.path}</div></td>
-                    <td className="hidden px-4 py-1.5 font-mono text-[13px] whitespace-nowrap md:table-cell">{e.clientIp}{e.country ? <span className="text-muted"> {e.country}</span> : null}</td>
+                    <td className="hidden px-4 py-1.5 font-mono text-[13px] whitespace-nowrap md:table-cell"><span className="inline-flex items-center gap-2"><Flag code={e.country} /><span title={e.country ? `${countryName(e.country)} (by IP address)` : undefined}>{e.clientIp}</span></span></td>
                     <td className="hidden px-4 py-1.5 text-right whitespace-nowrap tnum md:table-cell">{fmtBytes(e.bytesOut)}</td>
                     <td className="px-4 py-1.5 text-right whitespace-nowrap tnum">{fmtMs(e.durationMs)}</td>
                   </tr>
@@ -96,7 +96,7 @@ export default function Logs() {
             ['Status', <StatusCell e={detail} />],
             ['Protection', detail.shield ? (shieldLabel[detail.shield] ?? detail.shield) : 'Passed'],
             ['Website', detail.siteId ? <Link className="text-primary-ink hover:underline" to={`/sites/${detail.siteId}`}>{siteName(detail.siteId) ?? detail.siteId}</Link> : 'No website matched this host'],
-            ['Client', <span className="font-mono text-[13px]">{detail.clientIp}{detail.country ? ` (${countryName(detail.country)})` : ''}</span>],
+            ['Client', <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="font-mono text-[13px]">{detail.clientIp}</span>{detail.country ? <Country code={detail.country} /> : null}</span>],
             ['Protocol', `${detail.proto}${detail.tls ? ` · ${detail.tls}` : ' · not encrypted'}`],
             ['Took', fmtMs(detail.durationMs)],
             ['Size', `${fmtBytes(detail.bytesOut)} sent, ${fmtBytes(detail.bytesIn)} received`],

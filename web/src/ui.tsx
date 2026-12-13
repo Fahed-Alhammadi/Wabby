@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
@@ -10,6 +10,11 @@ import type { LucideIcon } from 'lucide-react'
 import { ApiError } from './api'
 import type { FieldError } from './api'
 import { cls } from './lib'
+import { CountryPicker, Dropdown, TagInput } from './pick'
+import type { Option } from './pick'
+
+export { Country, Flag, Segmented } from './pick'
+export type { Option } from './pick'
 
 // ---- buttons ----
 
@@ -207,15 +212,16 @@ export function Load<T>({ q, children, rows }: { q: { data: T | undefined; error
   return <>{children(q.data)}</>
 }
 
-export function Metric({ label, value, hint, icon: Icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone }) {
+export function Metric({ label, value, hint, icon: Icon, tone, chart }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone; chart?: ReactNode }) {
   return (
-    <div className="rounded-card border border-line bg-surface px-5 py-4 shadow-card">
-      <div className="flex items-center gap-2 text-[13px] text-muted">
+    <div className="relative overflow-hidden rounded-card border border-line bg-surface px-5 py-4 shadow-card">
+      <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
         {Icon ? <Icon size={15} aria-hidden /> : null}
         {label}
       </div>
-      <div className={cls('display mt-2 text-[30px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      <div className={cls('display mt-2 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
       {hint ? <div className="mt-1 text-[12px] text-muted">{hint}</div> : null}
+      {chart ? <div className="pointer-events-none absolute right-4 bottom-4 opacity-90">{chart}</div> : null}
     </div>
   )
 }
@@ -322,32 +328,17 @@ export function NumberField({ label, hint, name, error, className, value, onChan
   )
 }
 
-export function SelectField({ label, hint, name, error, className, value, onChange, options, ...rest }: BaseField & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+export function SelectField({ label, hint, name, error, className, value, onChange, options, disabled, placeholder }: BaseField & { value: string; onChange: (v: string) => void; options: Option[]; disabled?: boolean; placeholder?: string }) {
   return (
     <Field label={label} hint={hint} name={name} error={error} className={className}>
-      {(p) => (
-        <select {...p} {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9')}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      )}
+      {(p) => <Dropdown {...p} value={value ?? ''} onChange={onChange} options={options} disabled={disabled} placeholder={placeholder} />}
     </Field>
   )
 }
 
-export function Select({ value, onChange, options, label, className }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label: string; className?: string }) {
-  return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9 !w-auto max-w-full', className)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  )
+/** A dropdown without a visible label, for toolbars and filters. */
+export function Select({ value, onChange, options, label, className, small }: { value: string; onChange: (v: string) => void; options: Option[]; label: string; className?: string; small?: boolean }) {
+  return <Dropdown label={label} value={value} onChange={onChange} options={options} small={small} minWidth={180} className={cls('w-auto max-w-full min-w-32', className)} />
 }
 
 export function TextArea({ label, hint, name, error, className, value, onChange, mono, rows = 4, ...rest }: BaseField & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; mono?: boolean }) {
@@ -358,8 +349,20 @@ export function TextArea({ label, hint, name, error, className, value, onChange,
   )
 }
 
-/** A list of values, one per line: simple to paste into and easy to read back. */
-export function ListField({ label, hint, name, error, className, value, onChange, placeholder, rows = 3, mono = true }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean }) {
+/**
+ * A list of short values, shown as chips. `lines` keeps a plain text box with one value per
+ * line, for values that may contain spaces.
+ */
+export function ListField({ label, hint, name, error, className, value, onChange, placeholder, rows = 3, mono = true, lines }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean; lines?: boolean }) {
+  if (lines) return <LinesField label={label} hint={hint} name={name} error={error} className={className} value={value} onChange={onChange} placeholder={placeholder} rows={rows} mono={mono} />
+  return (
+    <Field label={label} hint={hint ?? 'Press Enter or a comma after each one. You can paste a list.'} name={name} error={error} className={className}>
+      {(p) => <TagInput {...p} value={value} onChange={onChange} placeholder={placeholder} mono={mono} />}
+    </Field>
+  )
+}
+
+function LinesField({ label, hint, name, error, className, value, onChange, placeholder, rows = 3, mono = true }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean }) {
   const [text, setText] = useState((value ?? []).join('\n'))
   const last = useRef(value)
   useEffect(() => {
@@ -380,11 +383,20 @@ export function ListField({ label, hint, name, error, className, value, onChange
       placeholder={placeholder}
       onChange={(t) => {
         setText(t)
-        const next = t.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
+        const next = t.split(/\n+/).map((s) => s.trim()).filter(Boolean)
         last.current = next
         onChange(next)
       }}
     />
+  )
+}
+
+/** Countries chosen by name. The value is the list of two-letter codes. */
+export function CountryField({ label, hint, name, error, className, value, onChange }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void }) {
+  return (
+    <Field label={label} hint={hint} name={name} error={error} className={className}>
+      {(p) => <CountryPicker {...p} value={value} onChange={onChange} />}
+    </Field>
   )
 }
 
@@ -731,7 +743,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
           <span className="tnum">
             {current * size + 1}–{Math.min(filtered.length, current * size + size)} of {filtered.length}
           </span>
-          <Select label="Rows per page" value={String(size)} onChange={(v) => (setSize(Number(v)), setPage(0))} options={[10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }))} className="ml-auto h-8 text-[13px]" />
+          <Select label="Rows per page" value={String(size)} onChange={(v) => (setSize(Number(v)), setPage(0))} options={[10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }))} className="ml-auto" small />
           <IconButton icon={ChevronLeft} label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)} />
           <IconButton icon={ChevronRight} label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} />
         </div>

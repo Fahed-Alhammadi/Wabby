@@ -149,7 +149,7 @@ step('the actions menu of a list with one row is visible', async () => {
 
 step('a website covered by an existing wildcard certificate uses it', async () => {
   await menu('Certificates').click()
-  await page.getByRole('button', { name: 'Request certificate' }).click()
+  await page.getByRole('button', { name: 'Request certificate' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByText('Internal CA').click()
   await dialog.getByLabel('Domains').fill('*.home.test')
@@ -169,7 +169,7 @@ step('a website covered by an existing wildcard certificate uses it', async () =
   await page.getByText('Use HTTPS').click()
   // The wizard chooses the certificate that is already there and asks for nothing more.
   await page.getByText(/Wabby will use the certificate \*\.home\.test/).waitFor()
-  check(!(await page.getByLabel("How Let's Encrypt checks the domain").count()), 'the wizard still asks how to request a certificate')
+  check(!(await page.getByText("How Let's Encrypt checks that the domain is yours").count()), 'the wizard still asks how to request a certificate')
   await next.click() // protection
   await next.click() // review
   await page.getByText('Existing certificate').first().waitFor()
@@ -183,6 +183,43 @@ step('a website covered by an existing wildcard certificate uses it', async () =
   await page.getByText('*.home.test').first().waitFor()
   await page.waitForTimeout(1500)
   check((await page.getByText('wiki.home.test').count()) === 0, 'a separate certificate was requested for the covered website')
+})
+
+step('a certificate request asks for everything in one window', async () => {
+  await menu('Certificates').click()
+  await page.getByRole('button', { name: 'Request certificate' }).first().click()
+  const dialog = page.getByRole('dialog').first()
+  await dialog.getByLabel('Domains').fill('*.example.test')
+  // A wildcard leaves only the DNS method, and the provider is added without leaving the window.
+  await dialog.getByText('A wildcard such as').waitFor()
+  await dialog.getByRole('button', { name: 'Add a DNS provider' }).click()
+  const add = page.getByRole('dialog').last()
+  await add.getByLabel('API token').fill('test-token-for-the-browser-test')
+  await add.getByRole('button', { name: 'Save' }).click()
+  await dialog.getByRole('combobox', { name: 'DNS provider' }).waitFor()
+  check((await dialog.getByRole('combobox', { name: 'DNS provider' }).innerText()).includes('Cloudflare'), 'the new provider is not chosen')
+  // The account of Let's Encrypt is asked for here, not in Settings. Nothing is sent without it.
+  await dialog.getByLabel('Your email address').waitFor()
+  await dialog.getByRole('button', { name: 'Request certificate' }).click()
+  await dialog.getByText('Enter your email address.').waitFor()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('link', { name: 'DNS providers' }).click()
+  await page.getByRole('cell', { name: 'Cloudflare' }).first().waitFor()
+})
+
+step('a security profile is changed from the list of websites', async () => {
+  await menu('Websites').click()
+  const pick = page.getByRole('combobox', { name: 'Security profile of Shop' })
+  await pick.click()
+  await page.getByRole('option', { name: 'Monitor only' }).click()
+  await page.getByText(/Shop gets the profile Monitor only when you publish/).waitFor()
+  check((await pick.innerText()).includes('Monitor only'), 'the list does not show the new profile')
+  check(page.url().endsWith('/sites'), 'choosing a profile opened the website')
+  // The Let's Encrypt account has its own menu entry and is gone from Settings.
+  await menu("Let's Encrypt account").click()
+  await page.getByRole('heading', { name: "Let's Encrypt account" }).first().waitFor()
+  await menu('Settings').click()
+  check(!(await page.getByRole('main').getByRole('link', { name: /Let's Encrypt account/ }).count()), 'Settings still lists the account')
 })
 
 step('a website has file tabs, a reverse proxy does not', async () => {
@@ -216,11 +253,13 @@ step('the audit log filters by area', async () => {
   await menu('Audit log').click()
   await page.getByRole('heading', { name: 'Audit log' }).waitFor()
   await page.getByText('auth.login').first().waitFor()
-  await page.getByLabel('Area').selectOption({ label: 'Websites, redirects, TCP / UDP' })
+  await page.getByRole('combobox', { name: 'Area' }).click()
+  await page.getByRole('option', { name: 'Websites, redirects, TCP / UDP' }).click()
   await page.getByText('site.create').first().waitFor()
   await page.waitForFunction(() => !document.body.innerText.includes('auth.login'))
   check(!(await page.getByText('config.publish').count()), 'the Websites area lists a publish entry')
-  await page.getByLabel('Area').selectOption({ label: 'Publishing and import' })
+  await page.getByRole('combobox', { name: 'Area' }).click()
+  await page.getByRole('option', { name: 'Publishing and import' }).click()
   await page.getByText('config.publish').first().waitFor()
   await page.waitForFunction(() => !document.body.innerText.includes('site.create'))
 })

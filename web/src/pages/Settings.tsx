@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { Archive, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, Lock, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Archive, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
@@ -55,7 +55,6 @@ function Index() {
           { to: '/settings/general', label: 'Sign-in and sessions', detail: 'Session length, lockout, upload size, public address', icon: SlidersHorizontal, color: '#64748B', show: isAdmin },
           { to: '/settings/websites', label: 'Website defaults', detail: 'HTTPS rules and the error page every website follows', icon: Globe, color: '#0284C7' },
           { to: '/settings/engine', label: 'Engine and network', detail: 'Trusted proxies, HTTP/3, limits, access log, CrowdSec', icon: Radio, color: '#2563EB' },
-          { to: '/settings/certificates', label: 'Certificates', detail: "Let's Encrypt account and renewal", icon: Lock, color: '#16A34A', show: isAdmin },
         ]} />
         <Rows rows={[
           { to: '/users', label: 'Users', detail: 'Who can sign in, and their roles', icon: Users, color: '#7C3AED', show: isAdmin },
@@ -76,7 +75,7 @@ function Index() {
 
 // ---- console settings (stored in the database, applied at once) ----
 
-function ConsoleForm({ title, description, children }: { title: string; description?: string; children: (s: any, set: (patch: any) => void) => ReactNode }) {
+function ConsoleForm({ title, description, children, home = { label: 'Settings', to: '/settings' } }: { title: string; description?: string; home?: { label: string; to: string }; children: (s: any, set: (patch: any) => void) => ReactNode }) {
   const qc = useQueryClient()
   const toast = useToast()
   const q = useQuery({ queryKey: ['settings'], queryFn: () => get<any>('/settings') })
@@ -84,11 +83,11 @@ function ConsoleForm({ title, description, children }: { title: string; descript
   useEffect(() => {
     if (q.data) setS(clone(q.data))
   }, [q.data])
-  const save = useMutation({ mutationFn: () => put('/settings', s), onSuccess: () => (qc.invalidateQueries({ queryKey: ['settings'] }), toast('Settings saved. They apply at once.')) })
+  const save = useMutation({ mutationFn: () => put('/settings', s), onSuccess: () => (qc.invalidateQueries({ queryKey: ['settings'] }), qc.invalidateQueries({ queryKey: ['certificates', 'account'] }), toast('Settings saved. They apply at once.')) })
   const dirty = s && JSON.stringify(s) !== JSON.stringify(q.data)
   return (
     <>
-      <PageHeader title={title} description={description} crumbs={[{ label: 'Settings', to: '/settings' }, { label: title }]} />
+      <PageHeader title={title} description={description} crumbs={[home, { label: title }]} />
       <Load q={q}>
         {() => s ? (
           <FormErrors error={save.error}>
@@ -131,8 +130,9 @@ const General = () => (
   </ConsoleForm>
 )
 
-const Acme = () => (
-  <ConsoleForm title="Certificates" description="The account Wabby uses to request certificates for websites with HTTPS.">
+// Reached from the menu (HTTPS), not from Settings.
+export const LetsEncryptAccount = () => (
+  <ConsoleForm title="Let's Encrypt account" home={{ label: 'Certificates', to: '/certificates' }} description="The account Wabby uses to request certificates. You can also fill it in while you request the first certificate.">
     {(s, set) => {
       const a = (p: any) => set({ acme: { ...s.acme, ...p } })
       return (
@@ -301,7 +301,7 @@ function Engine() {
                   </div>
                   <Toggle label="Shorten visitor addresses" hint="Stores 203.0.113.0 instead of 203.0.113.57. Security rules still see the full address." checked={s.accessLog.maskIPs} onChange={(v) => set({ accessLog: { ...s.accessLog, maskIPs: v } })} />
                 </FormSection>
-                <FormSection title="Country lookup" description={<>Needs a country database. Upload one under <Link className="text-primary-ink hover:underline" to="/security/geo">Protect, Countries</Link>.</>}>
+                <FormSection title="Country lookup" description={<>Needs a country database. Upload one under <Link className="text-primary-ink hover:underline" to="/security/geo">Security profiles, Countries</Link>.</>}>
                   <Toggle label="Look up the country of each visitor" checked={s.geoip} onChange={(v) => set({ geoip: v })} disabled={!q.data?.geoipInstalled} hint={q.data?.geoipInstalled ? undefined : 'No database is installed.'} />
                 </FormSection>
                 <FormSection title="CrowdSec" description="Optional. Blocks addresses that your own CrowdSec installation has decided to ban. Wabby asks its local API; nothing is sent to anyone else.">
@@ -445,7 +445,7 @@ export default function SettingsPage() {
       <Route index element={<Index />} />
       <Route path="general" element={<General />} />
       <Route path="engine" element={<Engine />} />
-      <Route path="certificates" element={<Acme />} />
+      <Route path="certificates" element={<Navigate to="/certificates/account" replace />} />
       <Route path="sso" element={<SSO />} />
       <Route path="alerts" element={<Alerts />} />
       <Route path="retention" element={<Retention />} />

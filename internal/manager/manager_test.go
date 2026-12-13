@@ -1141,3 +1141,44 @@ func TestUnusedSiteFoldersAreRemoved(t *testing.T) {
 		t.Errorf("files again: %d %q", resp.StatusCode, body)
 	}
 }
+
+// The certificate screens complete the certificate authority account in place.
+func TestCertificateAccount(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	var acc struct {
+		Ready, EmailSet, AgreeTos, CanEdit bool
+		Email                              string
+	}
+	r.call("GET", "/certificates/account", nil, &acc)
+	if acc.Ready || acc.EmailSet || acc.AgreeTos || !acc.CanEdit {
+		t.Fatalf("a fresh install: %+v", acc)
+	}
+	if msg := r.fail(422, "PUT", "/certificates/account", map[string]any{"email": "not an address", "agreeTos": true}); !strings.Contains(msg, "email") {
+		t.Errorf("a bad address: %s", msg)
+	}
+	if msg := r.fail(422, "PUT", "/certificates/account", map[string]any{"email": "me@example.com", "agreeTos": false}); !strings.Contains(msg, "terms") {
+		t.Errorf("without the terms: %s", msg)
+	}
+	r.call("PUT", "/certificates/account", map[string]any{"email": " me@example.com ", "agreeTos": true}, nil)
+	r.call("GET", "/certificates/account", nil, &acc)
+	if !acc.Ready || acc.Email != "me@example.com" {
+		t.Errorf("after saving: %+v", acc)
+	}
+	// It is the same setting the Settings page shows, and the rest of the settings is untouched.
+	var st Settings
+	r.call("GET", "/settings", nil, &st)
+	if st.ACME.Email != "me@example.com" || !st.ACME.AgreeTOS || st.ACME.Directory != "letsencrypt" || st.SessionHours == 0 {
+		t.Errorf("settings: %+v", st.ACME)
+	}
+
+	// Someone who may not change it still learns whether it is ready, but not the address.
+	r.call("POST", "/users", map[string]any{"username": "olivia", "role": "operator", "password": "operator password 1"}, nil)
+	r.loginAs("olivia", "operator password 1")
+	acc.Email = ""
+	r.call("GET", "/certificates/account", nil, &acc)
+	if !acc.Ready || acc.CanEdit || acc.Email != "" {
+		t.Errorf("for an operator: %+v", acc)
+	}
+	r.fail(403, "PUT", "/certificates/account", map[string]any{"email": "x@example.com", "agreeTos": true})
+}

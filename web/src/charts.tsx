@@ -1,23 +1,28 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { EChartsCoreOption } from 'echarts/core'
-import { fmtBytes, fmtCompact, fmtMs } from './lib'
+import { cls, fmtBytes, fmtCompact, fmtMs, fmtNum } from './lib'
 
-echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 
 function css(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
+// One colour means one thing on every chart: blue is traffic, red is blocked, amber is trouble.
+export const hues = { primary: '#3b82f6', accent: '#22b8f0', ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444', violet: '#a78bfa', muted: '#8492b4' } as const
+export type Hue = keyof typeof hues
+
 export function palette() {
-  return { ink: css('--w-ink'), muted: css('--w-muted'), line: css('--w-line'), surface: css('--w-surface'), primary: '#3b82f6', accent: '#38bdf8', ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444', violet: '#a78bfa' }
+  return { ...hues, ink: css('--w-ink'), muted: css('--w-muted'), line: css('--w-line'), surface: css('--w-surface'), raised: css('--w-raised') }
 }
+type Pal = ReturnType<typeof palette>
 
 /** A chart always comes with a text summary for people who cannot read it. */
-export function Chart({ option, height = 240, summary }: { option: (p: ReturnType<typeof palette>) => EChartsCoreOption; height?: number; summary: string }) {
+export function Chart({ option, height = 240, summary, empty }: { option: (p: Pal) => EChartsCoreOption; height?: number; summary: string; empty?: string | false }) {
   const ref = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
   useEffect(() => {
@@ -41,8 +46,9 @@ export function Chart({ option, height = 240, summary }: { option: (p: ReturnTyp
     return () => mo.disconnect()
   }, [option])
   return (
-    <figure className="m-0">
-      <div ref={ref} style={{ height }} aria-hidden />
+    <figure className="relative m-0">
+      <div ref={ref} style={{ height }} aria-hidden className={empty ? 'opacity-40' : undefined} />
+      {empty ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-muted">{empty}</p> : null}
       <figcaption className="sr-only">{summary}</figcaption>
     </figure>
   )
@@ -57,111 +63,195 @@ function timeLabel(ts: number, step: number) {
   return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
-function base(p: ReturnType<typeof palette>, series: Point[], step: number, fmt: (n: number) => string): EChartsCoreOption {
+const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+// The box that follows the pointer: the time, then one line per series with its colour and value.
+function tooltip(p: Pal, fmt: (n: number) => string, total?: string) {
   return {
-    animation: false,
-    grid: { left: 8, right: 12, top: 28, bottom: 4, containLabel: true },
-    tooltip: { trigger: 'axis', backgroundColor: p.surface, borderColor: p.line, textStyle: { color: p.ink, fontSize: 12 }, valueFormatter: (v: unknown) => fmt(Number(v)) },
-    legend: { top: 0, right: 0, textStyle: { color: p.muted, fontSize: 12 }, icon: 'roundRect', itemWidth: 10, itemHeight: 10 },
-    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { lineStyle: { color: p.line } }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 11, hideOverlap: true } },
-    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: p.line, opacity: 0.6 } }, axisLabel: { color: p.muted, fontSize: 11, formatter: (v: number) => fmt(v) } },
+    trigger: 'axis',
+    backgroundColor: p.surface,
+    borderColor: p.line,
+    borderWidth: 1,
+    padding: [10, 12],
+    extraCssText: 'border-radius:12px;box-shadow:0 18px 48px -12px rgb(4 8 18 / 0.45);',
+    textStyle: { color: p.ink, fontSize: 12 },
+    axisPointer: { type: 'line', lineStyle: { color: p.muted, opacity: 0.5, type: 'dashed' } },
+    formatter: (items: any) => {
+      const rows = (Array.isArray(items) ? items : [items]) as { axisValueLabel: string; seriesName: string; value: number; color: any }[]
+      const colour = (c: any) => (typeof c === 'string' ? c : c?.colorStops?.[0]?.color ?? p.muted)
+      const line = (name: string, value: string, dot?: string) =>
+        `<div style="display:flex;align-items:center;gap:8px;margin-top:4px">${dot ? `<span style="width:8px;height:8px;border-radius:3px;background:${dot}"></span>` : '<span style="width:8px"></span>'}<span style="color:${p.muted};flex:1;padding-right:18px">${esc(name)}</span><b style="font-weight:600;font-variant-numeric:tabular-nums">${esc(value)}</b></div>`
+      const sum = rows.reduce((a, r) => a + (Number(r.value) || 0), 0)
+      return `<div style="font-weight:600;margin-bottom:2px">${esc(rows[0]?.axisValueLabel ?? '')}</div>${rows.map((r) => line(r.seriesName, fmt(Number(r.value)), colour(r.color))).join('')}${total ? `<div style="border-top:1px solid ${p.line};margin-top:6px;padding-top:2px">${line(total, fmt(sum))}</div>` : ''}`
+    },
   }
 }
 
-const area = (color: string) => ({ type: 'line', smooth: 0.25, showSymbol: false, lineStyle: { width: 2, color }, itemStyle: { color }, areaStyle: { color, opacity: 0.12 } })
+function base(p: Pal, series: Point[], step: number, fmt: (n: number) => string, total?: string): EChartsCoreOption {
+  return {
+    animationDuration: 350,
+    animationDurationUpdate: 200,
+    grid: { left: 4, right: 10, top: 12, bottom: 30, containLabel: true },
+    tooltip: tooltip(p, fmt, total),
+    legend: { bottom: 0, left: 0, textStyle: { color: p.muted, fontSize: 12 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9, itemGap: 16, inactiveColor: p.line, itemStyle: { borderWidth: 0 } },
+    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 11, hideOverlap: true, margin: 12 } },
+    yAxis: { type: 'value', minInterval: 1, splitNumber: 4, splitLine: { lineStyle: { color: p.line, type: [3, 4], opacity: 0.9 } }, axisLabel: { color: p.muted, fontSize: 11, formatter: (v: number) => fmt(v) } },
+  }
+}
+
+// A line with a soft fill that fades out below it.
+const area = (color: string, strong = false) => ({
+  type: 'line', smooth: 0.3, smoothMonotone: 'x', showSymbol: false, symbol: 'circle', symbolSize: 7,
+  lineStyle: { width: strong ? 2.5 : 2, color }, itemStyle: { color, borderColor: '#fff', borderWidth: 1.5 },
+  emphasis: { focus: 'none', scale: 1.2 },
+  areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: color + (strong ? '55' : '33') }, { offset: 1, color: color + '00' }]) },
+})
+const bar = (name: string, data: number[], color: string, last: boolean) => ({ name, type: 'bar', stack: 's', data, itemStyle: { color, borderRadius: last ? [3, 3, 0, 0] : 0 }, barMaxWidth: 16, barCategoryGap: '35%', emphasis: { focus: 'none' } })
+
+const nothing = (series: Point[], keys: string[], text = 'Nothing in this period yet.') => (series.some((s) => keys.some((k) => s[k] > 0)) ? false : text)
 
 export function TrafficChart({ series, step, height }: { series: Point[]; step: number; height?: number }) {
   const total = series.reduce((a, s) => a + s.requests, 0)
   const peak = series.reduce((a, s) => (s.requests > a.requests ? s : a), series[0] ?? { ts: 0, requests: 0 })
-  return (
-    <Chart
-      height={height}
-      summary={`Requests over time: ${total} in total${peak?.requests ? `, busiest around ${timeLabel(peak.ts, step)} with ${peak.requests}` : ''}.`}
-      option={(p) => ({
-        ...base(p, series, step, fmtCompact),
-        series: [
-          { name: 'Requests', data: series.map((s) => s.requests), ...area(p.primary) },
-          { name: 'Blocked', data: series.map((s) => s.blocked), ...area(p.bad) },
-          { name: 'Server errors', data: series.map((s) => s.s5), ...area(p.warn) },
-        ],
-      })}
-    />
-  )
+  const option = useMemo(() => (p: Pal) => ({
+    ...base(p, series, step, fmtCompact),
+    series: [
+      { name: 'Requests', data: series.map((s) => s.requests), ...area(p.primary, true) },
+      { name: 'Blocked', data: series.map((s) => s.blocked), ...area(p.bad) },
+      { name: 'Server errors', data: series.map((s) => s.s5), ...area(p.warn) },
+    ],
+  }), [series, step])
+  return <Chart height={height} empty={nothing(series, ['requests'], 'No requests in this period yet.')} summary={`Requests over time: ${total} in total${peak?.requests ? `, busiest around ${timeLabel(peak.ts, step)} with ${peak.requests}` : ''}.`} option={option} />
 }
 
 export function BandwidthChart({ series, step, height }: { series: Point[]; step: number; height?: number }) {
   const out = series.reduce((a, s) => a + s.bytesOut, 0)
-  return (
-    <Chart
-      height={height}
-      summary={`Data sent to visitors over time: ${fmtBytes(out)} in total.`}
-      option={(p) => ({
-        ...base(p, series, step, fmtBytes),
-        series: [
-          { name: 'Sent', data: series.map((s) => s.bytesOut), ...area(p.accent) },
-          { name: 'Received', data: series.map((s) => s.bytesIn), ...area(p.violet) },
-        ],
-      })}
-    />
-  )
+  const option = useMemo(() => (p: Pal) => ({
+    ...base(p, series, step, fmtBytes),
+    series: [
+      { name: 'Sent', data: series.map((s) => s.bytesOut), ...area(p.accent, true) },
+      { name: 'Received', data: series.map((s) => s.bytesIn), ...area(p.violet) },
+    ],
+  }), [series, step])
+  return <Chart height={height} empty={nothing(series, ['bytesOut', 'bytesIn'])} summary={`Data sent to visitors over time: ${fmtBytes(out)} in total.`} option={option} />
 }
 
 export function LatencyChart({ series, step, height }: { series: Point[]; step: number; height?: number }) {
   const worst = Math.max(0, ...series.map((s) => s.p95Ms))
-  return (
-    <Chart
-      height={height}
-      summary={`Response time (95th percentile) over time; the slowest interval was ${fmtMs(worst)}.`}
-      option={(p) => ({ ...base(p, series, step, fmtMs), series: [{ name: '95% of requests faster than', data: series.map((s) => Math.round(s.p95Ms)), ...area(p.ok) }] })}
-    />
-  )
+  const option = useMemo(() => (p: Pal) => ({ ...base(p, series, step, fmtMs), series: [{ name: '95% of requests faster than', data: series.map((s) => Math.round(s.p95Ms)), ...area(p.ok, true) }] }), [series, step])
+  return <Chart height={height} empty={nothing(series, ['p95Ms'])} summary={`Response time (95th percentile) over time; the slowest interval was ${fmtMs(worst)}.`} option={option} />
 }
 
 export function StatusChart({ series, step, height }: { series: Point[]; step: number; height?: number }) {
-  return (
-    <Chart
-      height={height}
-      summary="Responses per status class over time."
-      option={(p) => {
-        const bar = (name: string, key: string, color: string) => ({ name, type: 'bar', stack: 's', data: series.map((s) => s[key]), itemStyle: { color }, barMaxWidth: 18 })
-        return { ...base(p, series, step, fmtCompact), xAxis: { ...(base(p, series, step, fmtCompact).xAxis as object), boundaryGap: true }, series: [bar('2xx', 's2', p.ok), bar('3xx', 's3', p.accent), bar('4xx', 's4', p.warn), bar('5xx', 's5', p.bad)] }
-      }}
-    />
-  )
+  const option = useMemo(() => (p: Pal) => {
+    const b = base(p, series, step, fmtCompact, 'All')
+    const col = (name: string, key: string, color: string, last = false) => bar(name, series.map((s) => s[key]), color, last)
+    return { ...b, xAxis: { ...(b.xAxis as object), boundaryGap: true }, series: [col('2xx', 's2', p.ok), col('3xx', 's3', p.accent), col('4xx', 's4', p.warn), col('5xx', 's5', p.bad, true)] }
+  }, [series, step])
+  return <Chart height={height} empty={nothing(series, ['s2', 's3', 's4', 's5'])} summary="Responses per status class over time." option={option} />
 }
 
 export function SecurityChart({ series, step, height }: { series: Point[]; step: number; height?: number }) {
   const blocked = series.reduce((a, s) => a + s.blocked, 0)
   const detected = series.reduce((a, s) => a + s.detected, 0)
+  const option = useMemo(() => (p: Pal) => {
+    const b = base(p, series, step, fmtCompact, 'All')
+    return { ...b, xAxis: { ...(b.xAxis as object), boundaryGap: true }, series: [bar('Blocked', series.map((s) => s.blocked), p.bad, false), bar('Detected only', series.map((s) => s.detected), p.warn, true)] }
+  }, [series, step])
+  return <Chart height={height} empty={nothing(series, ['blocked', 'detected'], 'Nothing was blocked or flagged in this period.')} summary={`Security events over time: ${blocked} blocked, ${detected} detected only.`} option={option} />
+}
+
+// ---- drawn directly, without the chart library ----
+
+type Part = { name: string; value: number; color: Hue }
+
+/** A ring of shares with the total in the middle and the parts listed next to it. */
+export function Donut({ parts, size = 148, center, label = 'Total', format = fmtNum, legend = true }: { parts: Part[]; size?: number; center?: string; label?: string; format?: (n: number) => string; legend?: boolean }) {
+  const total = parts.reduce((a, x) => a + x.value, 0)
+  const r = 42
+  const len = 2 * Math.PI * r
+  const live = parts.filter((x) => x.value > 0)
+  // A small gap between the parts, left out when there is only one.
+  const gap = live.length > 1 ? 2.2 : 0
+  let at = 0
   return (
-    <Chart
-      height={height}
-      summary={`Security events over time: ${blocked} blocked, ${detected} detected only.`}
-      option={(p) => {
-        const b = base(p, series, step, fmtCompact)
-        const bar = (name: string, key: string, color: string) => ({ name, type: 'bar', stack: 's', data: series.map((s) => s[key]), itemStyle: { color }, barMaxWidth: 18 })
-        return { ...b, xAxis: { ...(b.xAxis as object), boundaryGap: true }, series: [bar('Blocked', 'blocked', p.bad), bar('Detected only', 'detected', p.warn)] }
-      }}
-    />
+    <figure className="m-0 flex flex-wrap items-center gap-x-6 gap-y-4">
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden className="-rotate-90">
+          <circle cx="50" cy="50" r={r} fill="none" stroke="var(--w-raised)" strokeWidth="11" />
+          {live.map((x) => {
+            const share = (x.value / total) * len
+            const dash = Math.max(0.5, share - gap)
+            const el = <circle key={x.name} cx="50" cy="50" r={r} fill="none" stroke={hues[x.color]} strokeWidth="11" strokeLinecap="butt" strokeDasharray={`${dash} ${len - dash}`} strokeDashoffset={-at} />
+            at += share
+            return el
+          })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="display text-[22px] leading-6 font-semibold tnum">{center ?? format(total)}</span>
+          <span className="text-[11px] text-muted">{label}</span>
+        </div>
+      </div>
+      {legend ? (
+        <ul className="min-w-52 flex-1 space-y-2">
+          {parts.map((x) => (
+            <li key={x.name} className="flex items-center gap-2.5">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: hues[x.color] }} aria-hidden />
+              <span className="min-w-0 flex-1 truncate" title={x.name}>{x.name}</span>
+              <span className="tnum font-medium">{format(x.value)}</span>
+              <span className="w-10 text-right text-[12px] text-muted tnum">{total ? `${Math.round((x.value / total) * 100)}%` : '—'}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <figcaption className="sr-only">{parts.map((x) => `${x.name}: ${x.value}`).join(', ')}</figcaption>
+    </figure>
   )
 }
 
-export function Donut({ parts, height = 180, center }: { parts: { name: string; value: number; color: 'ok' | 'warn' | 'bad' | 'primary' | 'accent' | 'violet' }[]; height?: number; center?: string }) {
+/** The shape of a figure over time, small enough to sit inside a tile. Decoration: no axes. */
+export function Sparkline({ values, color = 'primary', width = 96, height = 32, className, fluid }: { values: number[]; color?: Hue; width?: number; height?: number; className?: string; fluid?: boolean }) {
+  const max = Math.max(...values, 0)
+  if (values.length < 2 || max <= 0) return <span aria-hidden className={cls('block', className)} style={{ width: fluid ? '100%' : width, height }} />
+  const step = width / (values.length - 1)
+  const y = (v: number) => height - 2 - (v / max) * (height - 5)
+  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`)
+  const id = 'sp' + color
+  return (
+    <svg aria-hidden viewBox={`0 0 ${width} ${height}`} width={fluid ? '100%' : width} height={height} className={cls('block overflow-visible', className)} preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={hues[color]} stopOpacity="0.35" />
+          <stop offset="1" stopColor={hues[color]} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`M0,${height} L${pts.join(' L')} L${width},${height} Z`} fill={`url(#${id})`} />
+      <polyline points={pts.join(' ')} fill="none" stroke={hues[color]} strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
+/** One bar split into shares, for a quick read of a mix (status classes, sources). */
+export function ShareBar({ parts, format = fmtNum }: { parts: Part[]; format?: (n: number) => string }) {
   const total = parts.reduce((a, x) => a + x.value, 0)
   return (
-    <Chart
-      height={height}
-      summary={parts.map((x) => `${x.name}: ${x.value}`).join(', ')}
-      option={(p) => ({
-        animation: false,
-        tooltip: { trigger: 'item', backgroundColor: p.surface, borderColor: p.line, textStyle: { color: p.ink, fontSize: 12 } },
-        title: center ? { text: center, left: 'center', top: 'center', textStyle: { color: p.ink, fontSize: 18, fontWeight: 600 } } : undefined,
-        series: [{
-          type: 'pie', radius: ['62%', '88%'], label: { show: false }, emphasis: { scale: false },
-          itemStyle: { borderColor: p.surface, borderWidth: 2 },
-          data: total > 0 ? parts.filter((x) => x.value > 0).map((x) => ({ name: x.name, value: x.value, itemStyle: { color: p[x.color] } })) : [{ name: 'No data', value: 1, itemStyle: { color: p.line } }],
-        }],
-      })}
-    />
+    <figure className="m-0">
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-raised" aria-hidden>
+        {total > 0 ? parts.filter((x) => x.value > 0).map((x) => <div key={x.name} style={{ width: `${(x.value / total) * 100}%`, background: hues[x.color] }} className="h-full min-w-1 first:rounded-l-full last:rounded-r-full" />) : null}
+      </div>
+      <ul className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
+        {parts.map((x) => (
+          <li key={x.name} className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[12px] text-muted">
+              <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: hues[x.color] }} aria-hidden />
+              <span className="truncate">{x.name}</span>
+            </div>
+            <div className="mt-0.5 font-semibold tnum">
+              {format(x.value)} <span className="text-[12px] font-normal text-muted">{total ? `${Math.round((x.value / total) * 100)}%` : ''}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </figure>
   )
 }

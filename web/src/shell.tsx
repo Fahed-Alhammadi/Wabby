@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArchiveRestore, ArrowLeftRight, Ban, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
   FolderOpen, Gauge, GitBranch, Globe, Globe2, HeartPulse, History, Info, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose,
-  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, Users, Waypoints,
+  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, post, put, setCsrf } from './api'
@@ -14,7 +14,8 @@ import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useL
 import { cls, fmtDate } from './lib'
 import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError, TextField, useToast } from './ui'
 
-type NavItem = { to: string; label: string; icon: LucideIcon; admin?: boolean; end?: boolean }
+// under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
+type NavItem = { to: string; label: string; icon: LucideIcon; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
 const nav: { title: string; items: NavItem[] }[] = [
   { title: '', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
   {
@@ -32,20 +33,21 @@ const nav: { title: string; items: NavItem[] }[] = [
   {
     title: 'HTTPS',
     items: [
-      { to: '/certificates', label: 'Certificates', icon: Lock },
+      { to: '/certificates', label: 'Certificates', icon: Lock, end: true },
       { to: '/dns', label: 'DNS providers', icon: CloudCog },
       { to: '/ca', label: 'Internal CA', icon: KeyRound },
+      { to: '/certificates/account', label: "Let's Encrypt account", icon: UserRoundCheck, admin: true },
     ],
   },
   {
     title: 'Protect',
     items: [
       { to: '/security', label: 'Shield overview', icon: ShieldCheck, end: true },
-      { to: '/security/policies', label: 'Security profiles', icon: SlidersHorizontal },
+      { to: '/security/policies', label: 'Security profiles', icon: SlidersHorizontal, under: ['/security/bots', '/security/rates', '/security/geo'] },
       { to: '/security/ip', label: 'IP rules', icon: Ban },
-      { to: '/security/bots', label: 'Bots', icon: Bot },
-      { to: '/security/rates', label: 'Rate limits', icon: Gauge },
-      { to: '/security/geo', label: 'Countries', icon: Globe2 },
+      { to: '/security/bots', label: 'Bots', icon: Bot, hidden: true },
+      { to: '/security/rates', label: 'Rate limits', icon: Gauge, hidden: true },
+      { to: '/security/geo', label: 'Countries', icon: Globe2, hidden: true },
       { to: '/security/access', label: 'Sign-in protection', icon: CircleUser },
       { to: '/security/events', label: 'Security events', icon: ShieldAlert },
     ],
@@ -96,7 +98,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
       /* private mode */
     }
   }
-  const here = (it: NavItem) => (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/'))
+  const here = (it: NavItem) => (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/')) || !!it.under?.some((u) => loc.pathname === u || loc.pathname.startsWith(u + '/'))
   return (
     <div className="flex h-full flex-col bg-side">
       <Link to="/" onClick={onNavigate} className={cls('flex h-14 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-4')}>
@@ -105,7 +107,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
       </Link>
       <nav aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2' : 'px-2.5')}>
         {nav.map((group, gi) => {
-          const items = group.items.filter((i) => !i.admin || isAdmin)
+          const items = group.items.filter((i) => !i.hidden && (!i.admin || isAdmin))
           if (!items.length) return null
           const folded = !collapsed && !!group.title && closed.includes(group.title)
           const shown = folded ? items.filter(here) : items
@@ -126,11 +128,12 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
                       end={it.end}
                       onClick={onNavigate}
                       title={collapsed ? it.label : undefined}
-                      className={({ isActive }) =>
+                      aria-current={here(it) ? 'page' : undefined}
+                      className={() =>
                         cls(
                           'relative flex h-8 items-center gap-2.5 rounded-input transition-colors duration-100',
                           collapsed ? 'justify-center' : 'px-2.5',
-                          isActive ? 'bg-primary font-semibold text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.7)]' : 'font-medium text-muted hover:bg-raised hover:text-ink',
+                          here(it) ? 'bg-primary font-semibold text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.7)]' : 'font-medium text-muted hover:bg-raised hover:text-ink',
                         )
                       }
                     >

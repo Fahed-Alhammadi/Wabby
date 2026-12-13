@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { CornerUpRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Redirect, Res } from '../api'
 import { useAuth, useList } from '../data'
-import { CertFields, DeleteDialog, EditDialog, redirectCodes } from '../parts'
+import { CertFields } from '../certs'
+import { DeleteDialog, EditDialog, redirectCodes } from '../parts'
 import { Badge, Button, Card, Code, DataTable, EmptyState, ListField, Load, PageHeader, RowMenu, SelectField, TextField, Toggle } from '../ui'
 
 const blank: Redirect = { name: '', enabled: true, domains: [], to: '', code: 301, preservePath: true, preserveQuery: true, tls: false, certMode: 'auto', acmeChallenge: 'http-01', keyType: 'ec256', dnsProviderId: '' }

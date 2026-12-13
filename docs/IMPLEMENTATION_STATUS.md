@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.5.0. Last checked: 13 December 2026.
+Version 0.6.0. Last checked: 14 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -86,7 +86,9 @@ Checked by hand in a browser against a running engine and console with sample da
 - Sign-in, the new website wizard, review and publish, the resulting site served by the engine.
 - Dark and light theme, and a phone-sized viewport for the dashboard.
 
-**Browser tests** (`tests/web`, run in CI with Chrome): sign-in and a refused password, the new-website wizard, publishing, maintenance mode, the audit log filter, the phone layout, sign-out. Most other forms are exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reach) but not audited with a tool.
+Console redesign of 14 December 2026 (not released yet), checked by hand in a browser with sample data: every page in the dark theme, the main pages in the light theme, and the dashboard, certificates, logs and the request window at phone size, without JavaScript errors. The one-window certificate request was run to the end with the internal CA. With Let's Encrypt it was only run up to the point of sending (the account fields, the DNS provider added in place, the refusal without an email address): no request was sent to Let's Encrypt from the new window. `TestCertificateAccount` covers the two new API routes.
+
+**Browser tests** (`tests/web`, run in CI with Chrome): sign-in and a refused password, the new-website wizard, publishing, maintenance mode, the one-window certificate request (up to sending), the audit log filter, the phone layout, sign-out. Most other forms are exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reach) but not audited with a tool.
 
 ## `wabby-cli`
 

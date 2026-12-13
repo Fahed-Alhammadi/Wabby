@@ -6,7 +6,8 @@ import { ApiError, del, get, post } from '../api'
 import type { Pool, Res, Route, Site } from '../api'
 import { invalidateConfig, managedRoot } from '../data'
 import { clone, cls, siteAddress } from '../lib'
-import { CertFields, RootField, blankPool, blankSite, describeRoute, useLookups } from '../parts'
+import { CertFields } from '../certs'
+import { RootField, blankPool, blankSite, describeRoute, useLookups } from '../parts'
 import { Button, Card, Choice, DefList, FormErrors, ListField, Notice, PageHeader, SaveError, SelectField, TextField } from '../ui'
 
 type Kind = 'static' | 'spa' | 'proxy' | 'php'
@@ -161,7 +162,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
                 {https === 'on' ? (
                   <>
                     <CertFields certMode={site.certMode} acmeChallenge={site.acmeChallenge} dnsProviderId={site.dnsProviderId} keyType={site.keyType} domains={site.domains} suggest onChange={(p) => patch(p as Partial<Site>)} />
-                    {site.certMode === 'auto' ? <Notice tone="info">Let's Encrypt needs your email address and agreement to its terms once, under Settings, Certificates. Until the certificate arrives, visitors see a certificate warning.</Notice> : null}
+                    {site.certMode === 'auto' ? <Notice tone="info">Until the certificate arrives, visitors see a certificate warning.</Notice> : null}
                   </>
                 ) : null}
               </>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Copy, Info, Loader2, MoreHorizontal,
@@ -574,25 +575,47 @@ export type MenuItem = { label: string; icon?: LucideIcon; onClick: () => void; 
 export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  // The menu is drawn on the page itself, not inside the table: a table scrolls sideways and
+  // would cut the menu off (a list with one row showed no menu at all).
+  const [at, setAt] = useState<{ top?: number; bottom?: number; right: number } | null>(null)
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (!open && r) {
+      const right = Math.max(8, window.innerWidth - r.right)
+      // Open upwards when there is more room above the button than below it.
+      const below = window.innerHeight - r.bottom
+      setAt(below < 220 && r.top > below ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right })
+    }
+    setOpen(!open)
+  }
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape') setOpen(false)
+      } else if (e.type !== 'mousedown' || !(ref.current?.contains(e.target as Node) || menu.current?.contains(e.target as Node))) {
+        setOpen(false)
+      }
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
     return () => {
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
     }
   }, [open])
   const visible = items.filter((i) => !i.hidden)
   if (!visible.length) return null
   return (
     <div ref={ref} className="relative inline-block text-left">
-      <IconButton icon={MoreHorizontal} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
-      {open ? (
-        <div role="menu" className="absolute right-0 z-30 mt-1 min-w-44 rounded-card border border-line bg-surface py-1 shadow-xl">
+      <IconButton icon={MoreHorizontal} label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
+      {open && at ? createPortal(
+        <div ref={menu} role="menu" style={at} className="fixed z-50 min-w-44 rounded-card border border-line bg-surface py-1 text-left text-ink shadow-xl">
           {visible.map((it) => (
             <button
               key={it.label}
@@ -609,7 +632,8 @@ export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label
               {it.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   )

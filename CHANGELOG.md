@@ -12,6 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **Fixed: the "…" menu of a row showed nothing in a short list.** With one or two rows the table cut the
+  menu off, so actions such as "Try again now" on a certificate could not be reached. The menu is now drawn on
+  top of the page, and opens upwards near the bottom of the window.
 - Documentation: issuing from Let's Encrypt through DNS-01 at Cloudflare is now confirmed on a real server.
 
 ## 0.2.3 (2026-12-13)

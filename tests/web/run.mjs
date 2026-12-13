@@ -109,6 +109,23 @@ step('maintenance mode closes the website for visitors', async () => {
   check(got.status === 503 && got.body.includes('Back at nine.'), `during maintenance: ${got.status}`)
 })
 
+step('the actions menu of a list with one row is visible', async () => {
+  await menu('Websites').click()
+  await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Actions' }).first().click()
+  const item = page.getByRole('menuitem').first()
+  await item.waitFor()
+  // Visible to a person: the point in its middle really is the menu item, not the table over it.
+  const onTop = await item.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return r.bottom <= window.innerHeight && !!hit && el.contains(hit)
+  })
+  check(onTop, 'the actions menu is cut off or covered')
+  await page.keyboard.press('Escape')
+  await item.waitFor({ state: 'detached' })
+})
+
 step('the audit log filters by area', async () => {
   await menu('Audit log').click()
   await page.getByRole('heading', { name: 'Audit log' }).waitFor()

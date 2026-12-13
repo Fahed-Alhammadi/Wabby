@@ -1,14 +1,70 @@
-# Security
+# Security Policy
+
+Wabby stands between the internet and your apps and holds your certificates, so security reports get priority.
+Thank you for helping keep Wabby and its users safe.
+
+## Supported versions
+
+Only the latest release gets security fixes. Please update before you report, and check that the problem still
+exists there.
+
+| Product | Supported | Where to get it |
+|---|---|---|
+| Wabby (container image) | Latest release | `ghcr.io/fahed-alhammadi/wabby:latest`, notes in [CHANGELOG.md](CHANGELOG.md) |
+
+Update with `docker compose pull && docker compose up -d`.
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem.
+**Please don't open a public issue for security problems.**
 
-Report it privately through GitHub: **Security → Report a vulnerability** on the [Wabby repository](https://github.com/fahed-alhammadi/wabby/security/advisories/new). Include the version (Settings → About Wabby), what you did, what happened and what you expected.
+Report it privately through GitHub:
+[**Report a vulnerability**](https://github.com/Fahed-Alhammadi/Wabby/security/advisories/new)
+(Security tab → *Report a vulnerability*). Only the maintainer can see it.
 
-You will get an answer within a few days. Please give a reasonable time for a fix before publishing details.
+Please include:
 
-Only the latest release receives security fixes.
+- the version (Settings → About Wabby, and at start in `docker logs wabby`);
+- what an attacker can do, and what access they need (none, network access to a website, network access to the
+  console, a console account and its role);
+- steps to reproduce, ideally against a fresh test container;
+- any proof-of-concept code or requests.
+
+Please **don't** include real passwords, tokens, certificate keys, server addresses or backups. Test only against
+servers you own.
+
+## What happens next
+
+- You get an answer within a few days, saying whether the report is confirmed.
+- Confirmed issues are fixed in a new release, usually together with a GitHub security advisory. Fixes are listed in
+  [CHANGELOG.md](CHANGELOG.md), with a **Before you update** note when administrators must act.
+- With your permission, you're credited in the advisory.
+- Please keep the details private until a fixed release is out.
+
+## Scope
+
+In scope:
+
+- the engine: request handling, routing, the reverse proxy and its cache, TLS, the firewall and the other
+  protection rules (a request that gets past a rule that should stop it, or reaches another website's content);
+- the console: API, sign-in (passwords, two-factor codes, single sign-on, sessions, API tokens, lockout), roles,
+  file uploads and Git deploy, backups and restore, importers;
+- the web interface served by the console;
+- the control channel between console and engine;
+- how secrets are stored (certificate keys, DNS credentials, notification passwords);
+- the container image and its start-up script (`docker/entrypoint.sh`);
+- the workflows in this repository that build and publish the image.
+
+Out of scope:
+
+- problems that need an administrator account to harm the same server (administrators already control it);
+- servers that ignore the setup advice below, for example the console on the internet over plain HTTP, or
+  trusted proxies set to a range that includes untrusted clients;
+- the apps you put behind Wabby, your DNS provider, your operating system and your Docker installation;
+- getting past bot rules by sending a different user agent, or past the firewall with an attack it has no rule
+  for (see *What it does not protect against*);
+- denial of service through sheer traffic volume;
+- reports from automated scanners without a working example.
 
 ## What Wabby is built to protect
 
@@ -31,18 +87,27 @@ Only the latest release receives security fixes.
 
 - **A compromised host or Docker daemon.** Whoever is root on the host can read the volumes, including the master key.
 - **Code execution inside the engine.** The engine and the console are separate programs, but they share one container and one user. An attacker who can run code in the engine can read the console's files, including the key that seals stored secrets. Keep Wabby up to date.
-
 - **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in.
 - **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.
 - **Bot rules** match the user agent a client claims. A client that lies passes them.
 - **The console on the open internet without HTTPS.** Over plain HTTP the session cookie can be read on the network. Keep the console on your LAN or VPN, or put it behind HTTPS (Wabby can proxy its own console).
 
-## Hardening checklist
+## Running Wabby safely
 
-- Bind the console port to `127.0.0.1` or a private address.
-- Turn on two-factor sign-in for every administrator.
-- Give API tokens the lowest role that does the job, and an expiry.
-- Schedule backups and copy them to another machine. Keep the passphrase somewhere else.
-- Start new apps with the *Monitor* profile, then move to *Balanced*.
-- If Wabby is behind another proxy or a CDN, list its addresses under Settings → Engine and network. Leave the list empty otherwise.
+Wabby is self-hosted, so the administrator's setup matters as much as the code:
+
+- **Keep the console private.** Bind its port to `127.0.0.1` or a private address (`"127.0.0.1:8090:8090"` in
+  `docker-compose.yaml`) and reach it through a VPN or an SSH tunnel, or put it behind HTTPS (Wabby can proxy
+  its own console).
+- **Set a long, unique `WABBY_ADMIN_PASSWORD`** in `.env` before the first start.
+- **Turn on two-factor sign-in** for every administrator.
+- **Keep the hardened container settings** from `docker-compose.yaml` (`cap_drop: [ALL]`, the three `cap_add`
+  capabilities, `no-new-privileges`), and never mount the Docker socket.
+- **Give API tokens the lowest role that does the job**, and an expiry.
+- **List trusted proxies only if there is one.** If Wabby is behind another proxy or a CDN, enter its addresses
+  under Settings → Engine and network. Leave the list empty otherwise.
+- **Start new apps with the *Monitor* profile**, then move to *Balanced*.
+- **Schedule backups and copy them to another machine.** Keep the passphrase somewhere else.
+- **Keep Wabby updated**, and read the changelog before you update.
+- **Keep `.env` and backups private.** `.env` holds the administrator password; a backup holds your certificate keys.

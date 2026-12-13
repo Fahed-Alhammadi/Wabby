@@ -1,16 +1,65 @@
-# Wabby
+<p align="center"><img src="Website/favicon.svg" alt="" width="88"></p>
 
-**Serve. Route. Protect.**
+<h1 align="center">Wabby</h1>
 
-Wabby is a self-hosted web server, reverse proxy and security gateway with a web interface. You start it with Docker Compose, open the console in a browser, and set up websites, HTTPS and protection from there. No configuration files to write.
+<p align="center"><strong>Serve. Route. Protect.</strong><br>A self-hosted web server, reverse proxy and security gateway with a web interface.</p>
 
-It is its own engine, written in Go. It is not a front end for Nginx, Caddy or Traefik.
+<p align="center">
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/github/v/release/Fahed-Alhammadi/Wabby?label=release&color=2563EB" alt="Latest release"></a>
+  <a href="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/ci.yaml"><img src="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/ci.yaml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/container.yaml"><img src="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/container.yaml/badge.svg" alt="Container build status"></a>
+  <a href="https://github.com/Fahed-Alhammadi/Wabby/pkgs/container/wabby"><img src="https://img.shields.io/badge/GHCR-wabby-2563EB?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B1220" alt="MIT License"></a>
+</p>
 
-[Website](https://fahed-alhammadi.github.io/Wabby/) · [Screenshots](#screenshots) · [Install](#install) · [Known limitations](#known-limitations)
+<p align="center">
+  <a href="https://fahed-alhammadi.github.io/Wabby/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
+  <a href="docs/guides/apps.md">App guides</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-![The Wabby dashboard](screenshots/web/01-dashboard.png)
+<p align="center"><img src="screenshots/web/01-dashboard.png" alt="The Wabby dashboard: traffic, certificates, upstream health and recent security events." width="860"></p>
 
-## What it does
+Wabby puts your websites and apps online from your own server. You start it with Docker Compose, open the
+console in a browser, and set up websites, HTTPS and protection from there. There are no configuration files
+to write.
+
+> **Status:** version 0.2, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
+> but it has not run in production for long. Read [Known limitations](#known-limitations) before you rely on it.
+
+## Why Wabby
+
+- **One place for the whole front door.** Web server, reverse proxy, certificates and firewall in one container,
+  instead of four tools with four configurations.
+- **Its own engine.** Written in Go. It is not a front end for Nginx, Caddy or Traefik.
+- **Changes you can review.** Every change goes into a draft. You see the difference, publish in one step and
+  can roll back to any earlier revision.
+- **Safe by default.** Runs without root and without Linux capabilities. Secrets are encrypted on disk.
+- **No telemetry, no tracking.** Free and open source under the MIT License.
+
+## Contents
+
+- [Features](#features)
+- [How it is built](#how-it-is-built)
+- [Install](#install)
+- [Everyday use](#everyday-use)
+- [Updating](#updating)
+- [Backup and restore](#backup-and-restore)
+- [Guides](#guides)
+- [Screenshots](#screenshots)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Build from source](#build-from-source)
+- [Known limitations](#known-limitations)
+- [Security](#security)
+- [Support](#support)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Features
 
 **Serve**
 - Static websites and single-page apps, with compression, caching headers, range requests and custom error pages
@@ -132,7 +181,6 @@ Everything else is set in the web interface and applies without a restart: sessi
 
 - **A website:** Websites → New website. Choose files, a single-page app, a reverse proxy or PHP, enter the domain, choose HTTPS and a security profile. Then **Review & publish**.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
-- **Updates:** `docker compose pull && docker compose up -d`. Make a backup first (Backups → Back up now). Websites are away for a few seconds while the container restarts.
 - **Forgot the password:**
 
   ```bash
@@ -147,6 +195,25 @@ Everything else is set in the web interface and applies without a restart: sessi
   wabby-cli config export wabby.json
   wabby-cli config apply wabby.json --publish
   ```
+
+## Updating
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
+**Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.0`.
+
+## Backup and restore
+
+- **Backups** (in the console) writes one encrypted file with the settings, certificates and, if you choose,
+  the website files. Run it by hand or on a schedule, and copy the file to another machine.
+- A backup is always protected with a passphrase. Without the passphrase it cannot be restored, so keep it
+  somewhere else than the backup.
+- **Restore** on the same page takes the file and the passphrase. A file that fails its integrity check is refused.
 
 ## Guides
 
@@ -186,7 +253,7 @@ internal/launcher     runs the two programs side by side (used by cmd/wabby)
 internal/manager      database, sign-in, drafts and revisions, certificates, files, backups, statistics
 web/                  the web interface (React)
 docker/               the Dockerfile and the entrypoint
-docs/                 architecture decisions and the implementation status
+docs/                 architecture decisions, app guides and the implementation status
 tests/                container smoke test
 scripts/              run-local.sh: engine and console without Docker
 Website/              the project website (GitHub Pages)
@@ -217,7 +284,7 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 ## Known limitations
 
-Wabby is at version 0.1. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
+Wabby is at version 0.2. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
 
 - **Not yet tried against the real services:** issuing from Let's Encrypt, DNS-01 through any of the DNS services and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet. Use the Let's Encrypt *staging* directory for your first certificate.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
@@ -236,12 +303,22 @@ Wabby is at version 0.1. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 
 Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md). That file also describes what Wabby protects against and what it does not.
 
+## Support
+
+- Questions and problems: [GitHub Issues](https://github.com/Fahed-Alhammadi/Wabby/issues). Say which version you run (Settings, About Wabby) and what you did.
+- Security problems: not as an issue. See [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 Issues and pull requests are welcome. Before a pull request, run `make test lint`. Changes to the configuration schema, trust boundaries or certificate handling need a short decision record in `docs/adr/`.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+Wabby is released under the [MIT License](LICENSE). The software is provided "as is", without warranty of any kind.
+
+The libraries Wabby is built with keep their own licenses; their notices are in [NOTICE](NOTICE). The web
+interface bundles the Inter typeface, licensed under the SIL Open Font License 1.1.
+
+---
 
 © 2026 Fahed Alhammadi. All rights reserved.

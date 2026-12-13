@@ -1,0 +1,51 @@
+# Changelog
+
+What changed in each version of Wabby (the container image `ghcr.io/fahed-alhammadi/wabby`), newest first.
+Read it before you update:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Sections marked **Before you update** need an action from you. Each version also has a
+[release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
+
+## Unreleased
+
+**Library updates for security advisories.** Nothing to do before updating.
+
+- go-jose 4.1.5, gRPC 1.83.1 and OpenTelemetry 1.47.0 (Go), and ECharts 6.1.0 (web interface). Each fixes a published
+  advisory in the older version.
+- The project now checks its dependencies for advisories on every change and once a week.
+
+## 0.2.0 (2026-12-13)
+
+**More DNS services, a choice of key type, a cache, maintenance mode.** Nothing to do before updating.
+
+- **30 DNS services for wildcard certificates** (DNS-01): Cloudflare, Amazon Route 53, Azure DNS, Google Cloud DNS,
+  DigitalOcean, Hetzner, GoDaddy, Namecheap, OVH, Porkbun and more, plus RFC 2136 and your own HTTP hook. None of
+  them has been run against the real service yet.
+- **Key type per certificate:** ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096. Changing it on a website
+  requests a new certificate.
+- **Response cache for proxied sites**, switched on per route. It follows `Cache-Control`, never keeps answers that
+  set a cookie, are marked private or belong to a signed-in request, and is emptied on every publish. The memory
+  limit is under Settings → Engine and network (64 MB by default).
+- **Maintenance mode per website**, with your message and a list of addresses that still get in.
+- **A page when the app is down.** Browsers get a page instead of a line of text for 502, 503 and 504: the built-in
+  one or your own HTML. Websites that do not turn it on answer as before.
+- **HSTS preload switch.** It is refused unless subdomains are included and the period is a year or more.
+- **Guide:** [putting common apps behind Wabby](docs/guides/apps.md).
+- The image is built on Alpine 3.25; the web interface is built with Node 26.
+
+## 0.1.1 (2026-12-13)
+
+**Fixes.** Nothing to do before updating.
+
+- The engine could crash at shutdown when a request was logged while the access log was closing.
+- The image build no longer depends on corepack, which newer Node images do not include.
+
+## 0.1.0 (2026-12-13)
+
+**First release.** Web server, reverse proxy, automatic HTTPS, firewall and the web console in one container.
+See the [README](README.md) for what it does and [the implementation status](docs/IMPLEMENTATION_STATUS.md) for
+what has been tested.

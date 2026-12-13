@@ -1,5 +1,5 @@
 # Common tasks. `make` builds everything into ./bin.
-VERSION ?= 0.2.0
+VERSION ?= 0.2.1
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 

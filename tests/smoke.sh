@@ -108,6 +108,11 @@ wait_for 20 served
 https_ok() { [ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve "smoke.localhost:$HTTPS:127.0.0.1" "https://smoke.localhost:$HTTPS/")" = 200 ]; }
 wait_for 30 https_ok
 
+step "The country database comes with the image"
+geo="$(api GET /settings/geoip)"
+grep -q '"source":"builtin"' <<<"$geo" || fail "no built-in country database: $geo"
+grep -q '"type":"DBIP-Country-Lite"' <<<"$geo" || fail "the built-in country database is not DB-IP Country Lite: $geo"
+
 step "The firewall blocks an attack"
 code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "smoke.localhost:$HTTPS:127.0.0.1" "https://smoke.localhost:$HTTPS/?q=<script>alert(1)</script>")"
 [ "$code" = 403 ] || fail "expected 403 for a script injection, got $code"

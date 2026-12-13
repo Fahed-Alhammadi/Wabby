@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/oschwald/maxminddb-golang/v2"
 
@@ -188,6 +189,83 @@ func (m *Manager) geoipPath() string {
 	return filepath.Join(filepath.Dir(m.opt.ControlSocket), "geoip.mmdb")
 }
 
+// geoipUploadPath is where a database the administrator uploaded is kept. The control folder
+// the engine reads from is not a volume, so a copy only there would be gone after an update.
+func (m *Manager) geoipUploadPath() string { return filepath.Join(m.opt.DataDir, "geoip.mmdb") }
+
+// installGeoIP puts the country database the engine should read into the control folder: the
+// one the administrator uploaded, else the one that comes with the image.
+func (m *Manager) installGeoIP() {
+	dst := m.geoipPath()
+	if _, err := os.Stat(m.geoipUploadPath()); err != nil && m.opt.BuiltinGeoIP == "" {
+		// A run without a built-in database that already has one in place (an earlier version
+		// kept an upload only there): keep it, and keep a copy that lasts.
+		if _, err := os.Stat(dst); err == nil {
+			if err := copyFileAtomic(dst, m.geoipUploadPath()); err != nil {
+				m.log.Warn("cannot keep a copy of the country database", "error", err.Error())
+			}
+		}
+		return
+	}
+	src := m.geoipUploadPath()
+	if _, err := os.Stat(src); err != nil {
+		src = m.opt.BuiltinGeoIP
+		if _, err := os.Stat(src); err != nil {
+			m.log.Warn("the built-in country database is missing", "path", src)
+			os.Remove(dst)
+			return
+		}
+	}
+	if err := copyFileAtomic(src, dst); err != nil {
+		m.log.Warn("cannot install the country database", "error", err.Error())
+	}
+}
+
+// geoipInfo describes the country database in use, for the interface.
+func (m *Manager) geoipInfo() map[string]any {
+	out := map[string]any{"installed": false, "source": "", "builtinAvailable": false}
+	if m.opt.BuiltinGeoIP != "" {
+		if _, err := os.Stat(m.opt.BuiltinGeoIP); err == nil {
+			out["builtinAvailable"] = true
+		}
+	}
+	db, err := maxminddb.Open(m.geoipPath())
+	if err != nil {
+		return out
+	}
+	defer db.Close()
+	out["installed"] = true
+	out["type"] = truncate(db.Metadata.DatabaseType, 60)
+	out["built"] = time.Unix(int64(db.Metadata.BuildEpoch), 0).UTC().Format("2006-01-02")
+	out["source"] = "builtin"
+	if _, err := os.Stat(m.geoipUploadPath()); err == nil {
+		out["source"] = "uploaded"
+	}
+	return out
+}
+
+func copyFileAtomic(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
 func (m *Manager) settingsRoutes() {
 	m.route("GET", "/settings", roleAdmin, "Settings", "Console settings", func(c *ctx) error {
 		s := m.settings(c.r.Context())
@@ -236,7 +314,10 @@ func (m *Manager) settingsRoutes() {
 		e := m.engineSettings(c.r.Context(), m.db)
 		e.CrowdSec.APIKeySet, e.CrowdSec.APIKey = e.CrowdSec.APIKey != "", ""
 		_, err := os.Stat(m.geoipPath())
-		return c.ok(map[string]any{"settings": e, "geoipInstalled": err == nil})
+		return c.ok(map[string]any{"settings": e, "geoipInstalled": err == nil, "geoip": m.geoipInfo()})
+	})
+	m.route("GET", "/settings/geoip", roleAny, "Settings", "The country database in use", func(c *ctx) error {
+		return c.ok(m.geoipInfo())
 	})
 	m.route("PUT", "/settings/geoip", roleAdmin, "Settings", "Install a country database (MaxMind or DB-IP .mmdb file)", func(c *ctx) error {
 		tmp := m.geoipPath() + ".upload"
@@ -261,6 +342,10 @@ func (m *Manager) settingsRoutes() {
 			os.Remove(tmp)
 			return errBad("This database (%s) has no countries. Use a Country or City database.", truncate(kind, 60))
 		}
+		if err := copyFileAtomic(tmp, m.geoipUploadPath()); err != nil {
+			os.Remove(tmp)
+			return err
+		}
 		if err := os.Rename(tmp, m.geoipPath()); err != nil {
 			return err
 		}
@@ -269,10 +354,21 @@ func (m *Manager) settingsRoutes() {
 		return c.ok(map[string]any{"type": kind})
 	})
 	m.route("DELETE", "/settings/geoip", roleAdmin, "Settings", "Remove the country database", func(c *ctx) error {
-		if m.engineSettings(c.r.Context(), m.db).GeoIP {
+		if _, err := os.Stat(m.geoipUploadPath()); err != nil && m.geoipInfo()["source"] == "builtin" {
+			return errConflict("This is the database that comes with Wabby. It cannot be removed; switch country lookup off instead.")
+		}
+		builtin := m.geoipInfo()["builtinAvailable"] == true
+		if !builtin && m.engineSettings(c.r.Context(), m.db).GeoIP {
 			return errConflict("Turn country filtering off and publish before removing the database.")
 		}
+		os.Remove(m.geoipUploadPath())
 		os.Remove(m.geoipPath())
+		m.installGeoIP() // back to the built-in one, when the image has it
+		if builtin {
+			c.audit("settings.geoip", "settings", "geoip", "Country database", "Uploaded country database removed; the built-in one is in use")
+			m.kick()
+			return c.noContent()
+		}
 		c.audit("settings.geoip", "settings", "geoip", "Country database", "Country database removed")
 		return c.noContent()
 	})

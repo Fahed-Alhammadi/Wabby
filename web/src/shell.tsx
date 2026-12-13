@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, post, put, setCsrf } from './api'
-import type { DiffEntry, Site } from './api'
+import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
 import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError, TextField, useToast } from './ui'
@@ -420,6 +420,7 @@ export function Shell() {
   const status = useConfigStatus()
   const engine = useEngine(10000)
   const about = useQuery({ queryKey: ['about'], queryFn: () => get('/system/about'), staleTime: Infinity })
+  const geo = useQuery({ queryKey: ['config', 'geoip'], queryFn: () => get<GeoInfo>('/settings/geoip'), staleTime: 300000 })
   const notes = useQuery({ queryKey: ['notifications', 'count'], queryFn: () => get<{ unread: number }>('/notifications?limit=1'), refetchInterval: 30000 })
   const loc = useLocation()
   useEffect(() => {
@@ -501,6 +502,8 @@ export function Shell() {
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
           <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
             <Outlet />
+            {/* The license of the built-in country database asks for this link where its results show. */}
+            {geo.data?.source === 'builtin' ? <p className="mt-8 text-[12px] text-muted">Countries: <a className="hover:underline" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></p> : null}
           </div>
         </main>
       </div>

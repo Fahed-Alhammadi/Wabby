@@ -10,6 +10,21 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.5.0 (2026-12-13)
+
+**A country database comes with Wabby. Nothing to upload.** Nothing to do before updating.
+
+- The image carries the free DB-IP "IP to Country Lite" database (Creative Commons Attribution 4.0), in the release
+  of the month the image was built. Each Wabby update brings a newer one. Lookups happen on your server.
+- Country lookup itself is still a switch: Protect, Countries, "Switch country lookup on", then publish.
+- You can still upload your own `.mmdb` database (for example MaxMind GeoLite2 Country). It replaces the built-in
+  one. Remove it to go back.
+- Fixed: an uploaded database was lost when the container was created again, for example on every update. It is
+  now kept in the data volume.
+- While the built-in database is in use, the console shows the link "IP Geolocation by DB-IP" at the foot of its
+  pages. The license of the database asks for it.
+- The free edition is less accurate than a paid one. Treat a country as a hint.
+
 ## 0.4.0 (2026-12-13)
 
 **The old ports 8080 and 8443 are closed. Wabby listens on 80 and 443 only.**

@@ -17,17 +17,36 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/internal/manager/webui/dist ./internal/manager/webui/dist
-ARG VERSION=0.4.0
+ARG VERSION=0.5.0
 ARG BUILD=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=${VERSION} -X github.com/fahed-alhammadi/wabby/internal/version.Build=${BUILD}" \
       -o /out/ ./cmd/wabby ./cmd/wabby-engine ./cmd/wabby-console ./cmd/wabby-cli
+
+# The country database that comes with the image: DB-IP "IP to Country Lite" (CC BY 4.0), one
+# release a month. GEOIP_MONTH (YYYY-MM) picks the release and keeps the build cache honest;
+# without it the current month is used, and last month while this month's file is not out yet.
+# The smoke test opens the file in a running container and checks its type.
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS geoip
+ARG GEOIP_MONTH=""
+RUN set -eu; apk add --no-cache curl >/dev/null; \
+    now="$(date -u +%s)"; \
+    for month in "${GEOIP_MONTH:-$(date -u +%Y-%m)}" "$(date -u -d "@$((now - 28 * 86400))" +%Y-%m)"; do \
+      if curl -fsSL --retry 3 -o /tmp/country.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-${month}.mmdb.gz"; then \
+        echo "$month" > /geoip-release; break; \
+      fi; \
+    done; \
+    test -s /geoip-release || { echo "could not download the DB-IP country database" >&2; exit 1; }; \
+    gzip -t /tmp/country.mmdb.gz && gunzip -c /tmp/country.mmdb.gz > /country.mmdb; \
+    test "$(wc -c < /country.mmdb)" -gt 1000000; \
+    echo "DB-IP IP to Country Lite $(cat /geoip-release), sha256 $(sha256sum /country.mmdb | cut -d' ' -f1)"
 
 FROM alpine:3.25
 # git is used by "Git deploy"; nothing else in Wabby starts other programs.
 RUN apk add --no-cache ca-certificates tzdata setpriv git
 COPY --from=build /out/ /usr/local/libexec/
 COPY docker/entrypoint.sh /usr/local/bin/wabby-entrypoint
+COPY --from=geoip /country.mmdb /geoip-release /usr/local/share/wabby/
 # Each command goes through the entrypoint, so it always runs as PUID:PGID (see entrypoint.sh).
 RUN for name in wabby wabby-engine wabby-console wabby-cli; do \
       printf '#!/bin/sh\nexec /usr/local/bin/wabby-entrypoint /usr/local/libexec/%s "$@"\n' "$name" > "/usr/local/bin/$name" && \
@@ -40,6 +59,7 @@ ENV HOME=/tmp \
     WABBY_HTTPS_ADDR=:443 \
     WABBY_PUBLIC_HTTPS_PORT=443 \
     WABBY_CONSOLE_ADDR=:8090 \
+    WABBY_GEOIP_BUILTIN=/usr/local/share/wabby/country.mmdb \
     GIT_TERMINAL_PROMPT=0 \
     GIT_CONFIG_NOSYSTEM=1
 VOLUME ["/data", "/sites"]

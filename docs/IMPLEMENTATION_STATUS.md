@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.4.0. Last checked: 13 December 2026.
+Version 0.5.0. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -44,7 +44,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Access log, statistics | tested | `TestLogsAndStats` |
 | Firewall (Coraza, OWASP Core Rule Set) | tested | `TestWAF`; manual run: SQL injection, XSS, path traversal and command injection each answered 403 |
 | Rate limits, connection limits, automatic bans | tested | `TestRateLimitAndAutoBan`, `TestPerClientConcurrency`, `TestTokenLimiterIsBounded` |
-| IP rules, country rules, bot rules | tested (country rules with a database generated in the test) | `TestIPRules`, `TestIPDenyRuleBlocks`, `TestGeoIP`, `TestBots` |
+| IP rules, country rules, bot rules | tested (country rules with a database generated in the test; the built-in database is checked by `tests/smoke.sh` and `TestBuiltinCountryDatabase`) | `TestIPRules`, `TestIPDenyRuleBlocks`, `TestGeoIP`, `TestBots` |
 | Sign-in in front of a site: basic auth, forward-auth | tested against a test auth server, not against Authelia or Authentik | `TestBasicAuth`, `TestForwardAuth` |
 | Security headers, CORS | tested | `TestSecurityHeadersAndCORS` |
 | CrowdSec decisions | tested against a test server that speaks the decision API, not against a real CrowdSec | `TestCrowdSecDecisions` |

@@ -894,8 +894,15 @@ func TestNotificationChannels(t *testing.T) {
 		Items  []map[string]any
 	}
 	r.call("GET", "/notifications", nil, &list)
-	if list.Unread != 4 {
-		t.Errorf("unread: %d", list.Unread)
+	// A machine whose disk is nearly full adds warnings of its own; they are not this test's.
+	own := 0
+	for _, it := range list.Items {
+		if it["kind"] != "system" {
+			own++
+		}
+	}
+	if own != 4 || list.Unread != len(list.Items) {
+		t.Errorf("unread: %d, of which %d from this test, want 4", list.Unread, own)
 	}
 	// A channel that is down is retried, then marked failed; the address is not echoed.
 	hook.Close()

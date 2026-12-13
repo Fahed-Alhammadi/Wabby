@@ -228,9 +228,11 @@ func TestAlerts(t *testing.T) {
 		return m
 	}
 	set(quiet)
+	// On a machine whose disk is nearly full the console has already warned about it at start.
+	before := len(notes())
 	r.m.alertTick(ctx)
-	if n := len(notes()); n != 0 {
-		t.Fatalf("%d notifications with every alert off: %v", n, notes())
+	if n := len(notes()); n != before {
+		t.Fatalf("%d new notifications with every alert off: %v", n-before, notes())
 	}
 
 	// Share of server errors in the last five minutes.

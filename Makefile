@@ -1,5 +1,5 @@
 # Common tasks. `make` builds everything into ./bin.
-VERSION ?= 0.4.0
+VERSION ?= 0.5.0
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 
@@ -23,7 +23,7 @@ lint:           ## the checks CI runs besides the tests
 	cd web && pnpm typecheck
 
 image:          ## build the container image locally
-	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) -t wabby:local .
+	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) --build-arg GEOIP_MONTH=$(shell date -u +%Y-%m) -t wabby:local .
 smoke:          ## container smoke test (needs `make image` first)
 	tests/smoke.sh wabby:local
 web-test: all   ## browser tests of the console (needs Google Chrome)

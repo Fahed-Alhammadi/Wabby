@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, Copy, Gauge, Globe2, Pencil, Plus, Save, SlidersHorizontal, Trash2, Upload, X } from 'lucide-react'
 import { del, get, put, upload } from '../api'
-import type { Profile, RateLimit, Res, Site } from '../api'
+import type { GeoInfo, Profile, RateLimit, Res, Site } from '../api'
 import { invalidateConfig, useAuth, useEngine, useList, useSave } from '../data'
 import { clone, countryName } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
@@ -176,7 +176,7 @@ function GeoDatabase() {
   const input = useRef<HTMLInputElement>(null)
   const [pct, setPct] = useState<number | null>(null)
   const engine = useEngine()
-  const q = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: any; geoipInstalled: boolean }>('/settings/engine') })
+  const q = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: any; geoipInstalled: boolean; geoip?: GeoInfo }>('/settings/engine') })
   const toggle = useMutation({ mutationFn: (on: boolean) => put('/settings/engine', { ...q.data!.settings, geoip: on }), onSuccess: () => (invalidateConfig(qc), toast('Saved to the draft. Publish to make it live.')), onError: (e) => toast(errText(e), 'bad') })
   const remove = useMutation({ mutationFn: () => del('/settings/geoip'), onSuccess: () => (invalidateConfig(qc), toast('Country database removed.')), onError: (e) => toast(errText(e), 'bad') })
   const send = async (f: File) => {
@@ -198,14 +198,20 @@ function GeoDatabase() {
         {(d) => (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              {d.geoipInstalled ? <Badge tone="ok">Installed</Badge> : <Badge tone="warn">Not installed</Badge>}
+              {d.geoipInstalled ? <Badge tone="ok">{d.geoip?.source === 'builtin' ? 'Built in' : d.geoip?.source === 'uploaded' ? 'Uploaded' : 'Installed'}</Badge> : <Badge tone="warn">Not installed</Badge>}
               {d.settings.geoip ? (engine.data?.status?.geoipLoaded ? <Badge tone="ok">In use by the engine</Badge> : <Badge tone="info">Switched on, publish to load it</Badge>) : <Badge tone="muted">Country lookup is off</Badge>}
             </div>
-            <p className="max-w-3xl text-[13px] text-muted">Wabby does not ship or download a database. Get a free one in .mmdb format (DB-IP “IP to Country Lite”, or MaxMind GeoLite2 Country with a free account) and upload it here. Lookups happen on this server; no address is sent anywhere.</p>
+            {d.geoip?.source === 'builtin' ? (
+              <p className="max-w-3xl text-[13px] text-muted">In use: the database that comes with Wabby, DB-IP “IP to Country Lite” from {d.geoip.built}. A newer one arrives with each Wabby update. <a className="text-primary-ink hover:underline" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a>. You can upload another database in .mmdb format (for example MaxMind GeoLite2 Country) to use that instead. Lookups happen on this server; no address is sent anywhere.</p>
+            ) : d.geoip?.source === 'uploaded' ? (
+              <p className="max-w-3xl text-[13px] text-muted">In use: the database you uploaded ({d.geoip.type}, from {d.geoip.built}). It is kept across updates.{d.geoip.builtinAvailable ? ' Remove it to go back to the one that comes with Wabby.' : ''} Lookups happen on this server; no address is sent anywhere.</p>
+            ) : (
+              <p className="max-w-3xl text-[13px] text-muted">This installation has no country database. Get a free one in .mmdb format (DB-IP “IP to Country Lite”, or MaxMind GeoLite2 Country with a free account) and upload it here. Lookups happen on this server; no address is sent anywhere.</p>
+            )}
             <div className="flex flex-wrap gap-2">
-              {isAdmin ? <><input ref={input} type="file" accept=".mmdb" hidden onChange={(e) => e.target.files?.[0] && send(e.target.files[0])} /><Button icon={Upload} busy={pct !== null} onClick={() => input.current?.click()}>{pct !== null ? `${pct}%` : d.geoipInstalled ? 'Replace database' : 'Upload database'}</Button></> : null}
+              {isAdmin ? <><input ref={input} type="file" accept=".mmdb" hidden onChange={(e) => e.target.files?.[0] && send(e.target.files[0])} /><Button icon={Upload} busy={pct !== null} onClick={() => input.current?.click()}>{pct !== null ? `${pct}%` : d.geoip?.source === 'builtin' ? 'Upload another database' : d.geoipInstalled ? 'Replace database' : 'Upload database'}</Button></> : null}
               {canWrite && d.geoipInstalled ? <Button busy={toggle.isPending} onClick={() => toggle.mutate(!d.settings.geoip)}>{d.settings.geoip ? 'Switch country lookup off' : 'Switch country lookup on'}</Button> : null}
-              {isAdmin && d.geoipInstalled && !d.settings.geoip ? <Button variant="danger" icon={Trash2} busy={remove.isPending} onClick={() => remove.mutate()}>Remove</Button> : null}
+              {isAdmin && d.geoipInstalled && d.geoip?.source !== 'builtin' && (!d.settings.geoip || d.geoip?.builtinAvailable) ? <Button variant="danger" icon={Trash2} busy={remove.isPending} onClick={() => remove.mutate()}>Remove</Button> : null}
             </div>
           </div>
         )}

@@ -13,7 +13,7 @@ Wabby is its own engine. It does not embed, fork or drive Nginx, Caddy, Traefik,
 | ACME | lego | Mature, all challenge types, many DNS providers available later |
 | Web application firewall | Coraza with the OWASP Core Rule Set | The rules are the value; writing our own would be worse |
 | Database | modernc.org/sqlite | Pure Go, so images build without a C toolchain and stay small |
-| Country lookup | maxminddb-golang | Reads the common `.mmdb` format; the database itself is the user's |
+| Country lookup | maxminddb-golang | Reads the common `.mmdb` format. Since 0.5.0 the image carries DB-IP "IP to Country Lite" (CC BY 4.0, Fahed asked); an uploaded database replaces it |
 | Passwords and keys | golang.org/x/crypto (Argon2id, scrypt) and the standard library (AES-GCM) | Standard primitives |
 
 ## Written in-house

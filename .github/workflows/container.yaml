@@ -33,6 +33,8 @@ jobs:
         run: |
           echo "version=${REF#v}" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          # The month picks the release of the built-in country database and renews its cached layer.
+          echo "geoip=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
 
       # The image is pushed by digest first, without a tag. Tags are added only after the smoke test.
       - name: Build the candidate
@@ -45,6 +47,7 @@ jobs:
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             BUILD=${{ steps.version.outputs.build }}
+            GEOIP_MONTH=${{ steps.version.outputs.geoip }}
           outputs: type=image,name=ghcr.io/fahed-alhammadi/wabby,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=wabby
           cache-to: type=gha,mode=max,scope=wabby

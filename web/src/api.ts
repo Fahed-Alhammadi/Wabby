@@ -194,6 +194,7 @@ export type Certificate = {
 export type Job = { id: string; kind: string; status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message: string; log?: string; targetId: string; author: string; createdAt: string; startedAt: string; finishedAt: string }
 export type Revision = { id: number; name: string; createdAt: string; author: string; comment: string; status: string; error?: string; appliedAt?: string; warnings: string[]; active: boolean }
 export type DiffEntry = { kind: string; label: string; id: string; name: string; change: 'added' | 'removed' | 'changed'; before: string; after: string; note?: string }
+export type GeoInfo = { installed: boolean; source: '' | 'builtin' | 'uploaded'; builtinAvailable: boolean; type?: string; built?: string }
 export type UpstreamStatus = { poolId: string; upstreamId: string; url: string; healthy: boolean; checked: boolean; lastCheck: string; lastChange: string; lastError?: string; latencyMs: number; active: number; fails: number; requests: number; failures: number; draining: boolean; backup: boolean; history?: boolean[] }
 export type EngineStatus = {
   version: string; startedAt: string; revision: string; appliedAt: string; sites: number

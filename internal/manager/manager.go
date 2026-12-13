@@ -21,12 +21,14 @@ import (
 
 // Options is everything the console needs before it can read its own settings.
 type Options struct {
-	Addr           string // where the console listens, for example ":8080"
-	DataDir        string // database, master key, backups
-	SitesDir       string // website files; the engine sees the same folder under the same path
-	MountsDir      string // folders the user mounted read-only for the engine
-	ControlSocket  string // the engine's private socket
-	LogDir         string // the engine's log folder (read-only use)
+	Addr          string // where the console listens, for example ":8080"
+	DataDir       string // database, master key, backups
+	SitesDir      string // website files; the engine sees the same folder under the same path
+	MountsDir     string // folders the user mounted read-only for the engine
+	ControlSocket string // the engine's private socket
+	LogDir        string // the engine's log folder (read-only use)
+	// BuiltinGeoIP is the country database that comes with the image; empty when there is none.
+	BuiltinGeoIP   string
 	AdminUsername  string // first administrator, used only while no user exists
 	AdminPassword  string
 	TrustedProxies []string // CIDR ranges of reverse proxies in front of the console
@@ -144,6 +146,7 @@ func New(opt Options) (*Manager, error) {
 		return nil, err
 	}
 	m.adoptBackupFiles(ctx)
+	m.installGeoIP()
 	m.buildRoutes()
 	return m, nil
 }

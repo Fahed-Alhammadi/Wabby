@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.2.6. Last checked: 13 December 2026.
+Version 0.2.7. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -28,6 +28,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
 | Maintenance mode and error pages for 502/503/504 | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`. Seen by hand in a browser. |
 | Admin credentials from a file (`_FILE`, Docker secrets) | tested | `tests/smoke.sh`: a root-only file in a hardened container, sign-in with it, both set refused, missing file refused. By hand: a file only PUID can read, and a Windows line ending. Not tried with Swarm secrets. |
+| Ports 80 and 443 inside the container, old ports kept | tested | `tests/smoke.sh` on 13 December 2026: the hardened container (PUID, no capabilities) serves a website on 80 and 443, and still answers on 8080 and 8443. `TestSeveralListenAddresses`: every address that opens serves, a busy one is skipped. HTTP/3 on UDP 443 was not requested by a client in the test. Not tried on Podman or with host networking. |
 | HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
 | Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |

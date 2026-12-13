@@ -13,3 +13,4 @@ Short records of decisions that are expensive to change. Add a new numbered file
 | [0007](0007-secrets.md) | Secrets are encrypted with a key Wabby creates itself |
 | [0008](0008-container-user.md) | Containers start as root and drop to PUID:PGID |
 | [0009](0009-one-container.md) | One container runs both programs |
+| [0010](0010-ports.md) | The container listens on 80 and 443, and still on 8080 and 8443 |

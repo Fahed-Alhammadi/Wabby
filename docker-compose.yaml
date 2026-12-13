@@ -4,9 +4,9 @@ services:
     container_name: wabby
     restart: unless-stopped
     ports:
-      - "80:8080"                   # HTTP
-      - "443:8443"                  # HTTPS
-      - "443:8443/udp"              # HTTP/3; remove this line if you do not want it
+      - "80:80"                     # HTTP
+      - "443:443"                   # HTTPS
+      - "443:443/udp"               # HTTP/3; remove this line if you do not want it
       - "8090:8090"                 # the web interface; only on this machine: "127.0.0.1:8090:8090"
     env_file: .env
     volumes:

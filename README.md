@@ -149,9 +149,9 @@ services:
   wabby:
     image: ghcr.io/fahed-alhammadi/wabby:latest
     ports:
-      - "80:8080"                   # HTTP
-      - "443:8443"                  # HTTPS
-      - "443:8443/udp"              # HTTP/3
+      - "80:80"                     # HTTP
+      - "443:443"                   # HTTPS
+      - "443:443/udp"               # HTTP/3
       - "8090:8090"                 # the web interface
     env_file: .env
     volumes:
@@ -231,7 +231,11 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.6`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.7`.
+
+**Ports since 0.2.7.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"` and
+`"443:443"`. A compose file from before, with `"80:8080"` and `"443:8443"`, keeps working: the old ports are still
+open inside the container. Change the lines when you like; there is no hurry.
 
 ## Backup and restore
 

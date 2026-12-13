@@ -10,6 +10,18 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.2.7 (2026-12-13)
+
+**The port lines are now the usual `"80:80"` and `"443:443"`.** Nothing to do before updating: your compose file
+keeps working as it is.
+
+- Inside the container Wabby listens on 80 and 443 (and UDP 443 for HTTP/3). The example compose file maps
+  `"80:80"`, `"443:443"` and `"443:443/udp"`.
+- It still listens on 8080 and 8443, so a compose file with `"80:8080"` and `"443:8443"` works after the update.
+  Change the lines when you like.
+- No extra permission is needed: Docker lets a container open ports below 1024. Where a runtime does not, Wabby
+  says so in its log and serves on 8080 and 8443 as before.
+
 ## 0.2.6 (2026-12-13)
 
 **Website folders carry the website's name, a whole folder can be uploaded, and the console works behind Wabby itself.** Nothing to do before updating.

@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -253,23 +254,25 @@ func (e *Engine) Start() error {
 			ErrorLog: errLog, ConnState: connState}
 	}
 	if e.opt.HTTPAddr != "" {
-		ln, err := net.Listen("tcp", e.opt.HTTPAddr)
+		lns, err := e.listenAll("http", e.opt.HTTPAddr)
 		if err != nil {
 			return fmt.Errorf("cannot listen for HTTP on %s: %v", e.opt.HTTPAddr, err)
 		}
 		e.httpSrv = mk()
-		e.setListener("http", ln.Addr().String(), nil)
-		go e.httpSrv.Serve(&limitListener{Listener: ln, e: e})
+		for _, ln := range lns {
+			go e.httpSrv.Serve(&limitListener{Listener: ln, e: e})
+		}
 	}
 	if e.opt.HTTPSAddr != "" {
-		ln, err := net.Listen("tcp", e.opt.HTTPSAddr)
+		lns, err := e.listenAll("https", e.opt.HTTPSAddr)
 		if err != nil {
 			return fmt.Errorf("cannot listen for HTTPS on %s: %v", e.opt.HTTPSAddr, err)
 		}
 		e.httpsSrv = mk()
 		e.httpsSrv.TLSConfig = e.tlsConfig()
-		e.setListener("https", ln.Addr().String(), nil)
-		go e.httpsSrv.ServeTLS(&limitListener{Listener: ln, e: e}, "", "")
+		for _, ln := range lns {
+			go e.httpsSrv.ServeTLS(&limitListener{Listener: ln, e: e}, "", "")
+		}
 	}
 	snap := e.rt.Load().snap
 	for _, w := range e.streams.reconcile(snap.Streams) {
@@ -284,6 +287,56 @@ func (e *Engine) Start() error {
 		}
 	}
 	return nil
+}
+
+// listenAll opens every address of a comma-separated list. The container image listens on the
+// usual ports (80, 443) and on the ones older compose files map (8080, 8443), so it is enough
+// that one of them opens: the others are reported and skipped. The first that opens is listed
+// under name, the rest as name-2, name-3.
+func (e *Engine) listenAll(name, addrs string) ([]net.Listener, error) {
+	var out []net.Listener
+	var first error
+	for _, addr := range strings.Split(addrs, ",") {
+		if addr = strings.TrimSpace(addr); addr == "" {
+			continue
+		}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			e.log.Warn("cannot listen, skipping this address", "for", name, "address", addr, "error", err.Error())
+			continue
+		}
+		key := name
+		if len(out) > 0 {
+			key = fmt.Sprintf("%s-%d", name, len(out)+1)
+		}
+		e.setListener(key, ln.Addr().String(), nil)
+		out = append(out, ln)
+	}
+	if len(out) == 0 {
+		if first == nil {
+			first = errors.New("no address given")
+		}
+		return nil, first
+	}
+	return out, nil
+}
+
+// listenerAddrs lists the bound addresses of name and its numbered companions, in order.
+func (e *Engine) listenerAddrsLocked(name string) []string {
+	out := []string{}
+	if st, ok := e.listeners[name]; ok && st.Address != "" {
+		out = append(out, st.Address)
+	}
+	for i := 2; ; i++ {
+		st, ok := e.listeners[fmt.Sprintf("%s-%d", name, i)]
+		if !ok {
+			return out
+		}
+		out = append(out, st.Address)
+	}
 }
 
 func (e *Engine) setListener(name, addr string, err error) {

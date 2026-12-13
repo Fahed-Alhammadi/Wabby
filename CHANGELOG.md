@@ -12,6 +12,8 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## 0.2.4 (2026-12-13)
 
+**Fixes found on a real server.** Nothing to do before updating.
+
 - **A new website uses a certificate you already have.** If a valid certificate under Certificates covers the
   website's names (for example a wildcard), the wizard chooses it and requests nothing new. The choice
   "My own certificate" is now called "An existing certificate", and the form says which one will be used.

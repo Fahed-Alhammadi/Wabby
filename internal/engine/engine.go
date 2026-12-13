@@ -289,9 +289,8 @@ func (e *Engine) Start() error {
 	return nil
 }
 
-// listenAll opens every address of a comma-separated list. The container image listens on the
-// usual ports (80, 443) and on the ones older compose files map (8080, 8443), so it is enough
-// that one of them opens: the others are reported and skipped. The first that opens is listed
+// listenAll opens every address of a comma-separated list. It is enough that one of them
+// opens: the others are reported and skipped. The first that opens is listed
 // under name, the rest as name-2, name-3.
 func (e *Engine) listenAll(name, addrs string) ([]net.Listener, error) {
 	var out []net.Listener

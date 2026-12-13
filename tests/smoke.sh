@@ -150,7 +150,7 @@ missing=$?
 set -e
 [ "$both" = 64 ] || fail "a password and a password file together were not refused (exit $both)"
 [ "$missing" = 1 ] || fail "a password file that does not exist was not refused (exit $missing)"
-# This container also maps the ports of releases before 0.2.7 (8080, 8443), checked further down.
+# This container also maps the ports of releases before 0.2.7 (8080, 8443): they must be closed, checked further down.
 docker run -d --name "$NAME-secret" "${hardened[@]}" -p "127.0.0.1:$CONSOLE2:8090" \
     -p "127.0.0.1:$OLDHTTP:8080" -p "127.0.0.1:$OLDHTTPS:8443" -v "$NAME-secret:/run/secrets:ro" \
     -e PUID=1000 -e PGID=1000 -e WABBY_ADMIN_USERNAME=admin \
@@ -166,12 +166,10 @@ if grep -q '^WABBY_ADMIN_' <<<"$penv"; then
     fail "process 1 still has the administrator's credentials or the file path in its environment"
 fi
 
-step "A compose file from before 0.2.7 (ports 8080 and 8443) still reaches the engine"
-# No website is published in this container: the engine's own 404 carries its request id.
-old="$(curl -sS -m 5 -D - -o /dev/null "http://127.0.0.1:$OLDHTTP/")"
-grep -qi '^x-request-id:' <<<"$old" || fail "the engine does not answer on the old HTTP port 8080: $old"
-# Without a certificate the engine ends the handshake itself; a closed port would refuse the connection.
-olds="$(curl -sS -k -m 5 -o /dev/null "https://127.0.0.1:$OLDHTTPS/" 2>&1 || true)"
-if grep -qi 'refused\|timed out\|reset by peer' <<<"$olds"; then fail "the old HTTPS port 8443 is not open: $olds"; fi
+step "The ports of releases before 0.2.7 (8080 and 8443) are closed"
+if curl -sS -m 5 -o /dev/null "http://127.0.0.1:$OLDHTTP/" 2>/dev/null; then fail "the engine still answers on the old HTTP port 8080"; fi
+listening="$(docker exec "$NAME-secret" wabby-entrypoint sh -c "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null" | awk '$4 == "0A" {print $2}')"
+if grep -qiE ':(1F90|20FB)$' <<<"$listening"; then fail "something in the container still listens on 8080 or 8443"; fi
+grep -qiE ':0050$' <<<"$listening" || fail "could not read the listening ports of the container: $listening"
 
 printf '\nSmoke test passed.\n'

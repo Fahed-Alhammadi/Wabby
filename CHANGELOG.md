@@ -10,6 +10,20 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.4.0 (2026-12-13)
+
+**The old ports 8080 and 8443 are closed. Wabby listens on 80 and 443 only.**
+
+**Before you update:** open your `docker-compose.yaml` and look at the `ports` lines. If they read `"80:8080"`,
+`"443:8443"` or `"443:8443/udp"` (a file from before 0.2.7), change them to `"80:80"`, `"443:443"` and
+`"443:443/udp"`. If you do not, your websites stop answering after the update. A file that already reads `"80:80"`
+and `"443:443"` needs nothing.
+
+- Inside the container the engine no longer listens on 8080 and 8443. Health checks, Listeners shows one HTTP and
+  one HTTPS address.
+- Where a container may not open ports below 1024 (host networking, some other runtimes) the engine used to fall
+  back to the old ports. Now set `WABBY_HTTP_ADDR=:8080` and `WABBY_HTTPS_ADDR=:8443` in `.env` yourself.
+
 ## 0.3.2 (2026-12-13)
 
 **Upstreams no longer read as up when the app is not running.**

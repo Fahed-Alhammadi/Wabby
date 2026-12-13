@@ -17,7 +17,7 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/internal/manager/webui/dist ./internal/manager/webui/dist
-ARG VERSION=0.3.2
+ARG VERSION=0.4.0
 ARG BUILD=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=${VERSION} -X github.com/fahed-alhammadi/wabby/internal/version.Build=${BUILD}" \
@@ -36,15 +36,14 @@ RUN for name in wabby wabby-engine wabby-console wabby-cli; do \
 # Internal defaults. Nothing here needs changing in docker-compose.yaml.
 ENV HOME=/tmp \
     WABBY_OWN_DIRS="/data /sites /run/wabby" \
-    WABBY_HTTP_ADDR=:80,:8080 \
-    WABBY_HTTPS_ADDR=:443,:8443 \
+    WABBY_HTTP_ADDR=:80 \
+    WABBY_HTTPS_ADDR=:443 \
     WABBY_PUBLIC_HTTPS_PORT=443 \
     WABBY_CONSOLE_ADDR=:8090 \
     GIT_TERMINAL_PROMPT=0 \
     GIT_CONFIG_NOSYSTEM=1
 VOLUME ["/data", "/sites"]
-# 8080 and 8443 are the ports of releases before 0.2.7; compose files written for them keep working.
-EXPOSE 80 443 443/udp 8080 8443 8443/udp 8090
+EXPOSE 80 443 443/udp 8090
 HEALTHCHECK --interval=15s --timeout=10s --start-period=15s --retries=3 CMD ["wabby", "healthcheck"]
 ENTRYPOINT ["wabby-entrypoint"]
 CMD ["wabby"]

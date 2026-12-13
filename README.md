@@ -231,11 +231,11 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.3.2`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.4.0`.
 
-**Ports since 0.2.7.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"` and
-`"443:443"`. A compose file from before, with `"80:8080"` and `"443:8443"`, keeps working: the old ports are still
-open inside the container. Change the lines when you like; there is no hurry.
+**Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
+`"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
+closed since 0.4.0: change the lines before you update, or your websites stop answering.
 
 ## Backup and restore
 

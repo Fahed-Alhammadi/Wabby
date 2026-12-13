@@ -97,7 +97,7 @@ Run by hand against a running console on 13 December 2026: `status`, `validate`,
 - websites are served again after the container restarts
 - `wabby-console reset-password` through `docker exec`
 
-Only linux/arm64 was run. The release workflow also builds linux/amd64; that image has not been started yet.
+Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
@@ -105,4 +105,11 @@ Listed in the README under Known limitations: DNS providers other than Cloudflar
 
 ## CI and release
 
-The workflows in `.github/workflows` have never run: the project has no GitHub repository yet. Their YAML parses and the commands in `ci.yaml` were run locally with the results above. `container.yaml` (multi-architecture build, SBOM, provenance, tag promotion) and `pages.yaml` are unproven until the first push and the first tag.
+First run on 13 December 2026, after the repository was created:
+
+- `ci.yaml`: passed on the first push (Go tests with the race detector, the web build, compose check, shellcheck, image build and the container smoke test on linux/amd64).
+- `pages.yaml`: published the website.
+- `container.yaml`: tag `v0.1.0` built linux/amd64 and linux/arm64 with SBOM and provenance, ran the smoke test on the candidate and gave it the tags `0.1.0`, `0.1`, `0` and `latest`. The image can be pulled without signing in.
+- The published image `ghcr.io/fahed-alhammadi/wabby:0.1.0` was pulled from GHCR on a Mac (linux/arm64) and passed `tests/smoke.sh`.
+
+A later CI run found a data race: a request finishing during shutdown could log after the access logger was closed. Fixed, with `TestAccessLoggerLogAfterClose`.

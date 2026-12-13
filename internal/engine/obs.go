@@ -117,6 +117,12 @@ type accessLogger struct {
 	head int
 	full bool
 	done chan struct{}
+
+	// closeMu lets close wait for entries that are being queued. A request that is still
+	// running when the engine shuts down logs after close; that entry is dropped, never sent
+	// on the closed queue.
+	closeMu sync.RWMutex
+	closed  bool
 }
 
 const logRingSize = 4096
@@ -153,6 +159,11 @@ func (l *accessLogger) log(e control.LogEntry) {
 	if !l.enabled.Load() {
 		return
 	}
+	l.closeMu.RLock()
+	defer l.closeMu.RUnlock()
+	if l.closed {
+		return
+	}
 	e.Seq = l.seq.Add(1)
 	select {
 	case l.queue <- e:
@@ -185,7 +196,14 @@ func (l *accessLogger) after(seq uint64, limit int) []control.LogEntry {
 }
 
 func (l *accessLogger) close() {
+	l.closeMu.Lock()
+	if l.closed {
+		l.closeMu.Unlock()
+		return
+	}
+	l.closed = true
 	close(l.queue)
+	l.closeMu.Unlock()
 	<-l.done
 	l.file.close()
 }

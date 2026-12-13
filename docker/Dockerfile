@@ -2,9 +2,10 @@
 # They run as two separate processes, started and kept running by `wabby` (cmd/wabby).
 FROM node:24-alpine AS web
 WORKDIR /src/web
-RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+# pnpm in the version package.json names ("packageManager"). Installed with npm, because newer
+# Node images no longer include corepack.
+RUN npm install -g "$(node -p "require('./package.json').packageManager")" && pnpm install --frozen-lockfile
 COPY web ./
 # vite.config.ts writes the build to ../internal/manager/webui/dist
 RUN pnpm build

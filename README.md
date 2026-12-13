@@ -6,7 +6,7 @@ Wabby is a self-hosted web server, reverse proxy and security gateway with a web
 
 It is its own engine, written in Go. It is not a front end for Nginx, Caddy or Traefik.
 
-[Website](https://fahed-alhammadi.github.io/wabby/) · [Screenshots](#screenshots) · [Install](#install) · [Known limitations](#known-limitations)
+[Website](https://fahed-alhammadi.github.io/Wabby/) · [Screenshots](#screenshots) · [Install](#install) · [Known limitations](#known-limitations)
 
 ![The Wabby dashboard](screenshots/web/01-dashboard.png)
 
@@ -66,8 +66,8 @@ You need Docker with the Compose plugin on a Linux server (or any machine for a 
 
    ```bash
    mkdir wabby && cd wabby
-   curl -fsSLO https://raw.githubusercontent.com/fahed-alhammadi/wabby/main/docker-compose.yaml
-   curl -fsSL -o .env https://raw.githubusercontent.com/fahed-alhammadi/wabby/main/.env.example
+   curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/docker-compose.yaml
+   curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/.env.example
    ```
 
 2. Edit `.env`. Set your own administrator password (12 characters or more). Wabby does not start with the example password.

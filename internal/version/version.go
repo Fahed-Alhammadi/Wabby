@@ -12,8 +12,8 @@ const Copyright = "© 2026 Fahed Alhammadi. All rights reserved."
 
 // Links shown on the About screen. They point to the public project pages.
 const (
-	Website  = "https://fahed-alhammadi.github.io/wabby/"
+	Website  = "https://fahed-alhammadi.github.io/Wabby/"
 	Help     = "https://github.com/fahed-alhammadi/wabby#readme"
 	Feedback = "https://github.com/fahed-alhammadi/wabby/issues"
-	Privacy  = "https://fahed-alhammadi.github.io/wabby/privacy.html"
+	Privacy  = "https://fahed-alhammadi.github.io/Wabby/privacy.html"
 )

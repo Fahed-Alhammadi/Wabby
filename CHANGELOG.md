@@ -10,7 +10,7 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
-## Unreleased
+## 0.2.4 (2026-12-13)
 
 - **A new website uses a certificate you already have.** If a valid certificate under Certificates covers the
   website's names (for example a wildcard), the wizard chooses it and requests nothing new. The choice

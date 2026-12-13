@@ -230,7 +230,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.3`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.2.4`.
 
 ## Backup and restore
 

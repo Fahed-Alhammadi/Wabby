@@ -27,6 +27,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
 | Maintenance mode and error pages for 502/503/504 | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`. Seen by hand in a browser. |
+| Admin credentials from a file (`_FILE`, Docker secrets) | tested | `tests/smoke.sh`: a root-only file in a hardened container, sign-in with it, both set refused, missing file refused. By hand: a file only PUID can read, and a Windows line ending. Not tried with Swarm secrets. |
 | HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
 | Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |

@@ -10,6 +10,14 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**Docker secrets.** Nothing to do before updating.
+
+- `WABBY_ADMIN_PASSWORD_FILE` and `WABBY_ADMIN_USERNAME_FILE` read the value from a file such as `/run/secrets/…`.
+  The container reads the file before switching to `PUID`, so a secret only root can read works; a file only the
+  `PUID` user can read works too. Setting a variable and its `_FILE` together is refused.
+
 ## 0.2.1 (2026-12-13)
 
 **Library updates for security advisories.** Nothing to do before updating.

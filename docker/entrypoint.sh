@@ -19,6 +19,37 @@ set -eu
 if [ "$$" != "1" ]; then
     unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD
 fi
+# WABBY_ADMIN_USERNAME_FILE and WABBY_ADMIN_PASSWORD_FILE (Docker and Compose secrets): read the file
+# here, while still root, so a secret only root can read still works after the switch to PUID.
+# Only at the start of the container; a health check or `docker exec` never needs the credentials.
+if [ "$$" = "1" ]; then
+    cr=$(printf '\r')
+    for name in WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD; do
+        eval "file=\${${name}_FILE:-}"
+        [ -n "$file" ] || continue
+        eval "value=\${${name}:-}"
+        if [ -n "$value" ]; then
+            echo "wabby: set either $name or ${name}_FILE, not both" >&2
+            exit 64
+        fi
+        if ! value=$(cat -- "$file" 2>/dev/null); then
+            # Root has no capabilities left to read another user's private file: try as PUID:PGID.
+            if [ "$(id -u)" != "0" ] ||
+                ! value=$(setpriv --reuid="${PUID:-1000}" --regid="${PGID:-1000}" --clear-groups cat -- "$file" 2>/dev/null); then
+                echo "wabby: ${name}_FILE: cannot read $file (it must be readable by root or by PUID:PGID)" >&2
+                exit 1
+            fi
+        fi
+        value=${value%"$cr"}
+        if [ -z "$value" ]; then
+            echo "wabby: ${name}_FILE: $file is empty" >&2
+            exit 64
+        fi
+        export "$name=$value"
+    done
+    unset cr file value name
+fi
+unset WABBY_ADMIN_USERNAME_FILE WABBY_ADMIN_PASSWORD_FILE
 case "${1:-}" in
     wabby-engine | */wabby-engine) unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD ;;
 esac

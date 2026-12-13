@@ -170,12 +170,36 @@ services:
 
 Everything else is set in the web interface and applies without a restart: session length, lockout, upload size, retention, alerts, backups, the Let's Encrypt account, single sign-on. Engine options (trusted proxies, HTTP/3, limits, access log) are part of the configuration you publish.
 
-`.env` only has two optional lines:
+`.env` only has a few optional lines:
 
 | Variable | Meaning |
 | --- | --- |
+| `WABBY_ADMIN_PASSWORD_FILE`, `WABBY_ADMIN_USERNAME_FILE` | A file to read the administrator's password or name from. See [Docker secrets](#docker-secrets). |
 | `WABBY_TRUSTED_PROXIES` | Address ranges of a reverse proxy in front of the console, so it reads the right visitor address. |
 | `WABBY_LOG_LEVEL` | `debug`, `info`, `warn` or `error` for `docker logs`. |
+
+### Docker secrets
+
+To keep the administrator's password out of `.env`, put it in a file and tell Wabby where the file is:
+
+```yaml
+services:
+  wabby:
+    environment:
+      WABBY_ADMIN_PASSWORD_FILE: /run/secrets/wabby_admin_password
+    secrets:
+      - wabby_admin_password
+
+secrets:
+  wabby_admin_password:
+    file: ./wabby_admin_password.txt
+```
+
+- Remove `WABBY_ADMIN_PASSWORD` from `.env`. Wabby refuses to start when both are set.
+- The file holds the password on one line. It must be readable by root or by `PUID:PGID`, for example
+  `chmod 600` and owned by the `PUID` user.
+- `WABBY_ADMIN_USERNAME_FILE` works the same way for the name.
+- The password is only used to create the first administrator. After that, change it in the console.
 
 ## Everyday use
 

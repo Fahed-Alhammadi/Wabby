@@ -12,7 +12,7 @@ NAME=wabby-smoke
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 PROJECT=wabby-smoke
-HTTP=18180 HTTPS=18543 CONSOLE=18190
+HTTP=18180 HTTPS=18543 CONSOLE=18190 CONSOLE2=18191
 BASE="http://127.0.0.1:$CONSOLE"
 PASSWORD="smoke-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 
@@ -21,6 +21,8 @@ cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then compose logs --tail 40 || true; fi
     compose down -v >/dev/null 2>&1 || true
+    docker rm -f "$NAME-secret" >/dev/null 2>&1 || true
+    docker volume rm "$NAME-secret" >/dev/null 2>&1 || true
     rm -rf -- "$WORK"
     exit "$status"
 }
@@ -130,5 +132,36 @@ NEW="reset-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\n' "$NEW" | docker exec -i "$NAME" wabby-console reset-password admin >/dev/null
 curl -fsS -o /dev/null -H 'Content-Type: application/json' -H "Origin: $BASE" \
     -d "{\"username\":\"admin\",\"password\":\"$NEW\"}" "$BASE/api/v1/auth/login" || fail "sign-in with the reset password failed"
+
+step "The administrator's password from a secret file (WABBY_ADMIN_PASSWORD_FILE)"
+compose down -v >/dev/null
+hardened=(--security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID)
+SECRET="secret-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+# The file is written into a volume as root, readable by root only, like a Docker secret.
+docker volume create "$NAME-secret" >/dev/null
+printf '%s\n' "$SECRET" | docker run --rm -i -v "$NAME-secret:/run/secrets" --entrypoint sh "$IMAGE" \
+    -c 'umask 077 && cat > /run/secrets/admin_password'
+set +e
+docker run --rm "${hardened[@]}" -v "$NAME-secret:/run/secrets:ro" -e WABBY_ADMIN_PASSWORD=x \
+    -e WABBY_ADMIN_PASSWORD_FILE=/run/secrets/admin_password "$IMAGE" >/dev/null 2>&1
+both=$?
+docker run --rm "${hardened[@]}" -e WABBY_ADMIN_PASSWORD_FILE=/run/secrets/missing "$IMAGE" >/dev/null 2>&1
+missing=$?
+set -e
+[ "$both" = 64 ] || fail "a password and a password file together were not refused (exit $both)"
+[ "$missing" = 1 ] || fail "a password file that does not exist was not refused (exit $missing)"
+docker run -d --name "$NAME-secret" "${hardened[@]}" -p "127.0.0.1:$CONSOLE2:8090" -v "$NAME-secret:/run/secrets:ro" \
+    -e PUID=1000 -e PGID=1000 -e WABBY_ADMIN_USERNAME=admin \
+    -e WABBY_ADMIN_PASSWORD_FILE=/run/secrets/admin_password "$IMAGE" >/dev/null
+BASE2="http://127.0.0.1:$CONSOLE2"
+ready2() { local s; s="$(curl -fsS "$BASE2/api/v1/system/state")" && ! grep -q '"setup"' <<<"$s"; }
+wait_for 40 ready2
+curl -fsS -o /dev/null -H 'Content-Type: application/json' -H "Origin: $BASE2" \
+    -d "{\"username\":\"admin\",\"password\":\"$SECRET\"}" "$BASE2/api/v1/auth/login" || fail "sign-in with the password from the file failed"
+penv="$(docker exec "$NAME-secret" wabby-entrypoint sh -c "tr '\\0' '\\n' < /proc/1/environ")"
+grep -q '^PUID=' <<<"$penv" || fail "could not read the environment of process 1"
+if grep -q '^WABBY_ADMIN_' <<<"$penv"; then
+    fail "process 1 still has the administrator's credentials or the file path in its environment"
+fi
 
 printf '\nSmoke test passed.\n'

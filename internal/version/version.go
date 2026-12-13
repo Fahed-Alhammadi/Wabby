@@ -2,7 +2,7 @@
 package version
 
 // Version is the release number, for example "0.1.0".
-var Version = "0.1.0"
+var Version = "0.1.1"
 
 // Build identifies the exact build (a short commit hash or CI run), shown in About.
 var Build = "dev"

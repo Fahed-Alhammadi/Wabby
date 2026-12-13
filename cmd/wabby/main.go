@@ -56,10 +56,24 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	// The first administrator's credentials arrive in the environment (from .env). Every process
+	// of the same user can read a process's starting environment, and the engine faces the
+	// internet. So this program starts itself again with the credentials taken out of the
+	// environment, and from then on hands them to the console alone, on a pipe.
 	env := os.Environ()
-	programs := []launcher.Program{
-		{Name: "wabby-engine", Path: engine, Env: launcher.WithoutAdmin(env)},
-		{Name: "wabby-console", Path: console, Env: env},
+	clean := launcher.WithoutAdmin(env)
+	admin, viaPipe := launcher.ReadBootstrap()
+	if !viaPipe {
+		if u, p := os.Getenv("WABBY_ADMIN_USERNAME"), os.Getenv("WABBY_ADMIN_PASSWORD"); u != "" || p != "" {
+			err := launcher.Reexec(self, os.Args, clean, launcher.EncodeAdmin(u, p))
+			log.Warn("could not take the administrator's credentials out of the environment; continuing with them in it", "error", err)
+		}
+	}
+	programs := []launcher.Program{{Name: "wabby-engine", Path: engine, Env: clean}}
+	if viaPipe {
+		programs = append(programs, launcher.Program{Name: "wabby-console", Path: console, Env: clean, Input: admin})
+	} else {
+		programs = append(programs, launcher.Program{Name: "wabby-console", Path: console, Env: env})
 	}
 	// Docker waits 10 seconds after `docker stop` before it ends the container by force.
 	if err := launcher.Run(ctx, log, programs, 8*time.Second); err != nil {

@@ -164,9 +164,30 @@ func (h *fastcgiHandler) run(w http.ResponseWriter, r *http.Request, script, pat
 		if strings.EqualFold(k, "Proxy") || strings.EqualFold(k, "Content-Length") || strings.EqualFold(k, "Content-Type") {
 			continue
 		}
+		// What the client says about where it comes from is not passed on; see below.
+		switch http.CanonicalHeaderKey(k) {
+		case "Forwarded", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip":
+			continue
+		}
 		env["HTTP_"+strings.ToUpper(strings.ReplaceAll(k, "-", "_"))] = strings.Join(vs, ", ")
 	}
 	env["HTTP_HOST"] = r.Host
+	// The forwarding headers are rebuilt from what the engine itself knows, as for a proxied
+	// request. An earlier chain is kept only when it came from a trusted proxy.
+	peer := peerAddr(r.RemoteAddr).String()
+	if prior := r.Header.Values("X-Forwarded-For"); info.PeerTrusted && len(prior) > 0 {
+		env["HTTP_X_FORWARDED_FOR"] = strings.Join(prior, ", ") + ", " + peer
+	} else {
+		env["HTTP_X_FORWARDED_FOR"] = peer
+	}
+	env["HTTP_X_FORWARDED_PROTO"] = "http"
+	if info.HTTPS {
+		env["HTTP_X_FORWARDED_PROTO"] = "https"
+	}
+	env["HTTP_X_FORWARDED_HOST"] = r.Host
+	if info.ClientIP.IsValid() {
+		env["HTTP_X_REAL_IP"] = info.ClientIP.String()
+	}
 	for k, v := range h.cfg.Env {
 		env[k] = v
 	}

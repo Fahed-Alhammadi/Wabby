@@ -355,17 +355,41 @@ func totpCode(secret string, t time.Time) string {
 }
 
 func totpValid(secret, code string) bool {
+	_, ok := totpStep(secret, code)
+	return ok
+}
+
+// totpStep also returns the 30-second step the code belongs to (the newest one that matches).
+func totpStep(secret, code string) (step int64, ok bool) {
 	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
 	if len(code) != 6 {
-		return false
+		return 0, false
 	}
-	ok := false
+	now := time.Now()
 	for _, d := range []time.Duration{-30 * time.Second, 0, 30 * time.Second} {
-		if subtle.ConstantTimeCompare([]byte(totpCode(secret, time.Now().Add(d))), []byte(code)) == 1 {
-			ok = true
+		t := now.Add(d)
+		if subtle.ConstantTimeCompare([]byte(totpCode(secret, t)), []byte(code)) == 1 {
+			step, ok = t.Unix()/30, true
 		}
 	}
-	return ok
+	return step, ok
+}
+
+// totpOnce reports whether a valid code is new for this user. A code that was already used to
+// sign in, or an older one, is refused, so a code seen by someone else cannot be used again.
+func (m *Manager) totpOnce(userID string, step int64) bool {
+	for {
+		last, loaded := m.totpUsed.LoadOrStore(userID, step)
+		if !loaded {
+			return true
+		}
+		if step <= last.(int64) {
+			return false
+		}
+		if m.totpUsed.CompareAndSwap(userID, last, step) {
+			return true
+		}
+	}
 }
 
 // ---- handlers ----
@@ -413,8 +437,11 @@ func (m *Manager) hLogin(c *ctx) error {
 		return errUnavailable("%s", *p)
 	}
 	st := m.settings(rctx)
-	ipKey, userKey := "ip:"+c.ip, "user:"+strings.ToLower(in.Username)
-	for _, k := range []string{ipKey, userKey} {
+	// A username is locked per address, so someone else's wrong guesses do not lock the real
+	// user out. The limit for one username from all addresses together is much higher.
+	name := strings.ToLower(in.Username)
+	ipKey, userKey, nameKey := "ip:"+c.ip, "user:"+name+"|"+c.ip, "name:"+name
+	for _, k := range []string{ipKey, userKey, nameKey} {
 		if d := m.limiter.blocked(k); d > 0 {
 			c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
 			return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(d.Minutes())+1)}
@@ -432,6 +459,7 @@ func (m *Manager) hLogin(c *ctx) error {
 		window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
 		m.limiter.fail(ipKey, st.LoginMaxFailures*4, window, lock)
 		m.limiter.fail(userKey, st.LoginMaxFailures, window, lock)
+		m.limiter.fail(nameKey, st.LoginMaxFailures*20, window, lock)
 		m.auditRaw(rctx, in.Username, "", c.ip, "auth.login", "user", "", truncate(in.Username, 64), "denied", "Wrong username or password")
 		if st.Alerts.FailedSignIns && m.limiter.blocked(userKey) > 0 {
 			m.notify(context.WithoutCancel(rctx), "warning", "security", "Sign-in to the console is locked after repeated wrong passwords",
@@ -474,7 +502,8 @@ func (m *Manager) hMFA(c *ctx) error {
 	}
 	secret, _ := m.unseal(c.user.totpSecret)
 	code := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(in.Code), " ", ""))
-	ok := totpValid(secret, code)
+	step, ok := totpStep(secret, code)
+	ok = ok && m.totpOnce(c.user.ID, step)
 	how := "two-factor code"
 	if !ok && len(code) >= 10 {
 		h := sha256hex(strings.ReplaceAll(code, "-", ""))
@@ -792,6 +821,25 @@ type userInput struct {
 	Disabled, CanExportCerts              bool
 	CanManageFiles                        *bool
 	ResetTOTP                             bool
+	// given holds the lower-case names of the fields the request contained. A change keeps the
+	// stored value of every field that was left out.
+	given map[string]bool
+}
+
+func (in *userInput) UnmarshalJSON(b []byte) error {
+	type plain userInput
+	if err := json.Unmarshal(b, (*plain)(in)); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	in.given = map[string]bool{}
+	for k := range keys {
+		in.given[strings.ToLower(k)] = true
+	}
+	return nil
 }
 
 func (in *userInput) check(create bool) *apiError {
@@ -843,6 +891,21 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 	u, err := m.userByID(rctx, c.param("id"))
 	if err != nil {
 		return err
+	}
+	if !in.given["name"] {
+		in.Name = u.Name
+	}
+	if !in.given["email"] {
+		in.Email = u.Email
+	}
+	if !in.given["role"] {
+		in.Role = u.Role
+	}
+	if !in.given["disabled"] {
+		in.Disabled = u.Disabled
+	}
+	if !in.given["canexportcerts"] {
+		in.CanExportCerts = u.CanExportCerts
 	}
 	if err := in.check(false); err != nil {
 		return err

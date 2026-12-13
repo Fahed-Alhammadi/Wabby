@@ -12,8 +12,13 @@
 # health check also run as PUID:PGID and can reach Wabby's files.
 set -eu
 
-# The engine has no use for the administrator's credentials: do not hand them to it.
-# (When `wabby` starts the engine, it leaves them out in the same way.)
+# The first administrator's credentials are for the start of the container only. A health check or
+# a command run with `docker exec` gets the container's environment too: take them out, so they
+# are not readable in the environment of a process running as PUID. The engine never gets them.
+# (`wabby` itself moves them out of its own environment and gives them to the console on a pipe.)
+if [ "$$" != "1" ]; then
+    unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD
+fi
 case "${1:-}" in
     wabby-engine | */wabby-engine) unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD ;;
 esac

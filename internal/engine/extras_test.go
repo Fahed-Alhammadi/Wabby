@@ -339,6 +339,9 @@ func TestFastCGI(t *testing.T) {
 		for _, k := range []string{"SCRIPT_FILENAME", "DOCUMENT_ROOT", "HTTP_PROXY"} {
 			seen[k] = env[k]
 		}
+		// The fcgi package turns HTTP_* variables back into request headers.
+		seen["HTTP_X_FORWARDED_FOR"], seen["HTTP_X_FORWARDED_PROTO"] = r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Forwarded-Proto")
+		seen["HTTP_X_REAL_IP"], seen["HTTP_X_FORWARDED_USER"] = r.Header.Get("X-Real-Ip"), r.Header.Get("X-Forwarded-User")
 		seen["REMOTE_ADDR"], seen["PROXY_HEADER"] = r.RemoteAddr, r.Header.Get("Proxy")
 		mu.Unlock()
 		if r.URL.Path == "/redirect.php" {
@@ -362,7 +365,8 @@ func TestFastCGI(t *testing.T) {
 		{"/info.php/extra/path", "/var/www/html/info.php"},
 	}
 	for _, c := range cases {
-		resp, body := te.get("http://php.test"+c.path, "Proxy", "http://evil.test")
+		resp, body := te.get("http://php.test"+c.path, "Proxy", "http://evil.test", "X-Forwarded-For", "203.0.113.9",
+			"X-Forwarded-Proto", "https", "X-Real-IP", "203.0.113.9", "X_Forwarded_User", "admin")
 		if resp.StatusCode != 200 || !strings.HasPrefix(body, "script="+c.wantScript+" ") || resp.Header.Get("X-Runtime") != "php" {
 			t.Errorf("%s: %d %q", c.path, resp.StatusCode, body)
 		}
@@ -373,6 +377,13 @@ func TestFastCGI(t *testing.T) {
 	}
 	if seen["HTTP_PROXY"] != "" || seen["PROXY_HEADER"] != "" {
 		t.Errorf("the Proxy header must never become HTTP_PROXY")
+	}
+	// What an untrusted client claims about its address, scheme or user never reaches the script.
+	if seen["HTTP_X_FORWARDED_FOR"] != "127.0.0.1" || seen["HTTP_X_REAL_IP"] != "127.0.0.1" || seen["HTTP_X_FORWARDED_PROTO"] != "http" {
+		t.Errorf("forwarding headers were taken from the client: %v", seen)
+	}
+	if seen["HTTP_X_FORWARDED_USER"] != "" {
+		t.Errorf("a header name with an underscore reached the script as HTTP_X_FORWARDED_USER=%q", seen["HTTP_X_FORWARDED_USER"])
 	}
 	mu.Unlock()
 	if resp, body := te.get("http://php.test/style.css"); body != "body{}" || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/css") {

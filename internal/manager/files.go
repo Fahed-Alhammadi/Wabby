@@ -575,10 +575,10 @@ func (m *Manager) fileRoutes() {
 		return c.json(202, job)
 	})
 	// The webhook is public by nature: the forge calls it. It is protected by the per-site
-	// secret, and a delivery id is accepted only once.
+	// secret, and the same delivery is accepted only once.
 	m.route("POST", "/hooks/deploy/{id}", rolePublic, "Deployments", "Webhook for GitHub, GitLab, Gitea or Forgejo", func(c *ctx) error {
 		rctx := c.r.Context()
-		body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 5<<20))
+		body, err := c.readBody(5 << 20)
 		if err != nil {
 			return errBad("The request is too large.")
 		}
@@ -599,11 +599,12 @@ func (m *Manager) fileRoutes() {
 			m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "denied", "Webhook with a wrong or missing signature")
 			return &apiError{Status: 401, Code: "unauthorized", Message: "The signature is not valid."}
 		}
-		delivery := c.r.Header.Get("X-GitHub-Delivery") + c.r.Header.Get("X-Gitea-Delivery") + c.r.Header.Get("X-Gitlab-Event-UUID")
-		if delivery != "" {
-			if _, err := m.db.ExecContext(rctx, "INSERT INTO webhook_deliveries (id, site_id, time) VALUES (?, ?, ?)", truncate(delivery, 100), s.ID, now()); isUnique(err) {
-				return c.json(200, map[string]any{"status": "This delivery was already handled."})
-			}
+		// A delivery is recognised by its content, not by the delivery id header: that header is
+		// outside the signature, so a captured request could be sent again under a new id.
+		sum := sha256.Sum256(body)
+		if _, err := m.db.ExecContext(rctx, "INSERT INTO webhook_deliveries (id, site_id, time) VALUES (?, ?, ?)",
+			s.ID+":"+hex.EncodeToString(sum[:]), s.ID, now()); isUnique(err) {
+			return c.json(200, map[string]any{"status": "This delivery was already handled."})
 		}
 		job, ae := m.startDeploy(rctx, s.ID, "webhook")
 		if ae != nil {

@@ -9,7 +9,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 13 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1), launcher (4) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1), launcher (5) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
@@ -88,7 +88,7 @@ Run by hand against a running console on 13 December 2026: `status`, `validate`,
 
 - the example password is refused; a real one creates the administrator
 - `wabby`, the engine and the console are three processes, each running as user 1000 with an empty capability set and `no-new-privileges`
-- the engine process does not have the administrator's credentials in its environment
+- the administrator's credentials are in no process environment: process 1, the engine, the console, and a command run with `docker exec`
 - the health check, which asks both programs, reports healthy
 - sign-in over plain HTTP; the cookie is not marked Secure
 - a website is created and published, then served over HTTP and over HTTPS with a certificate from the internal CA

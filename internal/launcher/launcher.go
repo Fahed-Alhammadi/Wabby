@@ -7,10 +7,13 @@ package launcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -21,7 +24,18 @@ type Program struct {
 	Path string
 	Args []string
 	Env  []string
+	// Input, when set, is handed to the program at every start on file descriptor 3, and
+	// WABBY_BOOTSTRAP_FD=3 is added to its environment. It is how the console gets the first
+	// administrator's credentials without them being in any process environment, where every
+	// process of the same user could read them (/proc/<pid>/environ).
+	Input []byte
 }
+
+// BootstrapEnv names the variable that tells a program on which file descriptor its input waits.
+const BootstrapEnv = "WABBY_BOOTSTRAP_FD"
+
+// maxInput keeps Input far below the size a pipe takes without a reader.
+const maxInput = 4096
 
 const (
 	firstDelay = time.Second
@@ -56,11 +70,23 @@ func Run(ctx context.Context, log *slog.Logger, programs []Program, grace time.D
 	state := make([]running, len(programs))
 	start := func(i int) {
 		p := programs[i]
-		proc, err := os.StartProcess(p.Path, append([]string{p.Path}, p.Args...), &os.ProcAttr{
-			Env:   p.Env,
-			Files: []*os.File{null, os.Stdout, os.Stderr},
-		})
 		s := &state[i]
+		files, env := []*os.File{null, os.Stdout, os.Stderr}, p.Env
+		var input *os.File
+		var err error
+		if p.Input != nil {
+			if input, err = inputPipe(p.Input); err == nil {
+				files = append(files, input)
+				env = append(append([]string{}, p.Env...), BootstrapEnv+"=3")
+			}
+		}
+		var proc *os.Process
+		if err == nil {
+			proc, err = os.StartProcess(p.Path, append([]string{p.Path}, p.Args...), &os.ProcAttr{Env: env, Files: files})
+		}
+		if input != nil {
+			input.Close()
+		}
 		if err != nil {
 			s.delay = nextDelay(s.delay)
 			s.next = time.Now().Add(s.delay)
@@ -172,42 +198,96 @@ func describe(ws syscall.WaitStatus) string {
 	if ws.Signaled() {
 		return "signal " + ws.Signal().String()
 	}
-	return "exit " + itoa(ws.ExitStatus())
+	return "exit " + strconv.Itoa(ws.ExitStatus())
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
-}
-
-// WithoutAdmin returns env without the administrator's bootstrap credentials. The engine faces the
-// internet and has no use for them.
+// WithoutAdmin returns env without the administrator's bootstrap credentials and without the
+// descriptor variable that points at them.
 func WithoutAdmin(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
-		if hasPrefix(kv, "WABBY_ADMIN_USERNAME=") || hasPrefix(kv, "WABBY_ADMIN_PASSWORD=") {
+		if hasPrefix(kv, "WABBY_ADMIN_USERNAME=") || hasPrefix(kv, "WABBY_ADMIN_PASSWORD=") || hasPrefix(kv, BootstrapEnv+"=") {
 			continue
 		}
 		out = append(out, kv)
 	}
 	return out
+}
+
+// inputPipe returns the reading end of a pipe that already holds data and is closed for writing.
+func inputPipe(data []byte) (*os.File, error) {
+	if len(data) > maxInput {
+		return nil, errors.New("launcher: input is too large")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	_, err = w.Write(data)
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+type admin struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+// EncodeAdmin packs the first administrator's credentials for Program.Input.
+func EncodeAdmin(username, password string) []byte {
+	b, _ := json.Marshal(admin{username, password})
+	return b
+}
+
+// DecodeAdmin is the reverse of EncodeAdmin.
+func DecodeAdmin(b []byte) (username, password string, err error) {
+	var a admin
+	err = json.Unmarshal(b, &a)
+	return a.Username, a.Password, err
+}
+
+// ReadBootstrap reads what waits on the descriptor named by WABBY_BOOTSTRAP_FD, closes it and
+// removes the variable. ok is false when the variable is not set or nothing could be read.
+func ReadBootstrap() (data []byte, ok bool) {
+	v := os.Getenv(BootstrapEnv)
+	if v == "" {
+		return nil, false
+	}
+	os.Unsetenv(BootstrapEnv)
+	fd, err := strconv.Atoi(v)
+	if err != nil || fd < 3 {
+		return nil, false
+	}
+	f := os.NewFile(uintptr(fd), "bootstrap")
+	if f == nil {
+		return nil, false
+	}
+	defer f.Close()
+	data, err = io.ReadAll(io.LimitReader(f, maxInput))
+	return data, err == nil && len(data) > 0
+}
+
+// Reexec replaces this process with a fresh copy of itself whose environment is env, with data
+// waiting on a descriptor named by WABBY_BOOTSTRAP_FD. It returns only when that failed.
+func Reexec(self string, args, env []string, data []byte) error {
+	r, err := inputPipe(data)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	fd, err := syscall.Dup(int(r.Fd())) // the copy stays open across exec
+	if err != nil {
+		return err
+	}
+	err = syscall.Exec(self, args, append(append([]string{}, env...), BootstrapEnv+"="+strconv.Itoa(fd)))
+	syscall.Close(fd)
+	return err
 }
 
 func hasPrefix(s, p string) bool { return len(s) >= len(p) && s[:len(p)] == p }

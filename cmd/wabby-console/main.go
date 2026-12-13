@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fahed-alhammadi/wabby/internal/launcher"
 	"github.com/fahed-alhammadi/wabby/internal/manager"
 	"github.com/fahed-alhammadi/wabby/internal/version"
 )
@@ -67,9 +68,17 @@ func main() {
 			trusted = append(trusted, p)
 		}
 	}
+	// Started by `wabby`, the first administrator's credentials come on a pipe; otherwise from
+	// the environment.
+	adminUser, adminPass := os.Getenv("WABBY_ADMIN_USERNAME"), os.Getenv("WABBY_ADMIN_PASSWORD")
+	if b, ok := launcher.ReadBootstrap(); ok {
+		if u, p, err := launcher.DecodeAdmin(b); err == nil {
+			adminUser, adminPass = u, p
+		}
+	}
 	restart := make(chan struct{}, 1)
 	opt := manager.Options{Addr: *addr, DataDir: *dataDir, SitesDir: *sitesDir, MountsDir: *mountsDir, ControlSocket: *sock, LogDir: *logDir,
-		AdminUsername: os.Getenv("WABBY_ADMIN_USERNAME"), AdminPassword: os.Getenv("WABBY_ADMIN_PASSWORD"), TrustedProxies: trusted, Logger: log,
+		AdminUsername: adminUser, AdminPassword: adminPass, TrustedProxies: trusted, Logger: log,
 		OnRestart: func() {
 			select {
 			case restart <- struct{}{}:

@@ -45,6 +45,12 @@ grep -q "container_name: $NAME\$" "$WORK/docker-compose.yaml" || fail "the conta
 if grep -Eq '"(80|443|8090):' "$WORK/docker-compose.yaml"; then fail "a port line in docker-compose.yaml was not replaced"; fi
 # Runs a command in the container as PUID:PGID, the way Wabby's own commands run.
 inside() { docker exec "$NAME" wabby-entrypoint "$@"; }
+# The process id of one of Wabby's two programs: the child of process 1 with that name. A plain
+# pidof would also find the short-lived copies the health check starts.
+child() {
+    # shellcheck disable=SC2016 # the script is for the shell inside the container
+    inside sh -c 'for p in $(cat /proc/1/task/*/children); do if [ "$(cat "/proc/$p/comm")" = "$1" ]; then echo "$p"; fi; done' sh "$1"
+}
 
 step "The example password is refused"
 cp "$ROOT/.env.example" "$WORK/.env"
@@ -62,8 +68,8 @@ healthy() { [ "$(docker inspect --format '{{.State.Health.Status}}' "$1")" = hea
 wait_for 60 healthy "$NAME"
 
 step "Engine and console are separate processes, as PUID:PGID with no capabilities"
-engine_pid="$(inside pidof wabby-engine)"
-console_pid="$(inside pidof wabby-console)"
+engine_pid="$(child wabby-engine)"
+console_pid="$(child wabby-console)"
 [ -n "$engine_pid" ] && [ -n "$console_pid" ] || fail "the engine or the console is not running"
 for pid in 1 "$engine_pid" "$console_pid"; do
     st="$(inside cat "/proc/$pid/status")"
@@ -71,9 +77,13 @@ for pid in 1 "$engine_pid" "$console_pid"; do
     grep -Eq '^CapEff:[[:space:]]+0+$' <<<"$st" || fail "process $pid still has capabilities"
     grep -Eq '^NoNewPrivs:[[:space:]]+1' <<<"$st" || fail "process $pid runs without no-new-privileges"
 done
-engine_env="$(inside sh -c "tr '\\0' '\\n' < /proc/$engine_pid/environ")"
-if grep -q '^WABBY_ADMIN_' <<<"$engine_env"; then fail "the engine was given the administrator's credentials"; fi
-grep -q '^PUID=' <<<"$engine_env" || fail "could not read the engine's environment"
+# The administrator's credentials are in no process environment: not the engine's, and not where
+# the engine could read them (process 1, the console, a command started with docker exec).
+for pid in 1 "$engine_pid" "$console_pid" exec; do
+    if [ "$pid" = exec ]; then penv="$(inside env)"; else penv="$(inside sh -c "tr '\\0' '\\n' < /proc/$pid/environ")"; fi
+    grep -q '^PUID=' <<<"$penv" || fail "could not read the environment of process $pid"
+    if grep -q '^WABBY_ADMIN_' <<<"$penv"; then fail "the environment of process $pid holds the administrator's credentials"; fi
+done
 
 step "Sign in over plain HTTP"
 api() { # api <method> <path> [json]
@@ -106,9 +116,9 @@ if curl -fsS -m 2 -o /dev/null "$BASE/api/healthz" 2>/dev/null; then fail "the c
 served || fail "the engine stopped serving while the console was frozen"
 inside kill -KILL "$console_pid"
 served || fail "the engine stopped serving when the console was ended"
-console_back() { local p; p="$(inside pidof wabby-console)" && [ "$p" != "$console_pid" ] && curl -fsS -o /dev/null "$BASE/api/healthz"; }
+console_back() { local p; p="$(child wabby-console)" && [ -n "$p" ] && [ "$p" != "$console_pid" ] && curl -fsS -o /dev/null "$BASE/api/healthz"; }
 wait_for 30 console_back
-[ "$(inside pidof wabby-engine)" = "$engine_pid" ] || fail "the engine was restarted along with the console"
+[ "$(child wabby-engine)" = "$engine_pid" ] || fail "the engine was restarted along with the console"
 
 step "Websites are served again after the container restarts"
 docker restart "$NAME" >/dev/null

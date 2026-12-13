@@ -54,7 +54,7 @@ Wabby is one container that runs two separate programs:
 
 The console sends the engine a complete, validated configuration over a private Unix socket inside the container. That socket is never on the network.
 
-The engine keeps the last configuration that worked. **If the console crashes or hangs, your websites keep running**, and the console is started again by itself. When the container restarts, the engine starts with that last good configuration right away, before the console is ready.
+The engine keeps the last configuration that worked. **If the console crashes or hangs, your websites keep running.** A crashed console is started again by itself; a hung one needs `docker restart wabby`. When the container restarts, the engine starts with that last good configuration right away, before the console is ready.
 
 No telemetry. Wabby does not contact anything on its own except the certificate authority you chose, your DNS provider for DNS-01, and the notification channels you set up.
 
@@ -217,6 +217,7 @@ Wabby is at version 0.1. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **One engine.** No clustering or shared state between several engines.
 - **Country rules** need a country database (`.mmdb`) that you upload yourself. None is bundled.
 - **The firewall** inspects request headers and bodies, not responses.
+- **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
 - **No Kubernetes, no Docker label discovery.** Routes are created in the console, by import or through the API.
 - **No Windows code signing or native packages.** Wabby ships as container images.
 

@@ -54,6 +54,7 @@ type Manager struct {
 
 	hub      *hub
 	limiter  *loginLimiter
+	totpUsed sync.Map // user id -> last 30-second step a two-factor code was accepted for
 	hashGate chan struct{}
 
 	ctx    context.Context

@@ -120,7 +120,7 @@ func (c *ctx) noContent() error {
 
 // bind reads a JSON body of at most 4 MB into v.
 func (c *ctx) bind(v any) error {
-	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 4<<20))
+	body, err := c.readBody(4 << 20)
 	if err != nil {
 		return errBad("The request body is too large or could not be read.")
 	}
@@ -131,6 +131,17 @@ func (c *ctx) bind(v any) error {
 		return errBad("The request body is not valid JSON: %v", err)
 	}
 	return nil
+}
+
+// readBody reads a small request body, and gives the client 30 seconds to send it. Without the
+// limit a client could hold a connection open for ever by sending a byte now and then. Uploads
+// do not come through here.
+func (c *ctx) readBody(max int64) ([]byte, error) {
+	rc := http.NewResponseController(c.w)
+	if rc.SetReadDeadline(time.Now().Add(30*time.Second)) == nil {
+		defer rc.SetReadDeadline(time.Time{})
+	}
+	return io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, max))
 }
 
 func (c *ctx) param(name string) string { return c.r.PathValue(name) }

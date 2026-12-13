@@ -18,6 +18,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.inFlight.Add(1)
 	defer e.inFlight.Add(-1)
 
+	// A header name with an underscore is dropped. PHP, CGI and WSGI turn "-" into "_", so
+	// "X_Forwarded_User" would reach an app as the same variable as "X-Forwarded-User" and slip
+	// past every check made on the real name.
+	for name := range r.Header {
+		if strings.Contains(name, "_") {
+			delete(r.Header, name)
+		}
+	}
 	info := &reqInfo{HTTPS: r.TLS != nil}
 	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted)
 	if id := r.Header.Get("X-Request-ID"); info.PeerTrusted && validRequestID(id) {

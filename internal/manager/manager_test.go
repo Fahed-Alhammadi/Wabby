@@ -183,6 +183,14 @@ func TestRolesAndTokens(t *testing.T) {
 	if c := api("POST", "/pools", map[string]any{"data": poolFor("p3", "http://127.0.0.1:9")}); c != 403 {
 		t.Errorf("token of a demoted user: %d", c)
 	}
+	// A change of one field keeps the others.
+	var made, after User
+	r.call("POST", "/users", map[string]any{"username": "peter", "name": "Peter P", "email": "peter@example.com", "role": "viewer",
+		"password": "peter has a long password", "canExportCerts": true}, &made)
+	r.call("PUT", "/users/"+made.ID, map[string]any{"role": "operator"}, &after)
+	if after.Role != "operator" || after.Name != "Peter P" || after.Email != "peter@example.com" || !after.CanExportCerts {
+		t.Errorf("a partial change lost fields: %+v", after)
+	}
 	// The last administrator cannot be removed or demoted.
 	for _, u := range users {
 		if u.Username == testAdmin {
@@ -228,9 +236,16 @@ func TestTwoFactor(t *testing.T) {
 	r.call("POST", "/auth/mfa", map[string]string{"code": totpCode(setup.Secret, time.Now())}, &done)
 	r.csrf = done.CSRF
 	r.call("GET", "/sites", nil, nil)
+	usedCode := totpCode(setup.Secret, time.Now().Add(-30*time.Second)) // still inside the accepted window
+
+	// A code that was used to sign in, or an older one, does not work again.
+	r.call("POST", "/auth/logout", nil, nil)
+	r.csrf = ""
+	r.call("POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword}, nil)
+	r.fail(401, "POST", "/auth/mfa", map[string]string{"code": usedCode})
 
 	// A recovery code works once.
-	r.call("POST", "/auth/logout", nil, nil)
+	r.do("POST", "/auth/logout", nil)
 	r.csrf = ""
 	for i, want := range []int{200, 401} {
 		r.call("POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword}, nil)

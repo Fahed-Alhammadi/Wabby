@@ -101,8 +101,32 @@ func TestKillsAfterGrace(t *testing.T) {
 	}
 }
 
+// Input reaches the program on descriptor 3 at every start, and never through its environment.
+func TestInputOnDescriptorThree(t *testing.T) {
+	dir := t.TempDir()
+	got := filepath.Join(dir, "got")
+	input := EncodeAdmin("admin", "a long test password")
+	programs := []Program{{
+		Name: "reader", Env: os.Environ(), Input: input,
+		Path: script(t, dir, "reader.sh", "env | grep -c 'a long test password' >> "+got+"\necho \"fd=$WABBY_BOOTSTRAP_FD\" >> "+got+"\ncat <&3 >> "+got+"\necho >> "+got+"\nexit 0"),
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), programs, time.Second) }()
+	waitUntil(t, "two starts", func() bool { b, _ := os.ReadFile(got); return strings.Count(string(b), string(input)) >= 2 })
+	cancel()
+	<-done
+	b, _ := os.ReadFile(got)
+	if !strings.HasPrefix(string(b), "0\nfd=3\n"+string(input)) {
+		t.Fatalf("unexpected output:\n%s", b)
+	}
+	if u, p, err := DecodeAdmin(input); err != nil || u != "admin" || p != "a long test password" {
+		t.Fatalf("decode: %q %q %v", u, p, err)
+	}
+}
+
 func TestWithoutAdmin(t *testing.T) {
-	got := WithoutAdmin([]string{"PATH=/bin", "WABBY_ADMIN_USERNAME=a", "WABBY_ADMIN_PASSWORD=b", "WABBY_LOG_LEVEL=info"})
+	got := WithoutAdmin([]string{"PATH=/bin", "WABBY_ADMIN_USERNAME=a", "WABBY_ADMIN_PASSWORD=b", "WABBY_BOOTSTRAP_FD=5", "WABBY_LOG_LEVEL=info"})
 	if strings.Join(got, " ") != "PATH=/bin WABBY_LOG_LEVEL=info" {
 		t.Fatalf("got %v", got)
 	}

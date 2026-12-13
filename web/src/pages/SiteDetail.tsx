@@ -6,7 +6,7 @@ import { get, post } from '../api'
 import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
 import { useAuth, useOne, useSave } from '../data'
-import { clone, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
+import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
 import { CertFields, FileManager, JobDialog, Releases, RouteFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
   Badge, Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
@@ -47,6 +47,7 @@ function Inner({ site }: { site: Res<Site> }) {
   const save = useSave<Site>('sites')
   const [tab, setTab] = useState<Tab>(((loc.hash.slice(1) as Tab) || 'overview'))
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
+  const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const [remove, setRemove] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(site.data)
   const patch = (p: Partial<Site>) => setDraft((d) => ({ ...d, ...p }))
@@ -54,7 +55,6 @@ function Inner({ site }: { site: Res<Site> }) {
   useEffect(() => {
     window.history.replaceState(null, '', '#' + tab)
   }, [tab])
-  const scheme = site.data.tls.enabled ? 'https' : 'http'
   const formTabs: Tab[] = ['settings', 'https', 'security']
   return (
     <>
@@ -64,7 +64,7 @@ function Inner({ site }: { site: Res<Site> }) {
         description={<span className="font-mono text-[13px]">{site.data.domains.join(', ')}</span>}
         actions={
           <>
-            <a href={`${scheme}://${(site.data.domains[0] ?? '').replace('*.', 'www.')}/`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-input border border-line bg-surface px-3.5 font-medium hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a>
+            <a href={siteAddress(site.data.domains[0] ?? '', site.data.tls.enabled, about.data)} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-input border border-line bg-surface px-3.5 font-medium hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a>
             {canWrite ? <Button icon={Power} onClick={() => store({ ...site.data, enabled: !site.data.enabled }, `${site.name} will be ${site.data.enabled ? 'disabled' : 'enabled'} when you publish.`)}>{site.data.enabled ? 'Disable' : 'Enable'}</Button> : null}
             {canWrite ? <Button variant="danger" icon={Trash2} onClick={() => setRemove(true)}>Delete</Button> : null}
           </>

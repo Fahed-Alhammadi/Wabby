@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Check, Code2, FileText, Layers, Waypoints } from 'lucide-react'
-import { ApiError, del, post } from '../api'
+import { ApiError, del, get, post } from '../api'
 import type { Pool, Res, Route, Site } from '../api'
 import { invalidateConfig, managedRoot } from '../data'
-import { clone, cls } from '../lib'
+import { clone, cls, siteAddress } from '../lib'
 import { CertFields, RootField, blankPool, blankSite, describeRoute, useLookups } from '../parts'
 import { Button, Card, Choice, DefList, FormErrors, ListField, Notice, PageHeader, SaveError, SelectField, TextField, Toggle } from '../ui'
 
@@ -15,6 +15,7 @@ const steps = ['Kind', 'Address', 'Content', 'HTTPS', 'Protection', 'Review'] as
 export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const look = useLookups()
   const [step, setStep] = useState(preset ? 1 : 0)
   const [kind, setKind] = useState<Kind>(preset ?? 'static')
@@ -181,7 +182,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
                     ['Does', describeRoute(buildRoutes(poolMode === 'existing' ? poolId : '')[0], (id) => (id ? look.poolName(id) : upstreams.join(', ')))],
                     ['HTTPS', https === 'on' ? `${({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Own certificate' } as Record<string, string>)[site.certMode]}${site.tls.redirectHttp ? ', HTTP is redirected' : ''}` : 'Off'],
                     ['Security profile', site.profileId ? look.profileName(site.profileId) : 'None'],
-                    ['Address', `${https === 'on' ? 'https' : 'http'}://${firstDomain.replace('*.', 'www.')}/`],
+                    ['Address', <span className="font-mono text-[13px]">{siteAddress(firstDomain, https === 'on', about.data)}</span>],
                   ]}
                 />
                 <Notice tone="info">Creating saves the website to the draft. You then review and publish it; only that makes it live.</Notice>

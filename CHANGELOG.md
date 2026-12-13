@@ -10,6 +10,20 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**Small fixes and more tests.** Nothing to do before updating.
+
+- **Addresses show the right port.** If you map other host ports than 80 and 443, set `WABBY_PUBLIC_HTTP_PORT` and
+  `WABBY_PUBLIC_HTTPS_PORT`; the wizard's review step and the "Open" button then use them.
+- **Audit log:** the Area filter now matches whole groups and covers every kind of entry (redirects, TCP / UDP,
+  DNS providers, sign-in protection, deployments, notification channels were missing).
+- **Phones:** the header no longer shows the collapse button next to the menu button.
+- **Git deploy:** a link stored in the repository is left out of the release. Before, it became a small text file
+  holding the link's target.
+- New automated tests: browser tests of the console, the command line tool against a real console, Git deploy
+  against a local Git server, and the alerts.
+
 ## 0.2.2 (2026-12-13)
 
 **Docker secrets.** Nothing to do before updating.

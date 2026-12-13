@@ -48,7 +48,7 @@ export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTML
       type="button"
       aria-label={label}
       title={label}
-      className={cls('inline-flex h-8 w-8 items-center justify-center rounded-input text-muted hover:bg-raised hover:text-ink disabled:opacity-40', className)}
+      className={cls(/(^|\s)hidden(\s|$)/.test(className ?? '') ? '' : 'inline-flex', 'h-8 w-8 items-center justify-center rounded-input text-muted hover:bg-raised hover:text-ink disabled:opacity-40', className)}
       {...rest}
     >
       <Icon size={18} aria-hidden />

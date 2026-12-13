@@ -140,3 +140,10 @@ export const eventTypeLabel: Record<string, string> = {
   waf: 'Firewall rule', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection',
   ban: 'Automatic ban', upstream: 'Upstream', certificate: 'Certificate', config: 'Configuration', listener: 'Listener',
 }
+
+// The address of a website as a visitor types it. The port is left out when it is the usual one.
+export function siteAddress(domain: string, https: boolean, ports?: { publicHttpPort?: number; publicHttpsPort?: number }): string {
+  const port = https ? ports?.publicHttpsPort ?? 443 : ports?.publicHttpPort ?? 80
+  const usual = https ? 443 : 80
+  return `${https ? 'https' : 'http'}://${domain.replace('*.', 'www.')}${port === usual ? '' : ':' + port}/`
+}

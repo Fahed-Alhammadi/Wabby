@@ -6,10 +6,23 @@ import { download, fmtDate, toCSV, utc } from '../lib'
 import { Badge, Button, Card, EmptyState, Load, PageHeader, SearchBox, Select } from '../ui'
 
 type Entry = { id: number; time: string; actor: string; ip: string; action: string; objectKind: string; objectId: string; objectName: string; result: string; detail: string }
-const areas = [['', 'Everything'], ['auth', 'Sign-ins'], ['config', 'Publishing'], ['site', 'Websites'], ['pool', 'Upstreams'], ['certificate', 'Certificates'], ['profile', 'Security profiles'], ['ip-rule', 'IP rules'], ['file', 'Files'], ['release', 'Releases'], ['backup', 'Backups'], ['user', 'Users'], ['token', 'API tokens'], ['settings', 'Settings']]
+// Each area is a list of action groups, exactly as the server writes them (the part before the dot).
+const areas = [
+  ['', 'Everything'],
+  ['auth', 'Sign-ins'],
+  ['config,import', 'Publishing and import'],
+  ['site,redirect,stream', 'Websites, redirects, TCP / UDP'],
+  ['pool', 'Upstreams'],
+  ['certificate,dnsProvider', 'Certificates and DNS'],
+  ['profile,accessPolicy,ipRule,ban', 'Protection'],
+  ['file,release,deploy', 'Files and deployments'],
+  ['backup', 'Backups'],
+  ['user,token', 'Users and API tokens'],
+  ['settings,channel', 'Settings and notifications'],
+]
 
 export default function Audit() {
-  const [f, setF] = useState({ q: '', actor: '', action: '' })
+  const [f, setF] = useState({ q: '', actor: '', area: '' })
   const [page, setPage] = useState(0)
   const size = 100
   const q = useQuery({ queryKey: ['audit', f, page], queryFn: () => get<{ items: Entry[]; total: number }>('/audit' + qs({ ...f, limit: size, offset: page * size })), placeholderData: (p) => p })
@@ -22,7 +35,7 @@ export default function Audit() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <SearchBox value={f.q} onChange={(v) => change({ q: v })} placeholder="Search details or object names" className="w-full max-w-xs" />
           <SearchBox value={f.actor} onChange={(v) => change({ actor: v })} placeholder="Who" className="w-44" />
-          <Select label="Area" value={f.action} onChange={(v) => change({ action: v })} options={areas.map(([value, label]) => ({ value, label }))} />
+          <Select label="Area" value={f.area} onChange={(v) => change({ area: v })} options={areas.map(([value, label]) => ({ value, label }))} />
           <span className="ml-auto text-[12px] text-muted tnum">{q.data ? `${q.data.total.toLocaleString()} entries` : ''}</span>
         </div>
         <Load q={q}>

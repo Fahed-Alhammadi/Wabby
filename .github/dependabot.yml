@@ -22,6 +22,15 @@ updates:
       web-minor:
         update-types: [minor, patch]
 
+  # Browser tests (Playwright)
+  - package-ecosystem: npm
+    directory: /tests/web
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "Web tests deps" }
+    groups:
+      web-tests:
+        patterns: ["*"]
+
   # Container base images (golang, node, alpine)
   - package-ecosystem: docker
     directory: /docker

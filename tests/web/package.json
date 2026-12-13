@@ -1,0 +1,12 @@
+{
+  "name": "wabby-web-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests of the Wabby console (Playwright with the installed Chrome), run against a local engine and console.",
+  "scripts": {
+    "test": "./run.sh"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

@@ -33,7 +33,7 @@ bin/wabby-engine -http 127.0.0.1:8080 -https 127.0.0.1:8443 -public-https-port 8
     -site-roots "$DEV/sites,$DEV/mounts" &
 pids+=($!)
 bin/wabby-console -addr 127.0.0.1:8090 -data "$DEV/console" -sites "$DEV/sites" -mounts "$DEV/mounts" \
-    -control "$DEV/run/control.sock" -logs "$DEV/logs" &
+    -control "$DEV/run/control.sock" -logs "$DEV/logs" -public-http-port 8080 -public-https-port 8443 &
 pids+=($!)
 
 echo "Console: http://127.0.0.1:8090   (Ctrl+C stops Wabby)"

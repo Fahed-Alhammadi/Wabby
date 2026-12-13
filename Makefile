@@ -19,12 +19,14 @@ test:           ## run every test with the race detector
 
 lint:           ## the checks CI runs besides the tests
 	test -z "$$(gofmt -l cmd internal)"
-	shellcheck docker/entrypoint.sh tests/smoke.sh scripts/run-local.sh
+	shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh
 	cd web && pnpm typecheck
 
 image:          ## build the container image locally
 	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) -t wabby:local .
 smoke:          ## container smoke test (needs `make image` first)
 	tests/smoke.sh wabby:local
+web-test: all   ## browser tests of the console (needs Google Chrome)
+	tests/web/run.sh
 run:            ## run engine and console on this machine without Docker (see scripts/run-local.sh)
 	scripts/run-local.sh

@@ -30,9 +30,14 @@ type Options struct {
 	AdminUsername  string // first administrator, used only while no user exists
 	AdminPassword  string
 	TrustedProxies []string // CIDR ranges of reverse proxies in front of the console
-	Logger         *slog.Logger
+	// The ports of the websites as visitors see them (80 and 443 unless the host maps others).
+	// Only used to show and link the right address; 0 means the default.
+	PublicHTTPPort, PublicHTTPSPort int
+	Logger                          *slog.Logger
 	// OnRestart is called when the console must start again (after a restore was prepared).
 	OnRestart func()
+	// GitTestCA is only set by tests that fetch from a local HTTPS server: a PEM file git trusts.
+	GitTestCA string
 	// ACMETestRoots is only set by tests that run against a local test CA.
 	ACMETestRoots []byte
 }

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,6 +36,8 @@ func main() {
 	mountsDir := flag.String("mounts", env("WABBY_MOUNTS_DIR", "/mounts"), "folder with the user's own mounted folders")
 	sock := flag.String("control", env("WABBY_CONTROL_SOCKET", "/run/wabby/control.sock"), "path of the engine's control socket")
 	logDir := flag.String("logs", env("WABBY_LOG_DIR", "/data/logs"), "the engine's log folder")
+	publicHTTP := flag.Int("public-http-port", envInt("WABBY_PUBLIC_HTTP_PORT", 80), "HTTP port of the websites as visitors see it")
+	publicHTTPS := flag.Int("public-https-port", envInt("WABBY_PUBLIC_HTTPS_PORT", 443), "HTTPS port of the websites as visitors see it")
 	logLevel := flag.String("log-level", env("WABBY_LOG_LEVEL", "info"), "debug, info, warn or error")
 	flag.Parse()
 
@@ -79,6 +82,7 @@ func main() {
 	restart := make(chan struct{}, 1)
 	opt := manager.Options{Addr: *addr, DataDir: *dataDir, SitesDir: *sitesDir, MountsDir: *mountsDir, ControlSocket: *sock, LogDir: *logDir,
 		AdminUsername: adminUser, AdminPassword: adminPass, TrustedProxies: trusted, Logger: log,
+		PublicHTTPPort: *publicHTTP, PublicHTTPSPort: *publicHTTPS,
 		OnRestart: func() {
 			select {
 			case restart <- struct{}{}:
@@ -127,4 +131,12 @@ func main() {
 		log.Info("restarting to apply the restore")
 	}
 	m.Close()
+}
+
+// envInt reads a port number from the environment; anything else gives the default.
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil && n > 0 && n < 65536 {
+		return n
+	}
+	return def
 }

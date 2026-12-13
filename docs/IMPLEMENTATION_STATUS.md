@@ -70,8 +70,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Export and import of the configuration | tested | `TestExportImportRoundTrip`; manual run with `wabby-cli config export` |
 | Country database upload | tested | `TestCountryDatabaseUpload` |
 | API document, health | tested | `TestAPIDocumentAndHealth` |
-| Git deploy | tested by hand, no automated test | Manual run on 13 December 2026: a small public repository was fetched over HTTPS, became release 2 ("Commit 7fd1a60"), was made live and served by the engine, then release 1 was made live again. The webhook trigger was not exercised. |
-| Alerts (certificate expiry, engine offline, upstream down, repeated sign-in failures) | partly tested | Certificate and channel paths are covered by the tests above; the other alert kinds were not triggered in a test. |
+| Git deploy | tested | `TestGitDeploy` against a local HTTPS Git server: fetch with a token, release made live and served, links and files outside the chosen folder left out, token never in the log or the API, webhook signature and repeated delivery, refused addresses and branch names, missing folder. By hand on 13 December 2026 against a public repository. Not tried against a private repository on a real forge. |
+| Alerts | tested | `TestAlerts`: error rate, blocked-request spike, disk space, upstream down and back, engine offline and back, each reported once. Certificate expiry and repeated sign-in failures are covered by the certificate and sign-in tests. Delivery to a real mail server is not tested. |
 
 ## Web interface
 
@@ -81,11 +81,11 @@ Checked by hand in a browser against a running engine and console with sample da
 - Sign-in, the new website wizard, review and publish, the resulting site served by the engine.
 - Dark and light theme, and a phone-sized viewport for the dashboard.
 
-Not covered: there are **no automated browser tests**. Forms other than the wizard were exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reachable controls) but not audited with a tool.
+**Browser tests** (`tests/web`, run in CI with Chrome): sign-in and a refused password, the new-website wizard, publishing, maintenance mode, the audit log filter, the phone layout, sign-out. Most other forms are exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reach) but not audited with a tool.
 
 ## `wabby-cli`
 
-Run by hand against a running console on 13 December 2026: `status`, `validate`, `config export`, `config apply`, `publish`, `revisions`, `rollback`, `cert status`, `backup verify` (right and wrong passphrase), `version`. The CLI has no automated tests of its own.
+Run by hand against a running console on 13 December 2026: `status`, `validate`, `config export`, `config apply`, `publish`, `revisions`, `rollback`, `cert status`, `backup verify` (right and wrong passphrase), `version`. `TestCommandLineTool` builds the tool and runs it against a real console: status, validate, publish, revisions, rollback, config export and apply, cert status, wrong token, unreachable console, a viewer token that may not publish. `backup verify` is only tested by hand.
 
 ## Container
 

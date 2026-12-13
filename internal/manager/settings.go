@@ -294,8 +294,16 @@ func (m *Manager) settingsRoutes() {
 	})
 	m.route("GET", "/system/about", roleAny, "System", "Version, links and license", func(c *ctx) error {
 		return c.ok(map[string]any{"name": "Wabby", "version": version.Version, "build": version.Build, "copyright": version.Copyright,
-			"license": "MIT", "website": version.Website, "help": version.Help, "feedback": version.Feedback, "privacy": version.Privacy})
+			"license": "MIT", "website": version.Website, "help": version.Help, "feedback": version.Feedback, "privacy": version.Privacy,
+			"publicHttpPort": portOr(c.m.opt.PublicHTTPPort, 80), "publicHttpsPort": portOr(c.m.opt.PublicHTTPSPort, 443)})
 	})
 }
 
 func versionString() string { return version.Version }
+
+func portOr(p, def int) int {
+	if p <= 0 {
+		return def
+	}
+	return p
+}

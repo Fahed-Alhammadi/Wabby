@@ -38,6 +38,17 @@ func (m *Manager) miscRoutes() {
 		if v := c.query("action"); v != "" {
 			where, args = append(where, "action LIKE ?"), append(args, v+"%")
 		}
+		// area: one or more action groups, separated by commas. "site" matches site.create and
+		// site.update, but not another group whose name only starts with the same letters.
+		if v := c.query("area"); v != "" {
+			any := []string{"0 = 1"} // a name that is not a group matches nothing
+			for _, a := range strings.Split(v, ",") {
+				if a = strings.TrimSpace(a); a != "" && !strings.ContainsAny(a, "%_") {
+					any, args = append(any, "action = ? OR action LIKE ?"), append(args, a, a+".%")
+				}
+			}
+			where = append(where, "("+strings.Join(any, " OR ")+")")
+		}
 		if v := c.query("q"); v != "" {
 			where, args = append(where, "(detail LIKE ? OR object_name LIKE ?)"), append(args, "%"+v+"%", "%"+v+"%")
 		}

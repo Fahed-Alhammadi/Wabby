@@ -871,9 +871,14 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 		defer os.RemoveAll(work)
 		j.logf("Fetching %s (branch %s)", dep.Repo, dep.Branch)
 		j.progress(10, "Fetching the repository")
-		cmd := exec.CommandContext(ctx, gitPath, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "core.symlinks=false",
-			"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "clone", "--depth", "1", "--single-branch", "--no-tags",
+		args := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "core.symlinks=false",
+			"-c", "core.hooksPath=/dev/null", "-c", "credential.helper="}
+		if m.opt.GitTestCA != "" {
+			args = append(args, "-c", "http.sslCAInfo="+m.opt.GitTestCA)
+		}
+		args = append(args, "clone", "--depth", "1", "--single-branch", "--no-tags",
 			"--no-recurse-submodules", "--branch", dep.Branch, "--", dep.Repo, filepath.Join(work, "repo"))
+		cmd := exec.CommandContext(ctx, gitPath, args...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 			"GIT_ASKPASS=/bin/false", "LC_ALL=C"}
 		if token != "" {
@@ -893,6 +898,16 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 		}
 		rev, _ := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "rev-parse", "--short", "HEAD").Output()
 		commit := strings.TrimSpace(string(rev))
+		// With core.symlinks=false git writes a link as a small text file holding its target.
+		// Such a file is not content: leave links out of the release altogether.
+		if ls, err := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "ls-files", "-s", "-z").Output(); err == nil {
+			for _, entry := range strings.Split(string(ls), "\x00") {
+				meta, name, ok := strings.Cut(entry, "\t")
+				if ok && strings.HasPrefix(meta, "120000 ") && filepath.IsLocal(name) {
+					os.Remove(filepath.Join(work, "repo", filepath.FromSlash(name)))
+				}
+			}
+		}
 		src := filepath.Join(work, "repo", filepath.FromSlash(dep.Subdir))
 		if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
 			return fmt.Errorf("the folder %q does not exist in the repository", dep.Subdir)

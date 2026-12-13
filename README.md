@@ -175,6 +175,7 @@ Everything else is set in the web interface and applies without a restart: sessi
 | Variable | Meaning |
 | --- | --- |
 | `WABBY_ADMIN_PASSWORD_FILE`, `WABBY_ADMIN_USERNAME_FILE` | A file to read the administrator's password or name from. See [Docker secrets](#docker-secrets). |
+| `WABBY_PUBLIC_HTTP_PORT`, `WABBY_PUBLIC_HTTPS_PORT` | Only when you map other host ports than 80 and 443: the ports visitors use, so redirects and links in the console are right. |
 | `WABBY_TRUSTED_PROXIES` | Address ranges of a reverse proxy in front of the console, so it reads the right visitor address. |
 | `WABBY_LOG_LEVEL` | `debug`, `info`, `warn` or `error` for `docker logs`. |
 
@@ -278,7 +279,7 @@ internal/manager      database, sign-in, drafts and revisions, certificates, fil
 web/                  the web interface (React)
 docker/               the Dockerfile and the entrypoint
 docs/                 architecture decisions, app guides and the implementation status
-tests/                container smoke test
+tests/                container smoke test, and browser tests of the console (tests/web)
 scripts/              run-local.sh: engine and console without Docker
 Website/              the project website (GitHub Pages)
 screenshots/          screenshots used here and on the website
@@ -294,6 +295,7 @@ make test       # go vet and all tests with the race detector
 make lint       # gofmt, shellcheck, TypeScript
 make image      # the container image
 make smoke      # container smoke test
+make web-test   # browser tests of the console (needs Google Chrome)
 ```
 
 To run Wabby on your machine without Docker (data goes to `./.dev`):

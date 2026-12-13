@@ -55,6 +55,35 @@ jobs:
       - run: pnpm build # type check, then the production build
         working-directory: web
 
+  browser:
+    name: Browser tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build the web interface and the programs
+        run: make
+      # Uses the Google Chrome that the runner already has; no browser is downloaded.
+      - name: Click through the console in a real browser
+        run: |
+          npm ci --no-audit --no-fund
+          ./run.sh
+        working-directory: tests/web
+
   containers:
     name: Compose files and container smoke test
     if: github.event_name != 'schedule'
@@ -70,7 +99,7 @@ jobs:
           docker compose config --quiet
           rm .env
       - name: Shell scripts
-        run: shellcheck docker/entrypoint.sh tests/smoke.sh scripts/run-local.sh
+        run: shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh
       - name: Dockerfile check
         run: docker build --check -f docker/Dockerfile .
       - name: Build the image

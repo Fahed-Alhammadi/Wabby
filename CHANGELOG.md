@@ -14,7 +14,7 @@ Sections marked **Before you update** need an action from you. Each version also
 
 **Library updates for security advisories.** Nothing to do before updating.
 
-- go-jose 4.1.5, gRPC 1.83.1 and OpenTelemetry 1.47.0 (Go), and ECharts 6.1.0 (web interface). Each fixes a published
+- go-jose 4.1.6, gRPC 1.83.2 and OpenTelemetry 1.47.0 (Go), and ECharts 6.1.0 (web interface). Each fixes a published
   advisory in the older version.
 - The project now checks its dependencies for advisories on every change and once a week.
 

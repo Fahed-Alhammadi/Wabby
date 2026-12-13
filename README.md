@@ -312,7 +312,7 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 Wabby is at version 0.2. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
 
-- **Not yet tried against the real services:** issuing from Let's Encrypt, DNS-01 through any of the DNS services and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet. Use the Let's Encrypt *staging* directory for your first certificate.
+- **Tried against the real services only in part:** a wildcard certificate was issued from Let's Encrypt through DNS-01 at Cloudflare. HTTP-01, the other DNS services, automatic renewal near expiry and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Git deploy** copies files that are ready to serve. It does not run a build (no `npm run build`).

@@ -253,10 +253,12 @@ type Pool struct {
 	Strategy  string       `json:"strategy"` // round_robin, weighted, least_conn, ip_hash
 	Upstreams []Upstream   `json:"upstreams"`
 	Health    *HealthCheck `json:"health,omitempty"`
-	Passive   *Passive     `json:"passive,omitempty"`
-	TLS       *UpstreamTLS `json:"tls,omitempty"`
-	H2C       bool         `json:"h2c,omitempty"`
-	Sticky    *Sticky      `json:"sticky,omitempty"`
+	// NoCheck turns off the connection check a pool without Health gets.
+	NoCheck bool         `json:"noCheck,omitempty"`
+	Passive *Passive     `json:"passive,omitempty"`
+	TLS     *UpstreamTLS `json:"tls,omitempty"`
+	H2C     bool         `json:"h2c,omitempty"`
+	Sticky  *Sticky      `json:"sticky,omitempty"`
 }
 
 // Upstream is one server of a pool.

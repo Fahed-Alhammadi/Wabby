@@ -15,8 +15,9 @@ export default function Proxies() {
     const ups = engine.data?.status?.upstreams.filter((u) => u.poolId === poolId) ?? []
     if (!engine.data?.online) return <Badge tone="muted">Unknown</Badge>
     if (ups.length === 0) return <Badge tone="muted">Not published</Badge>
+    if (ups.every((u) => !u.checked)) return <Badge tone="muted" title="Wabby has not checked this app (yet), so it does not know.">Not checked</Badge>
     const up = ups.filter((u) => u.healthy).length
-    return up === ups.length ? <Badge tone="ok">{ups.length > 1 ? `${up} of ${ups.length} up` : 'Reachable'}</Badge> : up === 0 ? <Badge tone="bad">Down</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>
+    return up === ups.length ? <Badge tone="ok">{ups.length > 1 ? `${up} of ${ups.length} up` : 'Reachable'}</Badge> : up === 0 ? <Badge tone="bad" title={ups[0]?.lastError}>Down</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>
   }
   return (
     <>

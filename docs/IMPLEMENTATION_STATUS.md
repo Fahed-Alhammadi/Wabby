@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.3.1. Last checked: 13 December 2026.
+Version 0.3.2. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -33,6 +33,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Ports 80 and 443 inside the container, old ports kept | tested | `tests/smoke.sh` on 13 December 2026: the hardened container (PUID, no capabilities) serves a website on 80 and 443, and still answers on 8080 and 8443. `TestSeveralListenAddresses`: every address that opens serves, a busy one is skipped. HTTP/3 on UDP 443 was not requested by a client in the test. Not tried on Podman or with host networking. |
 | HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
 | Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
+| Connection check for pools without a health check | tested | `TestConnectionCheckWithoutHealthCheck`; seen in a local run with a stopped and a started app |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
 | HTTP/3 | tested | `TestHTTP3` |
 | Redirects | tested | `TestRelativeRedirectStaysOnHost`, `TestRouting` |

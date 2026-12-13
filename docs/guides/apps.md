@@ -139,7 +139,7 @@ The cache keeps answers of the app in Wabby's memory and serves them again witho
 
 | What you see | Usual cause |
 | --- | --- |
-| 502 Bad Gateway | The pool address is wrong, or the app is not on a network Wabby can reach. Check Health checks. |
+| 502 Bad Gateway or 503 Service Unavailable | The pool address is wrong, the app is not running, or it is not on a network Wabby can reach. Upstreams and Health checks show the server as down, with the reason. |
 | 504 Gateway Timeout | The app needs longer than "Wait for the first byte". |
 | 413 Content Too Large | Raise "Largest upload" on the route. |
 | 403 with a request ID | The firewall blocked it. Look up the ID under Security events. |

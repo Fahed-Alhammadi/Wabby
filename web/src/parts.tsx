@@ -424,14 +424,21 @@ export function PoolFields({ value: p, set }: { value: Pool; set: (patch: Partia
           { value: 'least_conn', label: 'To the server with the fewest open requests' }, { value: 'ip_hash', label: 'Same visitor, same server (by address)' },
         ]} />
       ) : null}
-      <Toggle
-        label="Check the servers regularly"
-        hint="Wabby requests a page on each server and stops sending visitors to one that fails."
-        checked={!!p.health}
-        onChange={(v) => set({ health: v ? { path: '/', intervalSec: 10, timeoutSec: 3, expectMin: 200, expectMax: 399, unhealthyThreshold: 3, healthyThreshold: 2 } : null })}
+      <SelectField
+        label="How Wabby checks the servers"
+        hint={p.health ? 'Wabby requests a page on each server and stops sending visitors to one that fails.' : p.noCheck ? 'Wabby does not know whether a server is up. It only notices when a visitor’s request fails.' : 'Every 10 seconds Wabby opens a connection to each server. A server that refuses it twice in a row is marked down and gets no visitors until it answers again.'}
+        value={p.health ? 'http' : p.noCheck ? 'none' : 'connect'}
+        onChange={(v) => set(v === 'http'
+          ? { noCheck: false, health: p.health ?? { path: '/', intervalSec: 10, timeoutSec: 3, expectMin: 200, expectMax: 399, unhealthyThreshold: 3, healthyThreshold: 2 } }
+          : { noCheck: v === 'none', health: null })}
+        options={[
+          { value: 'connect', label: 'Open a connection (is the server there?)' },
+          { value: 'http', label: 'Request a page (is the app well?)' },
+          { value: 'none', label: 'Do not check' },
+        ]}
       />
       {p.health ? (
-        <div className="ml-12 grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <TextField label="Path" name="health.path" value={p.health.path} onChange={(v) => set({ health: { ...p.health!, path: v } })} mono className="sm:col-span-3" />
           <NumberField label="Every" suffix="s" min={2} value={p.health.intervalSec} onChange={(v) => set({ health: { ...p.health!, intervalSec: v } })} />
           <NumberField label="Give up after" suffix="s" min={1} value={p.health.timeoutSec} onChange={(v) => set({ health: { ...p.health!, timeoutSec: v } })} />

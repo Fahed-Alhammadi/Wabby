@@ -926,8 +926,9 @@ func TestExportImportRoundTrip(t *testing.T) {
 		t.Errorf("imported objects: %d", res.Objects)
 	}
 	other.publish()
-	if resp, _ := other.edge("GET", "http://app.test/"); resp.StatusCode != 502 {
-		t.Errorf("imported site (dead upstream) answered %d, want 502", resp.StatusCode)
+	// 502 when the request itself finds the app gone, 503 once the connection check has found it.
+	if resp, _ := other.edge("GET", "http://app.test/"); resp.StatusCode != 502 && resp.StatusCode != 503 {
+		t.Errorf("imported site (dead upstream) answered %d, want 502 or 503", resp.StatusCode)
 	}
 	other.fail(400, "POST", "/config/import", map[string]any{"format": "something-else"})
 }

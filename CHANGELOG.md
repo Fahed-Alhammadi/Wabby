@@ -10,6 +10,21 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 0.3.2 (2026-12-13)
+
+**Upstreams no longer read as up when the app is not running.**
+
+- Fixed: a pool without a health check was always shown as up, because nothing ever checked it. Wabby now opens a
+  connection to each server of such a pool every 10 seconds. A server that refuses it is shown as down, gets no
+  visitors, and a notification for "upstream down" is sent if you have one set up. It is back in use after the
+  first connection that works.
+- Changed: while every server of a pool is down, visitors get 503 at once. Before, Wabby tried the server on each
+  request and answered 502.
+- A pool has a new choice, "How Wabby checks the servers": open a connection (the default), request a page (the
+  health check as before), or do not check. With checks off the lists say "Not checked" instead of "Up".
+- Fixed: Files listed every website, also those that only pass requests to an app and have no folder. It now lists
+  the websites that serve files or take them from a Git repository.
+
 ## 0.3.1 (2026-12-13)
 
 **A new look for the console.** Nothing to do before updating.

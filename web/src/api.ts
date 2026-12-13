@@ -158,6 +158,7 @@ export type Upstream = { id?: string; url: string; weight?: number; backup?: boo
 export type Pool = {
   id?: string; name: string; strategy: string; upstreams: Upstream[]
   health?: { path: string; host?: string; intervalSec: number; timeoutSec: number; expectMin: number; expectMax: number; unhealthyThreshold: number; healthyThreshold: number } | null
+  noCheck?: boolean
   passive?: { maxFails: number; cooldownSec: number } | null
   tls?: { serverName?: string; caPem?: string; insecureSkipVerify?: boolean; clientCertPem?: string; clientKeyPem?: string; clientKeyPemSet?: boolean } | null
   h2c?: boolean; sticky?: { cookieName: string; ttlSec: number } | null

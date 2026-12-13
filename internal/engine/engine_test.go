@@ -395,8 +395,11 @@ func TestProxyFailures(t *testing.T) {
 	limited := proxyRoute("limited", "/limited", "good")
 	limited.MaxBodyBytes = 10
 	loop := proxyRoute("loop", "/loop", "self")
+	// This test is about a request that finds the server gone, so nothing checks these pools first.
+	deadPool, both := pool("dead", dead), pool("both", dead, good.URL)
+	deadPool.NoCheck, both.NoCheck = true, true
 	te.apply(snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("down", "/down", "dead"), retry, limited, loop)},
-		pool("dead", dead), pool("both", dead, good.URL), pool("good", good.URL), pool("self", "http://"+te.Addr("http"))))
+		deadPool, both, pool("good", good.URL), pool("self", "http://"+te.Addr("http"))))
 
 	resp, body := te.get("http://p.test/down")
 	if resp.StatusCode != 502 || strings.Contains(body, "127.0.0.1") || !strings.Contains(body, "Request ID") {
@@ -1033,5 +1036,56 @@ func TestHostAndAddressParsing(t *testing.T) {
 		if got.String() != c.want || tr != c.trusted {
 			t.Errorf("case %d: got %s trusted=%v, want %s trusted=%v", i, got, tr, c.want, c.trusted)
 		}
+	}
+}
+
+// A pool without an HTTP health check still learns that a server is gone: the engine opens a
+// connection to it now and then. Without that it reported every such server as up.
+func TestConnectionCheckWithoutHealthCheck(t *testing.T) {
+	oldEvery := connectCheckInterval
+	connectCheckInterval = 50 * time.Millisecond
+	defer func() { connectCheckInterval = oldEvery }()
+
+	te := newTestEngine(t)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "app") }))
+	addr := app.Listener.Addr().String()
+	state := func() (checked, healthy bool) {
+		for _, u := range te.Status().Upstreams {
+			if u.URL == app.URL {
+				return u.Checked, u.Healthy
+			}
+		}
+		return false, false
+	}
+	te.apply(snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", app.URL)))
+	waitFor(t, "the running app to be checked and up", func() bool { c, h := state(); return c && h })
+
+	app.Close()
+	waitFor(t, "the stopped app to be marked down", func() bool { c, h := state(); return c && !h })
+	if resp, _ := te.get("http://p.test/"); resp.StatusCode != 503 {
+		t.Errorf("a pool whose only server is down answered %d, want 503", resp.StatusCode)
+	}
+
+	// The app comes back on the same address.
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("cannot listen on %s again: %v", addr, err)
+	}
+	back := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "back") })}
+	go back.Serve(ln)
+	defer back.Close()
+	waitFor(t, "the app to be up again", func() bool { _, h := state(); return h })
+	if _, body := te.get("http://p.test/"); body != "back" {
+		t.Errorf("after the app came back: %q", body)
+	}
+
+	// Checks turned off: the engine no longer claims to know, and a server that was down is used again.
+	back.Close()
+	waitFor(t, "the app to be marked down again", func() bool { _, h := state(); return !h })
+	off := pool("p", app.URL)
+	off.NoCheck = true
+	te.apply(snapshot("r2", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, off))
+	if c, h := state(); c || !h {
+		t.Errorf("with checks off: checked=%v healthy=%v, want false and true", c, h)
 	}
 }

@@ -46,6 +46,24 @@ func (s *upState) available(now time.Time) bool {
 	return s.healthy && !now.Before(s.cooldown)
 }
 
+// unchecked forgets what earlier checks found. Nothing checks this upstream any more, so a
+// server that was down when the checks were turned off must not stay down for good.
+func (s *upState) unchecked() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checked && !s.healthy {
+		s.lastChange = time.Now()
+	}
+	s.healthy, s.checked = true, false
+	s.okRun, s.failRun, s.history, s.lastErr = 0, 0, nil, ""
+}
+
+func (s *upState) neverChecked() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.checked
+}
+
 type healthRegistry struct {
 	mu sync.Mutex
 	m  map[string]*upState
@@ -103,7 +121,11 @@ func buildPool(cfg *config.Pool, reg *healthRegistry, events *eventLog) (*poolRT
 			return nil, err
 		}
 		sum := sha256.Sum256([]byte(cfg.ID + "\x00" + u.ID))
-		p.ups = append(p.ups, &upstreamRT{cfg: u, url: pu, state: reg.get(cfg.ID, u.URL), cookie: hex.EncodeToString(sum[:8])})
+		st := reg.get(cfg.ID, u.URL)
+		if cfg.Health == nil && cfg.NoCheck {
+			st.unchecked()
+		}
+		p.ups = append(p.ups, &upstreamRT{cfg: u, url: pu, state: st, cookie: hex.EncodeToString(sum[:8])})
 	}
 	if len(p.ups) > 0 && p.ups[0].url.Scheme == "https" {
 		tc := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -272,6 +294,9 @@ func (p *poolRT) reportResult(u *upstreamRT, err error) {
 func (p *poolRT) startHealthChecks() {
 	hc := p.cfg.Health
 	if hc == nil {
+		if !p.cfg.NoCheck {
+			p.startConnectChecks()
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -334,6 +359,76 @@ func (p *poolRT) probe(ctx context.Context, client *http.Client, u *upstreamRT) 
 			msg = fmt.Sprintf("unexpected status %d", resp.StatusCode)
 		}
 	}
+	p.record(u, ok, msg, lat, hc.UnhealthyThreshold, hc.HealthyThreshold)
+}
+
+// The connection check of a pool without an HTTP health check: can a TCP connection be opened?
+// It says nothing about the app behind the port, so it comes back up after one good check.
+var (
+	connectCheckInterval = 10 * time.Second
+	connectCheckTimeout  = 3 * time.Second
+)
+
+const (
+	connectCheckDownAfter = 2
+	connectCheckUpAfter   = 1
+)
+
+// startConnectChecks opens a connection to every upstream on a fixed interval until the
+// runtime retires. Without it the engine would call a server up that is not there at all.
+func (p *poolRT) startConnectChecks() {
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
+	for _, u := range p.ups {
+		go func(u *upstreamRT) {
+			t := time.NewTicker(connectCheckInterval)
+			defer t.Stop()
+			for {
+				p.connectProbe(ctx, u)
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}(u)
+	}
+}
+
+func (p *poolRT) connectProbe(ctx context.Context, u *upstreamRT) {
+	addr := u.url.Host
+	if u.url.Port() == "" {
+		port := "80"
+		if u.url.Scheme == "https" {
+			port = "443"
+		}
+		addr = net.JoinHostPort(u.url.Hostname(), port)
+	}
+	d := net.Dialer{Timeout: connectCheckTimeout}
+	start := time.Now()
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	lat := time.Since(start)
+	msg := ""
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		msg = sanitizeErr(err)
+	} else {
+		conn.Close()
+	}
+	if ctx.Err() != nil {
+		return // this runtime retired while the check ran; its pool may no longer want checks
+	}
+	downAfter := connectCheckDownAfter
+	if u.state.neverChecked() {
+		downAfter = 1 // nothing is known yet, so the first answer decides
+	}
+	p.record(u, err == nil, msg, lat, downAfter, connectCheckUpAfter)
+}
+
+// record takes the result of one check and changes the upstream's state when enough agree.
+func (p *poolRT) record(u *upstreamRT, ok bool, msg string, lat time.Duration, downAfter, upAfter int) {
 	s := u.state
 	s.mu.Lock()
 	s.checked = true
@@ -348,14 +443,14 @@ func (p *poolRT) probe(ctx context.Context, client *http.Client, u *upstreamRT) 
 		s.okRun++
 		s.failRun = 0
 		s.lastErr = ""
-		if !s.healthy && s.okRun >= hc.HealthyThreshold {
+		if !s.healthy && s.okRun >= upAfter {
 			s.healthy, changed = true, true
 		}
 	} else {
 		s.failRun++
 		s.okRun = 0
 		s.lastErr = msg
-		if s.healthy && s.failRun >= hc.UnhealthyThreshold {
+		if s.healthy && s.failRun >= downAfter {
 			s.healthy, changed = false, true
 		}
 	}

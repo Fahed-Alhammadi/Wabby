@@ -24,8 +24,9 @@ export default function Pools() {
     const ups = engine.data?.status?.upstreams.filter((u) => u.poolId === p.id) ?? []
     if (!engine.data?.online) return <Badge tone="muted">Unknown</Badge>
     if (!ups.length) return <Badge tone="muted">Not published</Badge>
+    if (ups.every((u) => !u.checked)) return p.data.health || !p.data.noCheck ? <Badge tone="muted">Checking</Badge> : <Badge tone="muted" title="Checks are turned off for this pool, so Wabby does not know.">Not checked</Badge>
     const up = ups.filter((u) => u.healthy).length
-    return <span className="flex items-center gap-2">{up === ups.length ? <Badge tone="ok">All up</Badge> : up === 0 ? <Badge tone="bad">All down</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>}<HealthDots history={ups[0]?.history} /></span>
+    return <span className="flex items-center gap-2">{up === ups.length ? <Badge tone="ok">{ups.length > 1 ? 'All up' : 'Up'}</Badge> : up === 0 ? <Badge tone="bad" title={ups[0]?.lastError}>{ups.length > 1 ? 'All down' : 'Down'}</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>}<HealthDots history={ups[0]?.history} /></span>
   }
   return (
     <>
@@ -43,7 +44,7 @@ export default function Pools() {
                 { key: 'name', header: 'Pool', sort: (r) => r.name.toLowerCase(), cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'servers', header: 'Servers', cell: (r) => <span className="font-mono text-[13px]">{r.data.upstreams.map((u) => u.url).join(', ')}</span> },
                 { key: 'strategy', header: 'Spread', cell: (r) => (r.data.upstreams.length < 2 ? '—' : ({ round_robin: 'In turn', weighted: 'By weight', least_conn: 'Least busy', ip_hash: 'By visitor' } as Record<string, string>)[r.data.strategy]), hideBelow: 'lg' },
-                { key: 'check', header: 'Checks', cell: (r) => (r.data.health ? `Every ${r.data.health.intervalSec} s on ${r.data.health.path}` : 'Only on failures'), hideBelow: 'lg' },
+                { key: 'check', header: 'Checks', cell: (r) => (r.data.health ? `Every ${r.data.health.intervalSec} s on ${r.data.health.path}` : r.data.noCheck ? 'None' : 'Connection, every 10 s'), hideBelow: 'lg' },
                 { key: 'state', header: 'Health', cell: state },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}

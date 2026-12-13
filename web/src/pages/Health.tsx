@@ -10,9 +10,9 @@ export default function Health() {
   const pools = useList<Pool>('pools')
   const st = engine.data?.status
   const ups = st?.upstreams ?? []
-  const down = ups.filter((u) => !u.healthy)
+  const down = ups.filter((u) => u.checked && !u.healthy)
   const poolName = (id: string) => pools.data?.find((p) => p.id === id)?.name ?? id
-  const state = (u: UpstreamStatus) => u.draining ? <Badge tone="muted">Draining</Badge> : u.healthy ? <Badge tone="ok">{u.checked ? 'Healthy' : 'In use'}</Badge> : <Badge tone="bad" title={u.lastError}>Down</Badge>
+  const state = (u: UpstreamStatus) => u.draining ? <Badge tone="muted">Draining</Badge> : !u.checked ? <Badge tone="muted" title="Nothing checks this server, so Wabby does not know.">Not checked</Badge> : u.healthy ? <Badge tone="ok">Healthy</Badge> : <Badge tone="bad" title={u.lastError}>Down</Badge>
   return (
     <>
       <PageHeader title="Health checks" description="The engine's own state and what it knows about each upstream server, refreshed every few seconds." />
@@ -34,7 +34,7 @@ export default function Health() {
                 { key: 'pool', header: 'Pool', sort: (u) => poolName(u.poolId), cell: (u) => <span className="font-medium">{poolName(u.poolId)}</span> },
                 { key: 'url', header: 'Server', cell: (u) => <span className="font-mono text-[13px]">{u.url}{u.backup ? <span className="text-muted"> (backup)</span> : null}</span> },
                 { key: 'state', header: 'State', sort: (u) => (u.healthy ? 1 : 0), cell: state },
-                { key: 'hist', header: 'Recent checks', cell: (u) => (u.checked ? <HealthDots history={u.history} /> : <span className="text-[12px] text-muted">No regular checks</span>), hideBelow: 'md' },
+                { key: 'hist', header: 'Recent checks', cell: (u) => (u.checked ? <HealthDots history={u.history} /> : <span className="text-[12px] text-muted">Checks are off</span>), hideBelow: 'md' },
                 { key: 'last', header: 'Last check', cell: (u) => (u.checked ? <span title={utc(u.lastCheck)}>{ago(u.lastCheck)} · {fmtMs(u.latencyMs)}</span> : '—'), hideBelow: 'md' },
                 { key: 'since', header: 'In this state since', cell: (u) => <span title={utc(u.lastChange)}>{ago(u.lastChange)}</span>, hideBelow: 'lg' },
                 { key: 'req', header: 'Requests', align: 'right', cell: (u) => <span>{fmtNum(u.requests)}{u.failures ? <span className="text-bad"> · {fmtNum(u.failures)} failed</span> : null}</span>, hideBelow: 'lg' },

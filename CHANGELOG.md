@@ -10,6 +10,21 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**A new look for the console.** Nothing to do before updating.
+
+- New design in light and dark: a navy menu, roomier panels, the Plus Jakarta Sans typeface (bundled, nothing is
+  loaded from the internet) and JetBrains Mono for domains and addresses.
+- **Search**: press Ctrl+K (Cmd+K on a Mac) or use the Search box at the top to jump to any page or website by name.
+- Unpublished changes show as a bar under the header with the "Review & publish" button, so it is clear that
+  nothing is live yet.
+- Dashboard: the six figures are colour-coded tiles in the order a request meets them, and each opens its page.
+- Websites: a new **Security profile** column shows which profile protects each website, and warns when a website
+  has none. The search finds websites by profile name too.
+- The groups of the menu can be folded away. The choice is kept in the browser.
+- The sign-in page has a new layout. Fixed: a text field showed two focus rings at once.
+
 ## 0.3.0 (2026-12-13)
 
 **Website defaults: set the HTTPS rules and the error page once, for every website.** Nothing to do before

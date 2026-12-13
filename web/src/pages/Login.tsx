@@ -45,14 +45,32 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <Logo size={52} />
-          <h1 className="mt-3 text-[26px] font-bold">Wabby</h1>
-          <p className="text-muted">Serve. Route. Protect.</p>
+    <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: 'linear-gradient(165deg, #070C17 0%, #0F1F45 60%, #1D4ED8 135%)' }}>
+        {/* The brand motif: one request coming in, the routes of a proxy fanning out. */}
+        <svg aria-hidden viewBox="0 0 600 800" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-[0.16]">
+          {[120, 250, 380, 510, 640].map((y) => <path key={y} d={`M0 400 C 200 400, 280 ${y}, 600 ${y}`} fill="none" stroke="#38BDF8" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
+        </svg>
+        <div className="relative flex items-center gap-3">
+          <Logo size={34} />
+          <span className="display text-[24px] leading-none font-bold">Wabby</span>
         </div>
-        <div className="rounded-card border border-line bg-surface p-6">
+        <div className="relative">
+          <p className="display text-[52px] leading-[1.04] font-semibold">Serve.<br />Route.<br />Protect.</p>
+          <p className="mt-5 max-w-[34ch] text-[15px] leading-6 text-white/70">Your websites, the apps behind them and the rules that guard them, in one place.</p>
+        </div>
+        <div className="relative text-[12px] text-white/55 tnum">{state.data?.version ? `Version ${state.data.version}` : '\u00a0'}</div>
+      </div>
+      <div className="flex items-center justify-center p-5 sm:p-8">
+      <div className="w-full max-w-[380px]">
+        <div className="mb-8 flex items-center gap-3 lg:hidden">
+          <Logo size={38} />
+          <div>
+            <div className="display text-[22px] leading-6 font-bold">Wabby</div>
+            <div className="text-[13px] text-muted">Serve. Route. Protect.</div>
+          </div>
+        </div>
+        <div>
           {state.data?.setup ? (
             <div className="space-y-3">
               <Notice tone="warn" title="Wabby is not set up yet">{state.data.setup}</Notice>
@@ -63,7 +81,7 @@ export default function Login() {
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-4">
-              <h2 className="text-[18px] font-semibold">{step === 'password' ? 'Sign in' : 'Two-factor code'}</h2>
+              <h1 className="display text-[28px] leading-9 font-semibold">{step === 'password' ? 'Sign in' : 'Two-factor code'}</h1>
               {error ? <Notice tone="bad">{error}</Notice> : null}
               {step === 'password' ? (
                 <>
@@ -76,7 +94,7 @@ export default function Login() {
                   <TextField label="Code" value={code} onChange={setCode} autoComplete="one-time-code" inputMode="text" autoFocus required mono />
                 </>
               )}
-              <Button type="submit" variant="primary" icon={step === 'password' ? LogIn : KeyRound} busy={busy} className="w-full">
+              <Button type="submit" variant="primary" icon={step === 'password' ? LogIn : KeyRound} busy={busy} className="h-10 w-full">
                 {step === 'password' ? 'Sign in' : 'Verify'}
               </Button>
               {step === 'mfa' ? <Button variant="ghost" className="w-full" onClick={() => (setStep('password'), setError(null), setCode(''))}>Back</Button> : null}
@@ -89,9 +107,10 @@ export default function Login() {
             </form>
           )}
         </div>
-        <p className="mt-4 text-center text-[12px] text-muted">
-          {state.data?.version ? `Wabby ${state.data.version} · ` : ''}Locked out? Run <Code>wabby-console reset-password &lt;username&gt;</Code> in the Wabby container.
+        <p className="mt-8 border-t border-line pt-4 text-[12px] leading-5 text-muted">
+          Locked out? Run <Code>wabby-console reset-password &lt;username&gt;</Code> in the Wabby container.
         </p>
+      </div>
       </div>
     </div>
   )

@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Activity, ArrowRight, BarChart3, Cpu, Globe, HeartPulse, Lock, Plus, ShieldCheck, Waypoints } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import { Activity, ArrowRight, BarChart3, Cpu, Globe, Lock, Plus, Send, Server, ShieldCheck, Waypoints } from 'lucide-react'
 import { get } from '../api'
 import type { Certificate, SecEvent, Site, Summary } from '../api'
 import { TrafficChart, Donut } from '../charts'
 import { useAuth, useConfigStatus, useEngine, useList } from '../data'
 import { ago, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
-import { Badge, Card, DataTable, DefList, EmptyState, LinkButton, Load, Metric, PageHeader, TopList, Trend } from '../ui'
+import { cls } from '../lib'
+import { Badge, Card, DataTable, DefList, EmptyState, LinkButton, Load, PageHeader, TopList, Trend } from '../ui'
 
 type Overview = { step: number; total: Summary; previous: { requests: number; blocked: number; bytesOut: number }; series: any[]; sites: (Summary & { id: string; name: string })[] }
 
@@ -18,6 +21,32 @@ export function certTone(c: Certificate) {
 export function certLabel(c: Certificate) {
   if (c.status === 'valid') return (c.daysLeft ?? 99) <= 14 ? `Expires in ${c.daysLeft} days` : 'Valid'
   return { pending: 'Waiting', issuing: 'Being issued', failed: 'Failed', expired: 'Expired' }[c.status] ?? c.status
+}
+
+type Stage = { to: string; icon: LucideIcon; title: string; value: ReactNode; hint?: ReactNode; tone?: 'ok' | 'warn' | 'bad' }
+
+const valueTone = (s: Stage) => cls(s.tone === 'bad' && 'text-bad', s.tone === 'warn' && 'text-warn')
+
+/** The six figures of the dashboard in the order a request meets them: it arrives, HTTPS,
+    Shield, the website, the app behind it, the answer. Each one opens its own page.
+    Each keeps its colour. */
+function Figures({ stages }: { stages: Stage[] }) {
+  // Colour-coded tiles: each figure keeps its colour wherever it shows.
+  const tiles = ['bg-[#2563eb]', 'bg-[#16a34a]', 'bg-[#dc2626]', 'bg-[#0891b2]', 'bg-[#7c3aed]', 'bg-[#ea580c]']
+  return (
+    <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+      {stages.map((s, i) => (
+        <li key={s.title}>
+          <Link to={s.to} className="block h-full rounded-card border border-line bg-surface p-4 shadow-card transition-transform duration-150 hover:-translate-y-0.5">
+            <span className={cls('flex h-10 w-10 items-center justify-center rounded-[12px] text-white', tiles[i % tiles.length])}><s.icon size={19} aria-hidden /></span>
+            <span className="mt-3.5 block text-[13px] font-medium text-muted">{s.title}</span>
+            <span className={cls('display mt-0.5 block text-[28px] leading-9 font-bold tnum', valueTone(s))}>{s.value}</span>
+            {s.hint ? <span className="mt-0.5 block text-[12px] text-muted">{s.hint}</span> : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export default function Dashboard() {
@@ -51,14 +80,16 @@ export default function Dashboard() {
           </EmptyState>
         </Card>
       ) : null}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Metric label="Websites" icon={Globe} value={sites.data ? enabled.length : '—'} hint={sites.data ? `${sites.data.length - enabled.length} disabled` : undefined} />
-        <Metric label="Certificates" icon={Lock} value={certs.data ? certs.data.length : '—'} tone={certProblems ? 'warn' : undefined} hint={certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined} />
-        <Metric label="Requests (24 h)" icon={BarChart3} value={t ? fmtCompact(t.requests) : '—'} hint={overview.data ? <Trend now={t!.requests} before={overview.data.previous.requests} /> : undefined} />
-        <Metric label="Data sent (24 h)" icon={Activity} value={t ? fmtBytes(t.bytesOut) : '—'} hint={t ? `${fmtCompact(t.visitors)} visitor${t.visitors === 1 ? "" : "s"} (estimate)` : undefined} />
-        <Metric label="Blocked (24 h)" icon={ShieldCheck} value={t ? fmtCompact(t.blocked) : '—'} hint={overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined} />
-        <Metric label="Upstream servers" icon={HeartPulse} value={st ? `${ups.length - down} / ${ups.length}` : '—'} tone={down ? 'bad' : undefined} hint={st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : 'All reachable') : 'Engine offline'} />
-      </div>
+      <Figures
+            stages={[
+              { to: '/analytics', icon: BarChart3, title: 'Requests', value: t ? fmtCompact(t.requests) : '—', hint: overview.data ? <Trend now={t!.requests} before={overview.data.previous.requests} /> : undefined },
+              { to: '/certificates', icon: Lock, title: 'Certificates', value: certs.data ? certs.data.length : '—', tone: certProblems ? 'warn' : certs.data?.length ? 'ok' : undefined, hint: certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined },
+              { to: '/security', icon: ShieldCheck, title: 'Blocked', value: t ? fmtCompact(t.blocked) : '—', hint: overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined },
+              { to: '/sites', icon: Globe, title: 'Websites', value: sites.data ? enabled.length : '—', hint: sites.data ? `${sites.data.length - enabled.length} disabled` : undefined },
+              { to: '/health', icon: Server, title: 'Upstreams', value: st ? `${ups.length - down} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : 'All reachable') : 'Engine offline' },
+              { to: '/analytics', icon: Send, title: 'Data sent', value: t ? fmtBytes(t.bytesOut) : '—', hint: t ? `${fmtCompact(t.visitors)} visitor${t.visitors === 1 ? '' : 's'} (estimate)` : undefined },
+            ]}
+      />
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card title="Traffic, last 24 hours" icon={BarChart3} actions={<Link to="/analytics" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">Insights <ArrowRight size={14} aria-hidden /></Link>}>

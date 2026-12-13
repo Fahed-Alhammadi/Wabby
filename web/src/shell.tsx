@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, ArchiveRestore, ArrowLeftRight, Ban, BarChart3, Bell, Bot, ChevronsLeft, ChevronsRight, CircleUser, CloudCog, CornerUpRight, FileClock,
-  FolderOpen, Gauge, GitBranch, Globe, Globe2, HeartPulse, History, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, ScrollText,
-  Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, Users, Waypoints,
+  Activity, ArchiveRestore, ArrowLeftRight, Ban, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
+  FolderOpen, Gauge, GitBranch, Globe, Globe2, HeartPulse, History, Info, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose,
+  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, Users, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, post, put, setCsrf } from './api'
-import type { DiffEntry } from './api'
-import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useLiveUpdates } from './data'
+import type { DiffEntry, Site } from './api'
+import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
 import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError, TextField, useToast } from './ui'
 
@@ -71,28 +71,55 @@ const nav: { title: string; items: NavItem[] }[] = [
   },
 ]
 
+const navKey = 'wabby.nav.closed'
+function storedClosed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(navKey) || '[]')
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+
 function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNavigate?: () => void; version?: string }) {
   const { isAdmin } = useAuth()
+  const loc = useLocation()
+  // A group can be folded away. The choice is kept in this browser; the group of the page
+  // that is open always shows.
+  const [closed, setClosed] = useState<string[]>(storedClosed)
+  const toggle = (title: string) => {
+    const next = closed.includes(title) ? closed.filter((t) => t !== title) : [...closed, title]
+    setClosed(next)
+    try {
+      localStorage.setItem(navKey, JSON.stringify(next))
+    } catch {
+      /* private mode */
+    }
+  }
+  const here = (it: NavItem) => (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/'))
   return (
     <div className="flex h-full flex-col bg-side">
-      <Link to="/" onClick={onNavigate} className={cls('flex h-16 shrink-0 items-center gap-2.5 border-b border-line', collapsed ? 'justify-center' : 'px-4')}>
-        <Logo size={30} />
-        {collapsed ? null : (
-          <span>
-            <span className="block text-[18px] leading-5 font-bold">Wabby</span>
-            <span className="block text-[11px] text-muted">Serve. Route. Protect.</span>
-          </span>
-        )}
+      <Link to="/" onClick={onNavigate} className={cls('flex h-14 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-4')}>
+        <Logo size={26} />
+        {collapsed ? null : <span className="display text-[19px] leading-none font-bold">Wabby</span>}
       </Link>
-      <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-        {nav.map((group, gi) => (
-          <div key={gi} className="mb-3">
-            {group.title && !collapsed ? <div className="px-2.5 pb-1 text-[11px] font-semibold text-muted">{group.title}</div> : null}
-            {group.title && collapsed ? <div className="mx-2 mb-2 border-t border-line" /> : null}
-            <ul className="space-y-0.5">
-              {group.items
-                .filter((i) => !i.admin || isAdmin)
-                .map((it) => (
+      <nav aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2' : 'px-2.5')}>
+        {nav.map((group, gi) => {
+          const items = group.items.filter((i) => !i.admin || isAdmin)
+          if (!items.length) return null
+          const folded = !collapsed && !!group.title && closed.includes(group.title)
+          const shown = folded ? items.filter(here) : items
+          return (
+            <div key={gi} className={gi === 0 ? 'mb-1' : 'mt-3'}>
+              {group.title && !collapsed ? (
+                <button type="button" aria-expanded={!folded} onClick={() => toggle(group.title)} className="group flex h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-[12px] font-medium text-muted hover:text-ink">
+                  <span className="flex-1">{group.title}</span>
+                  <ChevronDown size={13} aria-hidden className={cls('opacity-0 transition-[opacity,rotate] duration-150 group-hover:opacity-100 group-focus-visible:opacity-100', folded && '-rotate-90 opacity-100')} />
+                </button>
+              ) : null}
+              {group.title && collapsed ? <div className="mx-2 mb-2 border-t border-line" /> : null}
+              <ul className="space-y-px">
+                {shown.map((it) => (
                   <li key={it.to}>
                     <NavLink
                       to={it.to}
@@ -100,25 +127,146 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
                       onClick={onNavigate}
                       title={collapsed ? it.label : undefined}
                       className={({ isActive }) =>
-                        cls('flex h-9 items-center gap-2.5 rounded-input font-medium', collapsed ? 'justify-center' : 'px-2.5', isActive ? 'bg-primary text-white' : 'text-muted hover:bg-raised hover:text-ink')
+                        cls(
+                          'relative flex h-8 items-center gap-2.5 rounded-input transition-colors duration-100',
+                          collapsed ? 'justify-center' : 'px-2.5',
+                          isActive ? 'bg-primary font-semibold text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.7)]' : 'font-medium text-muted hover:bg-raised hover:text-ink',
+                        )
                       }
                     >
-                      <it.icon size={18} aria-hidden />
-                      {collapsed ? <span className="sr-only">{it.label}</span> : it.label}
+                      {() => (
+                        <>
+                          <it.icon size={16} aria-hidden className="shrink-0" />
+                          {collapsed ? <span className="sr-only">{it.label}</span> : <span className="truncate">{it.label}</span>}
+                        </>
+                      )}
                     </NavLink>
                   </li>
                 ))}
-            </ul>
-          </div>
-        ))}
+              </ul>
+            </div>
+          )
+        })}
       </nav>
       {collapsed || !version ? null : (
-        <Link to="/about" onClick={onNavigate} className="m-2 flex items-center gap-2.5 rounded-card border border-line px-3 py-2 text-[12px] text-muted hover:bg-raised">
-          <Logo size={18} />
-          Wabby {version}
+        <Link to="/about" onClick={onNavigate} className="flex h-10 shrink-0 items-center gap-2 border-t border-line px-5 text-[12px] text-muted hover:text-ink">
+          <Info size={14} aria-hidden />
+          <span>About Wabby</span>
+          <span className="ml-auto tnum">{version}</span>
         </Link>
       )}
     </div>
+  )
+}
+
+type Command = { key: string; label: string; hint?: string; group: string; icon: LucideIcon; to: string }
+
+/** Jump to any page or website by typing a few letters of its name. Opens with Ctrl or Cmd + K. */
+function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { isAdmin, canWrite } = useAuth()
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [at, setAt] = useState(0)
+  const ref = useRef<HTMLDialogElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const sites = useList<Site>('sites', open)
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+    if (open) {
+      setQ('')
+      setAt(0)
+    }
+  }, [open])
+  const all = useMemo(() => {
+    const out: Command[] = []
+    if (canWrite) {
+      out.push({ key: 'new-site', label: 'New website', group: 'Create', icon: Plus, to: '/sites/new' })
+      out.push({ key: 'new-proxy', label: 'New reverse proxy', group: 'Create', icon: Plus, to: '/routes/new' })
+    }
+    for (const g of nav) for (const it of g.items) if (!it.admin || isAdmin) out.push({ key: it.to, label: it.label, group: g.title || 'Pages', icon: it.icon, to: it.to })
+    out.push({ key: 'account', label: 'Your account', group: 'Manage', icon: CircleUser, to: '/settings/account' })
+    out.push({ key: 'about', label: 'About Wabby', group: 'Manage', icon: Info, to: '/about' })
+    for (const s of sites.data ?? []) out.push({ key: 'site-' + s.id, label: s.name, hint: s.data.domains?.join(', '), group: 'Websites', icon: Globe, to: `/sites/${s.id}` })
+    return out
+  }, [sites.data, isAdmin, canWrite])
+  const found = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return all
+    return all.filter((c) => {
+      const text = `${c.label} ${c.hint ?? ''} ${c.group}`.toLowerCase()
+      return words.every((w) => text.includes(w))
+    })
+  }, [all, q])
+  const current = Math.min(at, Math.max(0, found.length - 1))
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [current, found])
+  const go = (c: Command | undefined) => {
+    if (!c) return
+    onClose()
+    navigate(c.to)
+  }
+  if (!open) return null
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Search"
+      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={(e) => e.target === ref.current && onClose()}
+      className="mx-auto mt-[12vh] mb-auto w-[calc(100vw-32px)] max-w-[560px] overflow-hidden rounded-window border border-line bg-surface p-0 shadow-pop"
+    >
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        <Search size={18} className="shrink-0 text-muted" aria-hidden />
+        <input
+          autoFocus
+          role="combobox"
+          aria-expanded
+          aria-controls="w-commands"
+          aria-activedescendant={found[current] ? 'w-cmd-' + found[current].key : undefined}
+          aria-label="Search pages and websites"
+          placeholder="Search pages and websites"
+          value={q}
+          onChange={(e) => (setQ(e.target.value), setAt(0))}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') (e.preventDefault(), setAt(Math.min(current + 1, found.length - 1)))
+            else if (e.key === 'ArrowUp') (e.preventDefault(), setAt(Math.max(current - 1, 0)))
+            else if (e.key === 'Enter') (e.preventDefault(), go(found[current]))
+          }}
+          className="h-13 min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted/80 focus:outline-none"
+        />
+        <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-sans text-[11px] text-muted">Esc</kbd>
+      </div>
+      {found.length === 0 ? (
+        <p className="px-4 py-8 text-center text-muted">Nothing matches “{q}”.</p>
+      ) : (
+        <ul ref={list} id="w-commands" role="listbox" aria-label="Results" className="max-h-[min(52vh,420px)] overflow-y-auto p-1.5">
+          {found.map((c, i) => (
+            <li
+              key={c.key}
+              id={'w-cmd-' + c.key}
+              role="option"
+              aria-selected={i === current}
+              onMouseMove={() => i !== current && setAt(i)}
+              onClick={() => go(c)}
+              className={cls('flex h-10 items-center gap-3 rounded-input px-2.5', i === current ? 'bg-primary/14 text-ink' : 'text-ink')}
+            >
+              <c.icon size={16} aria-hidden className={cls('shrink-0', i === current ? 'text-primary-ink' : 'text-muted')} />
+              <span className="shrink-0 font-medium">{c.label}</span>
+              {c.hint ? <span className="min-w-0 truncate font-mono text-[12px] text-muted">{c.hint}</span> : null}
+              <span className="ml-auto shrink-0 text-[12px] text-muted">{c.group}</span>
+              {i === current ? <CornerDownLeft size={14} aria-hidden className="shrink-0 text-muted" /> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </dialog>
   )
 }
 
@@ -254,7 +402,7 @@ function UserMenu() {
   return (
     <div className="flex items-center gap-1">
       <Link to="/settings/account" className="flex h-9 items-center gap-2 rounded-input px-1.5 hover:bg-raised" title="Your account">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-white" aria-hidden>{initial}</span>
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-[13px] font-semibold text-primary-ink ring-1 ring-primary/30" aria-hidden>{initial}</span>
         <span className="hidden max-w-32 truncate font-medium sm:block">{user.name || user.username}</span>
       </Link>
       <IconButton icon={LogOut} label="Log out" onClick={() => logout.mutate()} />
@@ -266,6 +414,7 @@ export function Shell() {
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100)
   const [drawer, setDrawer] = useState(false)
   const [review, setReview] = useState(false)
+  const [search, setSearch] = useState(false)
   const { canWrite } = useAuth()
   const live = useLiveUpdates()
   const status = useConfigStatus()
@@ -277,70 +426,95 @@ export function Shell() {
     setDrawer(false)
     document.getElementById('main')?.scrollTo(0, 0)
   }, [loc.pathname])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearch((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   const online = engine.data?.online ?? status.data?.engineOnline
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+  const changes = status.data?.changes ?? 0
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
-      <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-16' : 'w-60')}>
+      <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-14' : 'w-[232px]')}>
         <Sidebar collapsed={collapsed} version={about.data?.version} />
       </aside>
       {drawer ? (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} aria-hidden />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r border-line shadow-2xl">
+          <aside className="absolute inset-y-0 left-0 w-64 border-r border-line shadow-pop">
             <Sidebar collapsed={false} onNavigate={() => setDrawer(false)} version={about.data?.version} />
           </aside>
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-line bg-side px-3 md:px-5">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-side px-3 md:px-4">
           <IconButton icon={Menu} label="Open menu" className="md:hidden" onClick={() => setDrawer(true)} />
-          <IconButton icon={collapsed ? ChevronsRight : ChevronsLeft} label={collapsed ? 'Expand menu' : 'Collapse menu'} className="hidden md:inline-flex" onClick={() => setCollapsed(!collapsed)} />
-          <div className="flex min-w-0 items-center gap-2">
+          <IconButton icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand menu' : 'Collapse menu'} className="hidden md:inline-flex" onClick={() => setCollapsed(!collapsed)} />
+          <div className="flex min-w-0 items-center gap-2.5">
             {online === undefined ? null : online ? (
               <Badge tone="ok" icon={Activity} title="The console is connected to the engine">Engine online</Badge>
             ) : (
               <Badge tone="bad" title={engine.data?.message}>Engine offline</Badge>
             )}
-            {status.data?.active ? <span className="hidden text-[13px] text-muted lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</span> : null}
+            {status.data?.active ? <Link to="/revisions" className="hidden text-[13px] text-muted hover:text-ink lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</Link> : null}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            {status.data?.pending ? (
-              <Button variant="primary" small icon={Upload} onClick={() => setReview(true)}>
-                {canWrite ? 'Review & publish' : 'Unpublished changes'}
-                <span className="rounded-full bg-white/20 px-1.5 text-[11px] tnum">{status.data.changes}</span>
-              </Button>
-            ) : null}
-            <Link to="/notifications" className="relative inline-flex h-8 w-8 items-center justify-center rounded-input text-muted hover:bg-raised hover:text-ink" aria-label={`Notifications${notes.data?.unread ? `, ${notes.data.unread} unread` : ''}`} title="Notifications">
+            <button type="button" onClick={() => setSearch(true)} aria-label="Search" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} className="mr-1 flex h-8 items-center gap-2 rounded-input border border-line bg-bg px-2.5 text-[13px] text-muted transition-colors duration-150 hover:border-muted/50 hover:text-ink lg:w-56">
+              <Search size={15} aria-hidden />
+              <span className="hidden flex-1 text-left lg:inline">Search</span>
+              <kbd className="hidden rounded border border-line bg-surface px-1 font-sans text-[11px] leading-[18px] lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+            </button>
+            <Link to="/notifications" className="relative inline-flex h-8 w-8 items-center justify-center rounded-input text-muted transition-colors duration-150 hover:bg-raised hover:text-ink" aria-label={`Notifications${notes.data?.unread ? `, ${notes.data.unread} unread` : ''}`} title="Notifications">
               <Bell size={18} aria-hidden />
-              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-bad px-1 text-center text-[10px] leading-4 font-semibold text-white tnum">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
+              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-bad px-1 text-center text-[10px] leading-4 font-semibold text-white tnum ring-2 ring-side">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
             </Link>
             <ThemeButton />
+            <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
             <UserMenu />
           </div>
         </header>
-        {!live ? <div className="border-b border-warn/30 bg-warn/10 px-5 py-1.5 text-[13px] text-warn" role="status">Live updates are interrupted. What you see may be out of date; reconnecting…</div> : null}
+        {status.data?.pending ? (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn/30 bg-warn/10 px-4 py-2 md:px-6">
+            <PencilLine size={16} className="shrink-0 text-warn" aria-hidden />
+            <p className="min-w-0 flex-1 basis-60 text-[13px]">
+              <span className="font-semibold">{changes === 1 ? '1 change is not live yet.' : `${changes} changes are not live yet.`}</span>{' '}
+              <span className="text-muted">Visitors get the published configuration until you publish.</span>
+            </p>
+            <Button variant="primary" small icon={Upload} onClick={() => setReview(true)}>
+              {canWrite ? 'Review & publish' : 'Unpublished changes'}
+            </Button>
+          </div>
+        ) : null}
+        {!live ? <div className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-[13px] text-warn md:px-6" role="status">Live updates are interrupted. What you see may be out of date; reconnecting…</div> : null}
         {online === false ? (
-          <div className="border-b border-bad/30 bg-bad/10 px-5 py-1.5 text-[13px] text-bad" role="alert">
+          <div className="border-b border-bad/30 bg-bad/10 px-4 py-1.5 text-[13px] text-bad md:px-6" role="alert">
             The console cannot reach the engine. Websites may still be served, but changes cannot be published and live figures are missing.
           </div>
         ) : null}
-        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[1600px] p-4 md:p-6">
+        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
+          <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
             <Outlet />
           </div>
         </main>
       </div>
       <PublishDialog open={review} onClose={() => setReview(false)} />
+      <CommandPalette open={search} onClose={() => setSearch(false)} />
     </div>
   )
 }
 
 export function SubNav({ items }: { items: { to: string; label: string; icon?: LucideIcon; end?: boolean }[] }) {
   return (
-    <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <nav className="mb-5 flex gap-5 overflow-x-auto border-b border-line">
       {items.map((t) => (
-        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => cls('-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-medium whitespace-nowrap', isActive ? 'border-primary text-ink' : 'border-transparent text-muted hover:text-ink')}>
+        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => cls('-mb-px flex items-center gap-1.5 border-b-2 px-0.5 pt-1.5 pb-2.5 font-medium whitespace-nowrap transition-colors duration-150', isActive ? 'border-primary-ink text-ink' : 'border-transparent text-muted hover:border-line hover:text-ink')}>
           {t.icon ? <t.icon size={16} aria-hidden /> : null}
           {t.label}
         </NavLink>

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { Globe, Pencil, Plus, Power, Trash2 } from 'lucide-react'
 import { get } from '../api'
-import type { Res, Site } from '../api'
+import type { Profile, Res, Site } from '../api'
 import { useAuth, useList, useSave } from '../data'
 import { fmtNum } from '../lib'
 import { DeleteDialog } from '../parts'
@@ -16,11 +16,13 @@ export default function Sites() {
   const navigate = useNavigate()
   const toast = useToast()
   const sites = useList<Site>('sites')
+  const profiles = useList<Profile>('profiles')
   const save = useSave<Site>('sites')
   const overview = useQuery({ queryKey: ['insights', 'overview', '24h', ''], queryFn: () => get<{ sites: { id: string; requests: number }[] }>('/insights/overview?range=24h') })
   const [remove, setRemove] = useState<Res<Site> | null>(null)
   const [withFiles, setWithFiles] = useState(false)
   const req = new Map(overview.data?.sites.map((s) => [s.id, s.requests]))
+  const profileName = (id: string | undefined) => (id ? (profiles.data?.find((p) => p.id === id)?.name ?? id) : '')
   return (
     <>
       <PageHeader title="Websites" description="Each website answers for one or more domains. It can serve files, pass requests to an app, or both." actions={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton> : undefined} />
@@ -30,7 +32,7 @@ export default function Sites() {
             <DataTable<Res<Site>>
               rows={rows}
               rowKey={(r) => r.id}
-              search={(r) => r.name + ' ' + r.data.domains.join(' ')}
+              search={(r) => `${r.name} ${r.data.domains.join(' ')} ${profileName(r.data.profileId)}`}
               onRowClick={(r) => navigate(`/sites/${r.id}`)}
               initialSort={{ key: 'name', dir: 1 }}
               empty={<EmptyState icon={Globe} title="No websites yet" action={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton> : undefined}>Create one to serve a folder of files or to put an app behind Wabby.</EmptyState>}
@@ -39,6 +41,10 @@ export default function Sites() {
                 { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span> },
                 { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 'md' },
                 { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Badge tone="ok">{({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[r.data.certMode] ?? 'On'}</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
+                {
+                  key: 'profile', header: 'Security profile', sort: (r) => profileName(r.data.profileId).toLowerCase(), hideBelow: 'md',
+                  cell: (r) => (r.data.profileId ? <Link to={`/sites/${r.id}#security`} className="hover:underline">{profileName(r.data.profileId)}</Link> : <Badge tone="warn" title="No firewall, rate limits or bot rules apply to this website">None</Badge>),
+                },
                 { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 'lg' },
                 { key: 'state', header: 'State', sort: (r) => (r.data.enabled ? 0 : 1), cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
                 {

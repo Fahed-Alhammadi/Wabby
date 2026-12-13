@@ -33,7 +33,8 @@ export function Chart({ option, height = 240, summary }: { option: (p: ReturnTyp
     }
   }, [])
   useEffect(() => {
-    const draw = () => chart.current?.setOption(option(palette()), true)
+    // The charts use the typeface of the page.
+    const draw = () => chart.current?.setOption({ textStyle: { fontFamily: getComputedStyle(document.body).fontFamily }, ...option(palette()) }, true)
     draw()
     const mo = new MutationObserver(draw)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })

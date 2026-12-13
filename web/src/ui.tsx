@@ -15,8 +15,8 @@ import { cls } from './lib'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-primary text-white hover:brightness-110 border-transparent',
-  secondary: 'bg-surface text-ink border-line hover:bg-raised',
+  primary: 'bg-primary text-white border-transparent shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(10_20_50/0.25)] hover:brightness-110 active:brightness-95',
+  secondary: 'bg-surface text-ink border-line shadow-card hover:bg-raised active:bg-raised',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-raised',
   danger: 'bg-surface text-bad border-line hover:bg-bad/10 hover:border-bad/40',
 }
@@ -29,8 +29,8 @@ export function Button({ variant = 'secondary', icon: Icon, busy, small, classNa
       type={type}
       disabled={disabled || busy}
       className={cls(
-        'inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-colors',
-        'disabled:opacity-50 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150',
+        'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
         small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5',
         variants[variant],
         className,
@@ -49,7 +49,7 @@ export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTML
       type="button"
       aria-label={label}
       title={label}
-      className={cls(/(^|\s)hidden(\s|$)/.test(className ?? '') ? '' : 'inline-flex', 'h-8 w-8 items-center justify-center rounded-input text-muted hover:bg-raised hover:text-ink disabled:opacity-40', className)}
+      className={cls(/(^|\s)hidden(\s|$)/.test(className ?? '') ? '' : 'inline-flex', 'h-8 w-8 shrink-0 items-center justify-center rounded-input text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:opacity-40', className)}
       {...rest}
     >
       <Icon size={18} aria-hidden />
@@ -59,7 +59,7 @@ export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTML
 
 export function LinkButton({ to, icon: Icon, children, variant = 'secondary', small }: { to: string; icon?: LucideIcon; children: ReactNode; variant?: Variant; small?: boolean }) {
   return (
-    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-colors', small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5', variants[variant])}>
+    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150', small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5', variants[variant])}>
       {Icon ? <Icon size={16} aria-hidden /> : null}
       {children}
     </Link>
@@ -70,22 +70,22 @@ export function LinkButton({ to, icon: Icon, children, variant = 'secondary', sm
 
 export function Card({ title, icon: Icon, actions, children, className, pad = true }: { title?: ReactNode; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
   return (
-    <section className={cls('rounded-card border border-line bg-surface', className)}>
+    <section className={cls('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {title ? (
-        <header className="flex min-h-12 items-center gap-2.5 border-b border-line px-4 py-2">
-          {Icon ? <Icon size={18} className="text-muted" aria-hidden /> : null}
-          <h2 className="text-[15px] font-semibold">{title}</h2>
+        <header className={cls('flex min-h-12 items-center gap-2.5 px-5 pt-3', pad ? 'pb-0' : 'pb-2')}>
+          {Icon ? <Icon size={16} className="text-muted" aria-hidden /> : null}
+          <h2 className="text-[14px] font-semibold">{title}</h2>
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         </header>
       ) : null}
-      <div className={pad ? 'p-4' : ''}>{children}</div>
+      <div className={pad ? (title ? 'px-5 pt-3 pb-5' : 'p-5') : ''}>{children}</div>
     </section>
   )
 }
 
 export function PageHeader({ title, description, actions, crumbs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; crumbs?: { label: string; to?: string }[] }) {
   return (
-    <div className="mb-5">
+    <div className="mb-6">
       {crumbs?.length ? (
         <nav aria-label="Breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1 text-[13px] text-muted">
           {crumbs.map((c, i) => (
@@ -98,8 +98,8 @@ export function PageHeader({ title, description, actions, crumbs }: { title: Rea
       ) : null}
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 basis-72">
-          <h1 className="text-[26px] leading-8 font-semibold">{title}</h1>
-          {description ? <p className="mt-1 max-w-3xl text-muted">{description}</p> : null}
+          <h1 className="display text-[27px] leading-8 font-semibold">{title}</h1>
+          {description ? <p className="mt-1.5 max-w-[68ch] text-muted">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -109,7 +109,7 @@ export function PageHeader({ title, description, actions, crumbs }: { title: Rea
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (id: T) => void }) {
   return (
-    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <div role="tablist" className="mb-5 flex gap-5 overflow-x-auto border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -117,7 +117,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
           type="button"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={cls('-mb-px border-b-2 px-3 py-2 font-medium whitespace-nowrap', value === t.id ? 'border-primary text-ink' : 'border-transparent text-muted hover:text-ink')}
+          className={cls('-mb-px border-b-2 px-0.5 pt-1.5 pb-2.5 font-medium whitespace-nowrap transition-colors duration-150', value === t.id ? 'border-primary-ink text-ink' : 'border-transparent text-muted hover:border-line hover:text-ink')}
         >
           {t.label}
           {t.count !== undefined ? <span className="ml-1.5 rounded-full bg-raised px-1.5 py-0.5 text-[11px] tnum">{t.count}</span> : null}
@@ -131,10 +131,10 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted'
 const toneClass: Record<Tone, string> = {
-  ok: 'text-ok bg-ok/10 border-ok/25',
-  warn: 'text-warn bg-warn/10 border-warn/25',
-  bad: 'text-bad bg-bad/10 border-bad/25',
-  info: 'text-primary-ink bg-primary/10 border-primary/25',
+  ok: 'text-ok bg-ok/12 border-ok/20',
+  warn: 'text-warn bg-warn/12 border-warn/20',
+  bad: 'text-bad bg-bad/12 border-bad/20',
+  info: 'text-primary-ink bg-primary/12 border-primary/20',
   muted: 'text-muted bg-raised border-line',
 }
 const toneIcon: Record<Tone, LucideIcon> = { ok: CheckCircle2, warn: AlertTriangle, bad: XCircle, info: Info, muted: CircleDashed }
@@ -143,7 +143,7 @@ const toneIcon: Record<Tone, LucideIcon> = { ok: CheckCircle2, warn: AlertTriang
 export function Badge({ tone = 'muted', children, icon, title }: { tone?: Tone; children: ReactNode; icon?: LucideIcon | false; title?: string }) {
   const Icon = icon === false ? null : (icon ?? toneIcon[tone])
   return (
-    <span title={title} className={cls('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-medium whitespace-nowrap', toneClass[tone])}>
+    <span title={title} className={cls('inline-flex h-[22px] items-center gap-1 rounded-md border px-1.5 text-[12px] leading-none font-medium tracking-normal whitespace-nowrap', toneClass[tone])}>
       {Icon ? <Icon size={12} aria-hidden /> : null}
       {children}
     </span>
@@ -167,11 +167,11 @@ export function Notice({ tone = 'info', title, children, actions }: { tone?: Ton
 export function EmptyState({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-raised text-muted">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-card border border-primary/20 bg-primary/10 text-primary-ink">
         <Icon size={22} aria-hidden />
       </div>
       <h3 className="text-[15px] font-semibold">{title}</h3>
-      {children ? <p className="mt-1 max-w-md text-muted">{children}</p> : null}
+      {children ? <p className="mt-1.5 max-w-md text-muted">{children}</p> : null}
       {action ? <div className="mt-4 flex gap-2">{action}</div> : null}
     </div>
   )
@@ -209,13 +209,13 @@ export function Load<T>({ q, children, rows }: { q: { data: T | undefined; error
 
 export function Metric({ label, value, hint, icon: Icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone }) {
   return (
-    <div className="rounded-card border border-line bg-surface p-4">
-      <div className="flex items-center gap-2 text-[12px] font-medium text-muted">
-        {Icon ? <Icon size={16} aria-hidden /> : null}
+    <div className="rounded-card border border-line bg-surface px-5 py-4 shadow-card">
+      <div className="flex items-center gap-2 text-[13px] text-muted">
+        {Icon ? <Icon size={15} aria-hidden /> : null}
         {label}
       </div>
-      <div className={cls('mt-1.5 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
-      {hint ? <div className="mt-0.5 text-[12px] text-muted">{hint}</div> : null}
+      <div className={cls('display mt-2 text-[30px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      {hint ? <div className="mt-1 text-[12px] text-muted">{hint}</div> : null}
     </div>
   )
 }
@@ -238,7 +238,7 @@ export function Trend({ now, before, invert }: { now: number; before: number; in
 // ---- forms ----
 
 const inputClass =
-  'w-full rounded-input border border-line bg-bg px-2.5 text-ink placeholder:text-muted/70 disabled:opacity-60 aria-[invalid=true]:border-bad focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30'
+  'w-full rounded-input border border-line bg-bg px-2.5 text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-muted/70 hover:border-muted/50 disabled:opacity-60 aria-[invalid=true]:border-bad focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/25'
 
 const ErrCtx = createContext<{ errors: FieldError[]; prefix: string }>({ errors: [], prefix: '' })
 
@@ -281,7 +281,7 @@ export function Field({ label, hint, name, error, children, className }: { label
   const err = error ?? serverError
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1 block text-[12px] font-medium text-muted">
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium">
         {label}
       </label>
       {children({ id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err || hint ? id + '-d' : undefined })}
@@ -410,9 +410,9 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: Re
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cls('relative mt-0.5 h-5 w-9 shrink-0 rounded-full border transition-colors disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-line bg-raised')}
+        className={cls('relative mt-px h-[22px] w-10 shrink-0 rounded-full border transition-colors duration-150 disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-muted/40 bg-raised')}
       >
-        <span className={cls('absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-[left]', checked ? 'left-[18px]' : 'left-0.5')} />
+        <span className={cls('absolute top-[2px] h-4 w-4 rounded-full bg-white shadow transition-[left] duration-150', checked ? 'left-[20px]' : 'left-[2px]')} />
       </button>
       <label htmlFor={id} className="min-w-0 cursor-pointer">
         <span className="block font-medium">{label}</span>
@@ -425,14 +425,15 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: Re
 export function Choice<T extends string>({ label, value, onChange, options, columns = 2 }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; title: string; text?: string; icon?: LucideIcon; disabled?: boolean }[]; columns?: number }) {
   return (
     <fieldset>
-      <legend className="mb-1.5 text-[12px] font-medium text-muted">{label}</legend>
+      <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${columns >= 3 ? 180 : 240}px, 1fr))` }}>
         {options.map((o) => (
           <label
             key={o.value}
             className={cls(
               'flex cursor-pointer items-start gap-3 rounded-card border p-3 transition-colors',
-              value === o.value ? 'border-primary bg-primary/10' : 'border-line hover:bg-raised',
+              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
+              value === o.value ? 'border-primary-ink bg-primary/10 shadow-[inset_0_0_0_1px_var(--w-primary-ink)]' : 'border-line hover:border-muted/50 hover:bg-raised/60',
               o.disabled && 'cursor-not-allowed opacity-50',
             )}
           >
@@ -452,9 +453,9 @@ export function Choice<T extends string>({ label, value, onChange, options, colu
 
 export function FormSection({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid gap-x-8 gap-y-3 border-b border-line py-5 first:pt-0 last:border-0 last:pb-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="grid gap-x-10 gap-y-3 border-b border-line py-6 first:pt-0 last:border-0 last:pb-0 lg:grid-cols-[260px_minmax(0,1fr)]">
       <div>
-        <h3 className="font-semibold">{title}</h3>
+        <h3 className="text-[15px] font-semibold">{title}</h3>
         {description ? <p className="mt-1 text-[13px] text-muted">{description}</p> : null}
       </div>
       <div className="max-w-[720px] space-y-4">{children}</div>
@@ -470,7 +471,7 @@ export function KeyValueField({ label, hint, value, onChange, keyLabel = 'Name',
   }
   return (
     <div>
-      <div className="mb-1 text-[12px] font-medium text-muted">{label}</div>
+      <div className="mb-1.5 text-[13px] font-medium">{label}</div>
       <div className="space-y-2">
         {rows.map(([k, v], i) => (
           <div key={i} className="flex gap-2">
@@ -516,16 +517,16 @@ export function Dialog({ open, onClose, title, children, footer, width = 560 }: 
         e.preventDefault()
         onClose()
       }}
-      className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-card border border-line bg-surface p-0 shadow-2xl"
+      className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
       style={{ maxWidth: width }}
     >
       <div className="flex max-h-[calc(100vh-48px)] flex-col">
-        <header className="flex items-center gap-3 border-b border-line px-5 py-3.5">
-          <h2 className="flex-1 text-[16px] font-semibold">{title}</h2>
+        <header className="flex items-center gap-3 border-b border-line px-6 py-4">
+          <h2 className="display flex-1 text-[18px] font-semibold">{title}</h2>
           <IconButton icon={X} label="Close" onClick={onClose} />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-raised/40 px-6 py-3.5">{footer}</footer> : null}
       </div>
     </dialog>
   )
@@ -615,7 +616,7 @@ export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label
     <div ref={ref} className="relative inline-block text-left">
       <IconButton icon={MoreHorizontal} label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
       {open && at ? createPortal(
-        <div ref={menu} role="menu" style={at} className="fixed z-50 min-w-44 rounded-card border border-line bg-surface py-1 text-left text-ink shadow-xl">
+        <div ref={menu} role="menu" style={at} className="toast-in fixed z-50 min-w-48 rounded-[10px] border border-line bg-surface p-1 text-left text-ink shadow-pop">
           {visible.map((it) => (
             <button
               key={it.label}
@@ -626,7 +627,7 @@ export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label
                 setOpen(false)
                 it.onClick()
               }}
-              className={cls('flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-raised disabled:opacity-40', it.danger && 'text-bad')}
+              className={cls('flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left disabled:opacity-40', it.danger ? 'text-bad hover:bg-bad/10' : 'hover:bg-raised')}
             >
               {it.icon ? <it.icon size={16} aria-hidden /> : null}
               {it.label}
@@ -685,7 +686,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
   return (
     <div>
       {search || toolbar ? (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
           {search ? <SearchBox value={q} onChange={(v) => (setQ(v), setPage(0))} className="w-full max-w-xs" /> : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">{toolbar}</div>
         </div>
@@ -696,9 +697,9 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-line text-[12px] text-muted">
+              <tr className="border-y border-line bg-raised/50 text-[12px] text-muted">
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-4 py-2.5 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-5 py-2 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     {c.sort ? (
                       <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 })}>
                         {c.header}
@@ -713,9 +714,9 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
             </thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={rowKey(r)} className={cls('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
+                <tr key={rowKey(r)} className={cls('border-b border-line/60 transition-colors duration-100 last:border-0 hover:bg-raised/40', onRowClick && 'cursor-pointer')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cls('px-4 py-2.5 align-middle', c.align === 'right' && 'text-right tnum', hide(c))}>
+                    <td key={c.key} className={cls('px-5 py-3 align-middle', c.align === 'right' && 'text-right tnum', hide(c))}>
                       {c.cell(r)}
                     </td>
                   ))}
@@ -726,7 +727,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
         </div>
       )}
       {filtered.length > Math.min(size, 10) ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[13px] text-muted">
+        <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-2 text-[13px] text-muted">
           <span className="tnum">
             {current * size + 1}–{Math.min(filtered.length, current * size + size)} of {filtered.length}
           </span>
@@ -769,9 +770,9 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 
 export function Code({ children, block }: { children: ReactNode; block?: boolean }) {
   return block ? (
-    <pre className="overflow-x-auto rounded-input border border-line bg-bg p-3 font-mono text-[12.5px] leading-5 whitespace-pre-wrap">{children}</pre>
+    <pre className="overflow-x-auto rounded-input border border-line bg-bg p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap">{children}</pre>
   ) : (
-    <code className="rounded bg-raised px-1 py-0.5 font-mono text-[12.5px]">{children}</code>
+    <code className="rounded bg-raised px-1 py-0.5 font-mono text-[12px]">{children}</code>
   )
 }
 
@@ -792,7 +793,7 @@ export function Bar({ value, max, tone = 'info' }: { value: number; max: number;
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0
   const color = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', info: 'bg-primary', muted: 'bg-muted' }[tone]
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised" aria-hidden>
+    <div className="h-1 w-full overflow-hidden rounded-full bg-raised" aria-hidden>
       <div className={cls('h-full rounded-full', color)} style={{ width: `${pct}%` }} />
     </div>
   )
@@ -842,7 +843,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => {
           const Icon = toneIcon[t.tone]
           return (
-            <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-card border border-line bg-surface px-3.5 py-3 shadow-xl">
+            <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-card border border-line bg-surface px-3.5 py-3 shadow-pop">
               <Icon size={18} className={cls('mt-0.5 shrink-0', t.tone === 'ok' && 'text-ok', t.tone === 'bad' && 'text-bad', t.tone === 'warn' && 'text-warn', t.tone === 'info' && 'text-primary-ink')} aria-hidden />
               <span className="min-w-0 flex-1">{t.text}</span>
               <IconButton icon={X} label="Dismiss" className="-my-1 -mr-1.5" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />

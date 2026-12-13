@@ -27,6 +27,15 @@ const CRSVersion = "4.25.0"
 
 // buildWAF compiles the rule set for a profile. Compiling happens before activation, so a bad
 // exclusion can never take a running site down.
+const (
+	wafMethods = "GET HEAD POST OPTIONS PUT PATCH DELETE " +
+		"PROPFIND PROPPATCH MKCOL COPY MOVE LOCK UNLOCK REPORT SEARCH MKCALENDAR ACL"
+	wafContentTypes = "|application/x-www-form-urlencoded| |multipart/form-data| |multipart/related| |text/xml| |application/xml| " +
+		"|application/soap+xml| |application/json| |application/cloudevents+json| |application/cloudevents-batch+json| " +
+		"|application/merge-patch+json| |application/json-patch+json| |application/octet-stream| |text/plain| " +
+		"|text/calendar| |text/vcard| |application/vnd.api+json| |application/grpc| |application/x-ndjson|"
+)
+
 func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
 	c := &p.WAF
 	var d strings.Builder
@@ -42,6 +51,17 @@ func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
 	d.WriteString("Include @crs-setup.conf.example\n")
 	fmt.Fprintf(&d, "SecAction \"id:1000001,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level=%d,setvar:tx.detection_paranoia_level=%d\"\n",
 		c.ParanoiaLevel, c.ParanoiaLevel)
+	// The rule set's own defaults allow only GET, HEAD, POST and OPTIONS and a short list of body
+	// types. Apps behind a proxy use far more: REST APIs (PUT, PATCH, DELETE), WebDAV, CalDAV and
+	// CardDAV (Nextcloud and the like), file uploads. The method itself is no attack; the content is
+	// still inspected.
+	d.WriteString("SecAction \"id:1000003,phase:1,pass,t:none,nolog," +
+		"setvar:'tx.allowed_methods=" + wafMethods + "'," +
+		"setvar:'tx.allowed_request_content_type=" + wafContentTypes + "'\"\n")
+	// A body that is not a form, XML or JSON (a calendar entry, an uploaded file) must not be read
+	// as a form: its lines would become "field names" and trip rules meant for forms.
+	d.WriteString("SecRule REQUEST_HEADERS:Content-Type \"!@rx ^(?:application/x-www-form-urlencoded|multipart/|[^;]*(?:xml|json))\" " +
+		"\"id:1000004,phase:1,pass,t:none,t:lowercase,nolog,ctl:requestBodyProcessor=RAW\"\n")
 	fmt.Fprintf(&d, "SecAction \"id:1000002,phase:1,pass,t:none,nolog,setvar:tx.inbound_anomaly_score_threshold=%d\"\n", c.InboundThreshold)
 	for i, ex := range c.Exclusions {
 		fmt.Fprintf(&d, "SecRule REQUEST_URI \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",

@@ -64,6 +64,7 @@ func TestWAF(t *testing.T) {
 		{"cross-site scripting", "GET", "/search?q=%3Cscript%3Ealert(document.cookie)%3C/script%3E", "", ""},
 		{"path traversal in parameter", "GET", "/download?file=../../../../etc/passwd", "", ""},
 		{"command injection", "POST", "/run", "application/x-www-form-urlencoded", "cmd=;cat /etc/passwd"},
+		{"SQL injection in a PUT", "PUT", "/api/items/7", "application/json", `{"q":"1' OR '1'='1' UNION SELECT username, password FROM users--"}`},
 		{"SQL injection in JSON", "POST", "/api", "application/json", `{"q":"1' OR '1'='1' UNION SELECT username, password FROM users--"}`},
 	}
 	benign := []struct{ name, method, path, ctype, body string }{
@@ -73,6 +74,17 @@ func TestWAF(t *testing.T) {
 		{"JSON API", "POST", "/api/orders", "application/json", `{"items":[{"sku":"A-100","qty":2}],"note":"Leave at the door, please."}`},
 		{"asset", "GET", "/assets/app.3f9a1c.js", "", ""},
 		{"API with id", "GET", "/api/users/42/orders?sort=-created&limit=20", "", ""},
+		// What apps behind a proxy really send: the rule set's defaults refused all of these.
+		{"REST update", "PUT", "/api/v1/pools/0a7c6c066c45ae5a", "application/json", `{"name":"App","strategy":"round_robin"}`},
+		{"REST partial update", "PATCH", "/api/items/7", "application/merge-patch+json", `{"done":true}`},
+		{"REST delete", "DELETE", "/api/v1/pools/0a7c6c066c45ae5a", "", ""},
+		{"WebDAV listing", "PROPFIND", "/remote.php/dav/files/jane/", "application/xml", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/></d:prop></d:propfind>`},
+		{"WebDAV folder", "MKCOL", "/remote.php/dav/files/jane/Photos", "", ""},
+		{"CalDAV report", "REPORT", "/remote.php/dav/calendars/jane/personal/", "application/xml", `<?xml version="1.0"?><c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></c:calendar-query>`},
+		{"CalDAV event", "PUT", "/remote.php/dav/calendars/jane/personal/a1.ics", "text/calendar", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a1\r\nSUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"},
+		{"file upload", "PUT", "/upload/report.pdf", "application/octet-stream", "%PDF-1.7 some bytes"},
+		{"binary upload that looks like a form", "PUT", "/upload/data.bin", "application/octet-stream", "a=1&b\r\nc=<x>&../../d=%00\x01\x02"},
+		{"plain text note", "POST", "/notes", "text/plain; charset=utf-8", "Call the plumber.\r\nBuy milk & eggs.\r\n"},
 	}
 	send := func(c struct{ name, method, path, ctype, body string }) int {
 		var body io.Reader
@@ -114,7 +126,9 @@ func TestWAF(t *testing.T) {
 		}
 		for _, c := range benign {
 			if code := send(c); code != 200 {
-				t.Errorf("false positive on %s: %d", c.name, code)
+				evs := te.events.after(0, 0)
+				last := evs[len(evs)-1]
+				t.Errorf("false positive on %s: %d (rule %s: %s)", c.name, code, last.RuleID, last.Message)
 			}
 		}
 	})

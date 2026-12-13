@@ -10,6 +10,20 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**The firewall no longer breaks apps that use more than GET and POST.** Nothing to do before updating.
+
+- **Fixed: a security profile refused PUT, PATCH and DELETE** ("Method is not allowed by policy"), and with them
+  most apps that have an API, and WebDAV, CalDAV and CardDAV (Nextcloud and the like). These methods now pass;
+  what they carry is still inspected.
+- **Fixed: uploads and calendar entries were read as forms.** A body that is not a form, XML or JSON is no longer
+  split into "fields", which set off rules meant for forms.
+- More body types are accepted: JSON patch formats, plain text, calendar and contact entries, binary uploads.
+- The console now says when a proxy or firewall in front of it refused a request, instead of "The console
+  answered 403".
+- README: how to put the console behind Wabby itself.
+
 ## 0.2.4 (2026-12-13)
 
 **Fixes found on a real server.** Nothing to do before updating.

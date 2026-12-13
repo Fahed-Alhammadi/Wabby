@@ -15,6 +15,16 @@ export class ApiError extends Error {
   }
 }
 
+// The console always answers an error with a message of its own. An answer without one came
+// from something in front of it: a reverse proxy or its firewall.
+function notFromConsole(status: number): string {
+  if (status === 403) {
+    return 'A proxy or firewall in front of the console refused this request (403). If the console is behind Wabby itself, see Security events and set the security profile of that website to None.'
+  }
+  if (status === 502 || status === 503 || status === 504) return `The console could not be reached (${status}). It may be restarting; try again in a moment.`
+  return `The console answered ${status}.`
+}
+
 let csrf = ''
 let onSignedOut: (() => void) | null = null
 
@@ -49,7 +59,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   if (resp.status === 401 && !opts.quiet401) onSignedOut?.()
   if (!resp.ok) {
     let code = 'error'
-    let message = `The console answered ${resp.status}.`
+    let message = notFromConsole(resp.status)
     let fields: FieldError[] = []
     try {
       const j = await resp.json()
@@ -100,7 +110,7 @@ export function upload(method: string, path: string, body: Blob | FormData, onPr
         j = undefined
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(j)
-      else reject(new ApiError(xhr.status, j?.error?.code ?? 'error', j?.error?.message ?? `The console answered ${xhr.status}.`, j?.error?.fields ?? []))
+      else reject(new ApiError(xhr.status, j?.error?.code ?? 'error', j?.error?.message ?? notFromConsole(xhr.status), j?.error?.fields ?? []))
     }
     xhr.send(body)
   })

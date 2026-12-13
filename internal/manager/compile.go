@@ -720,7 +720,7 @@ func (m *Manager) configRoutes() {
 		defer cancel()
 		st, err := m.engine.Status(ectx)
 		if err != nil {
-			return c.ok(map[string]any{"online": false, "message": "The engine is not reachable. Public traffic may still be served; check the wabby-engine container."})
+			return c.ok(map[string]any{"online": false, "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
 		}
 		return c.ok(map[string]any{"online": true, "status": st})
 	})

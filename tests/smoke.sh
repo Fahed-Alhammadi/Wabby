@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Container smoke test. Starts both images with the project's own docker-compose.yaml (hardened
+# Container smoke test. Starts the image with the project's own docker-compose.yaml (hardened
 # flags, PUID/PGID, only the required .env) on spare local ports, then checks what a new user relies on.
 #
-#   tests/smoke.sh [engine-image] [console-image]      default: wabby-engine:local wabby-console:local
+#   tests/smoke.sh [image]      default: wabby:local
 #
 # Everything it creates has the compose project name "wabby-smoke" and is removed at the end.
 set -euo pipefail
 
-ENGINE_IMAGE="${1:-wabby-engine:local}"
-CONSOLE_IMAGE="${2:-wabby-console:local}"
+IMAGE="${1:-wabby:local}"
+NAME=wabby-smoke
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 PROJECT=wabby-smoke
@@ -33,14 +33,18 @@ wait_for() { # wait_for <seconds> <command...>
     fail "timed out waiting for: $*"
 }
 
-sed -e "s#ghcr.io/fahed-alhammadi/wabby-engine:latest#$ENGINE_IMAGE#" \
-    -e "s#ghcr.io/fahed-alhammadi/wabby-console:latest#$CONSOLE_IMAGE#" \
-    -e 's#container_name: wabby-#container_name: wabby-smoke-#' \
+sed -e "s#ghcr.io/fahed-alhammadi/wabby:latest#$IMAGE#" \
+    -e "s#container_name: wabby\$#container_name: $NAME#" \
     -e "s#\"80:8080\"#\"127.0.0.1:$HTTP:8080\"#" \
     -e "s#\"443:8443\"#\"127.0.0.1:$HTTPS:8443\"#" \
     -e "s#\"443:8443/udp\"#\"127.0.0.1:$HTTPS:8443/udp\"#" \
-    -e "s#\"8090:8080\"#\"127.0.0.1:$CONSOLE:8080\"#" \
+    -e "s#\"8090:8090\"#\"127.0.0.1:$CONSOLE:8090\"#" \
     "$ROOT/docker-compose.yaml" > "$WORK/docker-compose.yaml"
+grep -q "image: $IMAGE\$" "$WORK/docker-compose.yaml" || fail "the image line in docker-compose.yaml was not found"
+grep -q "container_name: $NAME\$" "$WORK/docker-compose.yaml" || fail "the container_name line was not found"
+if grep -Eq '"(80|443|8090):' "$WORK/docker-compose.yaml"; then fail "a port line in docker-compose.yaml was not replaced"; fi
+# Runs a command in the container as PUID:PGID, the way Wabby's own commands run.
+inside() { docker exec "$NAME" wabby-entrypoint "$@"; }
 
 step "The example password is refused"
 cp "$ROOT/.env.example" "$WORK/.env"
@@ -55,16 +59,21 @@ compose up -d
 ready() { local s; s="$(curl -fsS "$BASE/api/v1/system/state")" && ! grep -q '"setup"' <<<"$s"; }
 wait_for 40 ready
 healthy() { [ "$(docker inspect --format '{{.State.Health.Status}}' "$1")" = healthy ]; }
-wait_for 60 healthy wabby-smoke-engine
-wait_for 60 healthy wabby-smoke-console
+wait_for 60 healthy "$NAME"
 
-step "Both run as PUID:PGID with no capabilities"
-for c in wabby-smoke-engine wabby-smoke-console; do
-    st="$(docker exec "$c" cat /proc/1/status)"
-    grep -Eq '^Uid:[[:space:]]+1000[[:space:]]' <<<"$st" || fail "$c does not run as user 1000"
-    grep -Eq '^CapEff:[[:space:]]+0+$' <<<"$st" || fail "$c still has capabilities"
-    grep -Eq '^NoNewPrivs:[[:space:]]+1' <<<"$st" || fail "$c runs without no-new-privileges"
+step "Engine and console are separate processes, as PUID:PGID with no capabilities"
+engine_pid="$(inside pidof wabby-engine)"
+console_pid="$(inside pidof wabby-console)"
+[ -n "$engine_pid" ] && [ -n "$console_pid" ] || fail "the engine or the console is not running"
+for pid in 1 "$engine_pid" "$console_pid"; do
+    st="$(inside cat "/proc/$pid/status")"
+    grep -Eq '^Uid:[[:space:]]+1000[[:space:]]' <<<"$st" || fail "process $pid does not run as user 1000"
+    grep -Eq '^CapEff:[[:space:]]+0+$' <<<"$st" || fail "process $pid still has capabilities"
+    grep -Eq '^NoNewPrivs:[[:space:]]+1' <<<"$st" || fail "process $pid runs without no-new-privileges"
 done
+engine_env="$(inside sh -c "tr '\\0' '\\n' < /proc/$engine_pid/environ")"
+if grep -q '^WABBY_ADMIN_' <<<"$engine_env"; then fail "the engine was given the administrator's credentials"; fi
+grep -q '^PUID=' <<<"$engine_env" || fail "could not read the engine's environment"
 
 step "Sign in over plain HTTP"
 api() { # api <method> <path> [json]
@@ -91,17 +100,24 @@ step "The firewall blocks an attack"
 code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "smoke.localhost:$HTTPS:127.0.0.1" "https://smoke.localhost:$HTTPS/?q=<script>alert(1)</script>")"
 [ "$code" = 403 ] || fail "expected 403 for a script injection, got $code"
 
-step "The engine keeps serving without the console, also after its own restart"
-docker stop wabby-smoke-console >/dev/null
-served || fail "the engine stopped serving when the console stopped"
-docker restart wabby-smoke-engine >/dev/null
+step "The engine keeps serving while the console is down, and the console comes back"
+inside kill -STOP "$console_pid"   # frozen: the console answers nothing
+if curl -fsS -m 2 -o /dev/null "$BASE/api/healthz" 2>/dev/null; then fail "the console still answers while frozen"; fi
+served || fail "the engine stopped serving while the console was frozen"
+inside kill -KILL "$console_pid"
+served || fail "the engine stopped serving when the console was ended"
+console_back() { local p; p="$(inside pidof wabby-console)" && [ "$p" != "$console_pid" ] && curl -fsS -o /dev/null "$BASE/api/healthz"; }
+wait_for 30 console_back
+[ "$(inside pidof wabby-engine)" = "$engine_pid" ] || fail "the engine was restarted along with the console"
+
+step "Websites are served again after the container restarts"
+docker restart "$NAME" >/dev/null
 wait_for 30 served
-docker start wabby-smoke-console >/dev/null
-wait_for 60 healthy wabby-smoke-console
+wait_for 60 healthy "$NAME"
 
 step "Password reset through docker exec"
 NEW="reset-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
-printf '%s\n' "$NEW" | docker exec -i wabby-smoke-console wabby-console reset-password admin >/dev/null
+printf '%s\n' "$NEW" | docker exec -i "$NAME" wabby-console reset-password admin >/dev/null
 curl -fsS -o /dev/null -H 'Content-Type: application/json' -H "Origin: $BASE" \
     -d "{\"username\":\"admin\",\"password\":\"$NEW\"}" "$BASE/api/v1/auth/login" || fail "sign-in with the reset password failed"
 

@@ -45,16 +45,16 @@ It is its own engine, written in Go. It is not a front end for Nginx, Caddy or T
 
 ## How it is built
 
-Wabby runs as two containers:
+Wabby is one container that runs two separate programs:
 
-| Container | Job |
+| Program | Job |
 | --- | --- |
 | `wabby-engine` | The public side: listens on ports 80 and 443, serves, proxies, terminates TLS, runs the firewall. |
 | `wabby-console` | The web interface and API, the database, certificates, backups and statistics. |
 
-The console sends the engine a complete, validated configuration over a private Unix socket that both containers share. That socket is never on the network.
+The console sends the engine a complete, validated configuration over a private Unix socket inside the container. That socket is never on the network.
 
-The engine keeps the last configuration that worked. **If the console is stopped, updated or broken, your websites keep running.** If the engine restarts while the console is away, it starts with that last good configuration.
+The engine keeps the last configuration that worked. **If the console crashes or hangs, your websites keep running**, and the console is started again by itself. When the container restarts, the engine starts with that last good configuration right away, before the console is ready.
 
 No telemetry. Wabby does not contact anything on its own except the certificate authority you chose, your DNS provider for DNS-01, and the notification channels you set up.
 
@@ -93,38 +93,25 @@ Wabby creates its own keys on first start. There are no secrets to generate by h
 
 ```yaml
 services:
-  wabby-engine:
-    image: ghcr.io/fahed-alhammadi/wabby-engine:latest
+  wabby:
+    image: ghcr.io/fahed-alhammadi/wabby:latest
     ports:
       - "80:8080"                   # HTTP
       - "443:8443"                  # HTTPS
       - "443:8443/udp"              # HTTP/3
+      - "8090:8090"                 # the web interface
     env_file: .env
     volumes:
-      - wabby-run:/run/wabby
-      - wabby-engine:/data/engine
-      - wabby-logs:/data/logs
-      - wabby-sites:/sites
-      # - /path/to/website:/mounts/website:ro
-
-  wabby-console:
-    image: ghcr.io/fahed-alhammadi/wabby-console:latest
-    ports:
-      - "8090:8080"                 # the web interface
-    env_file: .env
-    volumes:
-      - wabby-run:/run/wabby
-      - wabby-data:/data/console
-      - wabby-logs:/data/logs
-      - wabby-sites:/sites
+      - wabby-data:/data            # settings, certificates, backups, logs
+      - wabby-sites:/sites          # website files uploaded through Wabby
       # - /path/to/website:/mounts/website:ro
 ```
 
 (The real file also sets the restart policy and the hardening flags: `no-new-privileges`, all capabilities dropped except the three needed at startup to switch to `PUID:PGID`.)
 
-- **Your own folders:** to serve a folder that already exists on the server, add it under `/mounts/` in **both** services, read-only. It then appears in the folder picker.
-- **Console only for you:** change its port line to `"127.0.0.1:8090:8080"` and reach it through an SSH tunnel or a VPN. Do not expose the console to the internet without HTTPS in front of it.
-- **Extra ports** for TCP / UDP forwarding are added as more lines under the engine's `ports`.
+- **Your own folders:** to serve a folder that already exists on the server, add it under `/mounts/`, read-only. It then appears in the folder picker.
+- **Console only for you:** change its port line to `"127.0.0.1:8090:8090"` and reach it through an SSH tunnel or a VPN. Do not expose the console to the internet without HTTPS in front of it.
+- **Extra ports** for TCP / UDP forwarding are added as more lines under `ports`.
 
 ### Settings
 
@@ -141,11 +128,11 @@ Everything else is set in the web interface and applies without a restart: sessi
 
 - **A website:** Websites → New website. Choose files, a single-page app, a reverse proxy or PHP, enter the domain, choose HTTPS and a security profile. Then **Review & publish**.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
-- **Updates:** `docker compose pull && docker compose up -d`. Make a backup first (Backups → Back up now).
+- **Updates:** `docker compose pull && docker compose up -d`. Make a backup first (Backups → Back up now). Websites are away for a few seconds while the container restarts.
 - **Forgot the password:**
 
   ```bash
-  docker exec -it wabby-console wabby-console reset-password admin
+  docker exec -it wabby wabby-console reset-password admin
   ```
 
 - **Command line:** create an API token under Settings → API tokens, then:
@@ -173,22 +160,24 @@ More are in [`screenshots/web`](screenshots/web).
 - **Engine and console:** Go, standard library `net/http` and `crypto/tls`
 - **Libraries:** [lego](https://github.com/go-acme/lego) (ACME), [quic-go](https://github.com/quic-go/quic-go) (HTTP/3), [Coraza](https://github.com/corazawaf/coraza) with the [OWASP Core Rule Set](https://coreruleset.org/) (firewall), [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) (database, no C compiler needed), [maxminddb-golang](https://github.com/oschwald/maxminddb-golang) (country lookup)
 - **Web interface:** React, TypeScript, Vite, Tailwind CSS, TanStack Query, ECharts; built into the console binary
-- **Images:** Alpine, about 45 MB (engine) and 75 MB (console)
+- **Image:** Alpine, about 105 MB
 
 License notices for these are in [NOTICE](NOTICE).
 
 ## Project structure
 
 ```
+cmd/wabby             what the container runs: starts the engine and the console and keeps both running
 cmd/wabby-engine      the public engine
 cmd/wabby-console     the console (API and web interface)
 cmd/wabby-cli         command line tool for the API
 internal/config       the configuration the engine runs (types and validation)
 internal/control      the private control channel between console and engine
 internal/engine       listeners, routing, static files, proxy, TLS, Shield, streams
+internal/launcher     runs the two programs side by side (used by cmd/wabby)
 internal/manager      database, sign-in, drafts and revisions, certificates, files, backups, statistics
 web/                  the web interface (React)
-docker/               Dockerfiles and the entrypoint
+docker/               the Dockerfile and the entrypoint
 docs/                 architecture decisions and the implementation status
 tests/                container smoke test
 scripts/              run-local.sh: engine and console without Docker
@@ -201,10 +190,11 @@ screenshots/          screenshots used here and on the website
 You need Go 1.27, Node.js 24 with pnpm, and Docker for the images.
 
 ```bash
-make            # web interface, then the three programs into ./bin
+make            # web interface, then the programs into ./bin
 make test       # go vet and all tests with the race detector
 make lint       # gofmt, shellcheck, TypeScript
-make images     # both container images
+make image      # the container image
+make smoke      # container smoke test
 ```
 
 To run Wabby on your machine without Docker (data goes to `./.dev`):

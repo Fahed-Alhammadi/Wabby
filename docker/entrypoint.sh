@@ -1,18 +1,19 @@
 #!/bin/sh
-# Starts a Wabby service as PUID:PGID (default 1000:1000), so the files it writes belong to that
-# user on the host, never to root.
+# Starts Wabby as PUID:PGID (default 1000:1000), so the files it writes belong to that user on the
+# host, never to root.
 #
 # Started as root (the default): create Wabby's own folders, give them to PUID:PGID, then drop to
 # that user with setpriv. This needs the CHOWN, SETUID and SETGID capabilities for this step only;
-# the service itself runs without any. Started as another user (compose `user:`): run directly and
+# Wabby itself runs without any. Started as another user (compose `user:`): run directly and
 # change nothing. Folders mounted under /mounts are the user's own and are never touched.
 #
-# The commands in /usr/local/bin (wabby-engine, wabby-console, wabby-cli) are small wrappers that
-# come through here too, so `docker exec wabby-console wabby-console reset-password admin` and the
-# health checks also run as PUID:PGID and can reach Wabby's files.
+# The commands in /usr/local/bin (wabby, wabby-engine, wabby-console, wabby-cli) are small wrappers
+# that come through here too, so `docker exec wabby wabby-console reset-password admin` and the
+# health check also run as PUID:PGID and can reach Wabby's files.
 set -eu
 
 # The engine has no use for the administrator's credentials: do not hand them to it.
+# (When `wabby` starts the engine, it leaves them out in the same way.)
 case "${1:-}" in
     wabby-engine | */wabby-engine) unset WABBY_ADMIN_USERNAME WABBY_ADMIN_PASSWORD ;;
 esac
@@ -40,7 +41,7 @@ if [ $((0x${caps:-0} & 0xC1)) -ne $((0xC1)) ]; then
     exit 1
 fi
 
-# WABBY_OWN_DIRS is set in each image: the folders that service writes to. They are prepared when
+# WABBY_OWN_DIRS is set in the image: the folders Wabby writes to. They are prepared when
 # the container starts, not for a health check or a command run with `docker exec`.
 [ "$$" = "1" ] || WABBY_OWN_DIRS=""
 for dir in ${WABBY_OWN_DIRS:-}; do

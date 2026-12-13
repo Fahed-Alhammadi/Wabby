@@ -1,6 +1,6 @@
 # 0001. Engine and console are separate processes and images
 
-**Status:** accepted
+**Status:** accepted for the two programs. The part about two images and shared volumes is superseded by [0009](0009-one-container.md).
 
 ## Context
 A proxy manager has two very different parts. One handles hostile traffic from the internet and must never stop. The other is a web application with a database, file uploads and sign-in. In many products they are one process, so a bug or an update of the interface takes the websites down, and a hole in the interface is a hole in the data path.

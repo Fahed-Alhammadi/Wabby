@@ -329,7 +329,7 @@ func (m *Manager) alertTick(ctx context.Context) {
 			first, _ := m.alertState.LoadOrStore("engine-offline", time.Now())
 			if time.Since(first.(time.Time)) > time.Minute {
 				m.notify(ctx, "critical", "engine", "The engine is not reachable",
-					"The console cannot talk to wabby-engine. Sites may still be served with the last configuration. Check the container.", "engine-offline")
+					"The console cannot talk to the engine. Sites may still be served with the last configuration. Check the container log.", "engine-offline")
 			}
 		} else if _, was := m.alertState.LoadAndDelete("engine-offline"); was {
 			var n int

@@ -9,11 +9,11 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 13 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1), launcher (4) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
-| Containers | `make images && make smoke` | pass (linux/arm64, Docker in Colima) |
+| Container | `make image && make smoke` | pass (linux/arm64, Docker in Colima) |
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -82,17 +82,19 @@ Not covered: there are **no automated browser tests**. Forms other than the wiza
 
 Run by hand against a running console on 13 December 2026: `status`, `validate`, `config export`, `config apply`, `publish`, `revisions`, `rollback`, `cert status`, `backup verify` (right and wrong passphrase), `version`. The CLI has no automated tests of its own.
 
-## Containers
+## Container
 
 `tests/smoke.sh`, run on 13 December 2026 with the project's `docker-compose.yaml` and the hardened flags:
 
 - the example password is refused; a real one creates the administrator
-- both main processes run as user 1000 with an empty capability set and `no-new-privileges`
-- both health checks report healthy
+- `wabby`, the engine and the console are three processes, each running as user 1000 with an empty capability set and `no-new-privileges`
+- the engine process does not have the administrator's credentials in its environment
+- the health check, which asks both programs, reports healthy
 - sign-in over plain HTTP; the cookie is not marked Secure
 - a website is created and published, then served over HTTP and over HTTPS with a certificate from the internal CA
 - a script-injection request is answered 403
-- the engine keeps serving with the console stopped, and after its own restart while the console is stopped
+- the engine keeps serving while the console is frozen and after the console is ended; the console is started again and the engine is not restarted
+- websites are served again after the container restarts
 - `wabby-console reset-password` through `docker exec`
 
 Only linux/arm64 was run. The release workflow also builds linux/amd64; that image has not been started yet.

@@ -1,4 +1,4 @@
-name: Publish containers
+name: Publish container
 on:
   push:
     tags: ["v*.*.*"]
@@ -34,64 +34,40 @@ jobs:
           echo "version=${REF#v}" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      # Each image is pushed by digest first, without a tag. Tags are added only after the smoke test.
-      - name: Build the engine candidate
-        id: engine
+      # The image is pushed by digest first, without a tag. Tags are added only after the smoke test.
+      - name: Build the candidate
+        id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: docker/Dockerfile.engine
+          file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             BUILD=${{ steps.version.outputs.build }}
-          outputs: type=image,name=ghcr.io/fahed-alhammadi/wabby-engine,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=engine
-          cache-to: type=gha,mode=max,scope=engine
-          provenance: mode=max
-          sbom: true
-      - name: Build the console candidate
-        id: console
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/Dockerfile.console
-          platforms: linux/amd64,linux/arm64
-          build-args: |
-            VERSION=${{ steps.version.outputs.version }}
-            BUILD=${{ steps.version.outputs.build }}
-          outputs: type=image,name=ghcr.io/fahed-alhammadi/wabby-console,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=console
-          cache-to: type=gha,mode=max,scope=console
+          outputs: type=image,name=ghcr.io/fahed-alhammadi/wabby,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=wabby
+          cache-to: type=gha,mode=max,scope=wabby
           provenance: mode=max
           sbom: true
 
-      - name: Smoke test the candidates
+      - name: Smoke test the candidate
         env:
-          ENGINE: ghcr.io/fahed-alhammadi/wabby-engine@${{ steps.engine.outputs.digest }}
-          CONSOLE: ghcr.io/fahed-alhammadi/wabby-console@${{ steps.console.outputs.digest }}
-        run: tests/smoke.sh "$ENGINE" "$CONSOLE"
+          IMAGE: ghcr.io/fahed-alhammadi/wabby@${{ steps.image.outputs.digest }}
+        run: tests/smoke.sh "$IMAGE"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/fahed-alhammadi/wabby-engine
-          subject-digest: ${{ steps.engine.outputs.digest }}
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/fahed-alhammadi/wabby-console
-          subject-digest: ${{ steps.console.outputs.digest }}
+          subject-name: ghcr.io/fahed-alhammadi/wabby
+          subject-digest: ${{ steps.image.outputs.digest }}
 
-      - name: Give the tested digests their release tags
+      - name: Give the tested digest its release tags
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          ENGINE_DIGEST: ${{ steps.engine.outputs.digest }}
-          CONSOLE_DIGEST: ${{ steps.console.outputs.digest }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          IMAGE: ghcr.io/fahed-alhammadi/wabby
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $VERSION"; exit 1; }
-          promote() { # promote <image> <digest>
-            [[ "$2" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest for $1"; exit 1; }
-            docker buildx imagetools create \
-              --tag "$1:$VERSION" --tag "$1:${VERSION%.*}" --tag "$1:${VERSION%%.*}" --tag "$1:latest" "$1@$2"
-          }
-          promote ghcr.io/fahed-alhammadi/wabby-engine "$ENGINE_DIGEST"
-          promote ghcr.io/fahed-alhammadi/wabby-console "$CONSOLE_DIGEST"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest"; exit 1; }
+          docker buildx imagetools create \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:${VERSION%.*}" --tag "$IMAGE:${VERSION%%.*}" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"

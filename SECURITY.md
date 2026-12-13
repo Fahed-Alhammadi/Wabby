@@ -15,7 +15,7 @@ Only the latest release receives security fixes.
 | Area | How |
 | --- | --- |
 | The public engine | Runs as a non-root user with no Linux capabilities, `no-new-privileges`, and no shell access to the host. It listens on unprivileged ports inside the container. |
-| Control of the engine | Only over a Unix socket in a volume shared by the two containers, with a random token (file mode 0600). The socket is never a network port. |
+| Control of the engine | Only over a Unix socket inside the container, with a random token (file mode 0600). The socket is never a network port. |
 | A broken configuration | Every configuration is validated by the console and again by the engine. If the engine refuses it, the running one stays. The last good configuration is kept on disk. |
 | Secrets at rest | Certificate keys, DNS tokens, notification passwords, the OIDC client secret and the backup passphrase are encrypted with AES-256-GCM. The master key is created on first start (`/data/console/master.key`, mode 0600). The API never returns a stored secret. |
 | Passwords | Argon2id. At least 12 characters. The example password from `.env.example` is refused. |
@@ -30,6 +30,8 @@ Only the latest release receives security fixes.
 ## What it does not protect against
 
 - **A compromised host or Docker daemon.** Whoever is root on the host can read the volumes, including the master key.
+- **Code execution inside the engine.** The engine and the console are separate programs, but they share one container and one user. An attacker who can run code in the engine can read the console's files, including the key that seals stored secrets. Keep Wabby up to date.
+
 - **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in.
 - **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.

@@ -61,9 +61,7 @@ jobs:
           rm .env
       - name: Shell scripts
         run: shellcheck docker/entrypoint.sh tests/smoke.sh scripts/run-local.sh
-      - name: Build both images
-        run: |
-          docker build -f docker/Dockerfile.engine  -t wabby-engine:local .
-          docker build -f docker/Dockerfile.console -t wabby-console:local .
+      - name: Build the image
+        run: docker build -f docker/Dockerfile -t wabby:local .
       - name: Smoke test with the hardened compose file
-        run: tests/smoke.sh wabby-engine:local wabby-console:local
+        run: tests/smoke.sh wabby:local

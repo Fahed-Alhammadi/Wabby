@@ -90,7 +90,7 @@ export default function Login() {
           )}
         </div>
         <p className="mt-4 text-center text-[12px] text-muted">
-          {state.data?.version ? `Wabby ${state.data.version} · ` : ''}Locked out? Run <Code>wabby-console reset-password &lt;username&gt;</Code> in the console container.
+          {state.data?.version ? `Wabby ${state.data.version} · ` : ''}Locked out? Run <Code>wabby-console reset-password &lt;username&gt;</Code> in the Wabby container.
         </p>
       </div>
     </div>

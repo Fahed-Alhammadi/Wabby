@@ -122,12 +122,12 @@
 <section class="alt" id="how">
   <div class="wrap">
     <h2>The console can stop. Your websites do not.</h2>
-    <p class="sub">Wabby runs as two containers. The one facing the internet is small and has no database, no web interface and no accounts.</p>
+    <p class="sub">Wabby is one container with two separate programs. The one facing the internet has no database, no web interface and no accounts.</p>
     <div class="flow">
       <div class="box">
         <h3>wabby-engine</h3>
         <p>Listens on ports 80 and 443. Serves, proxies, terminates TLS and runs the firewall.</p>
-        <p>Keeps the last configuration that worked and starts with it, even when the console is away.</p>
+        <p>Keeps the last configuration that worked and starts with it, even when the console is not ready.</p>
       </div>
       <div class="link">private socket<br>never on the network</div>
       <div class="box">
@@ -137,7 +137,7 @@
       </div>
     </div>
     <ul class="plain" style="margin-top:44px">
-      <li><b>Runs without root.</b> Both containers drop to your user with no Linux capabilities.</li>
+      <li><b>Runs without root.</b> The container drops to your user with no Linux capabilities.</li>
       <li><b>No secrets to generate.</b> Wabby creates its own keys on first start.</li>
       <li><b>Encrypted backups.</b> Scheduled or by hand, with restore.</li>
       <li><b>Accounts done properly.</b> Roles, two-factor sign-in, single sign-on, audit log.</li>

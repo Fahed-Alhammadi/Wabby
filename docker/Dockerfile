@@ -1,6 +1,6 @@
 # Wabby: one image with the engine (the public side) and the console (web interface and API).
 # They run as two separate processes, started and kept running by `wabby` (cmd/wabby).
-FROM node:24-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
 # pnpm in the version package.json names ("packageManager"). Installed with npm, because newer

@@ -33,6 +33,7 @@ type siteRT struct {
 	routes      []*routeRT
 	tlsOverride *tls.Config
 	hsts        string
+	maint       *maintenanceRT
 }
 
 type routeRT struct {
@@ -83,7 +84,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 
 	for i := range snap.Sites {
 		sc := &snap.Sites[i]
-		site := &siteRT{cfg: sc}
+		site := &siteRT{cfg: sc, maint: newMaintenance(sc.Maintenance)}
 		if h := sc.TLS.HSTS; h != nil && sc.TLS.Enabled {
 			site.hsts = fmt.Sprintf("max-age=%d", h.MaxAgeSec)
 			if h.IncludeSubdomains {
@@ -136,6 +137,9 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				r.handler = h
 			case config.ActionProxy:
 				h := newProxyHandler(rt.pools[rc.Action.Proxy.PoolID], rc, e.instance)
+				if rc.Action.Proxy.Cache != nil {
+					h.cache = e.cache
+				}
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
 			case config.ActionRedirect:

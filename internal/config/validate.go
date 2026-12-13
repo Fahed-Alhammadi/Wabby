@@ -173,6 +173,19 @@ func Validate(s *Snapshot, opt Options) error {
 			v.add(f+".accessPolicyId", "unknown access policy %q", site.AccessPolicyID)
 		}
 		v.siteTLS(f+".tls", &site.TLS)
+		if m := site.Maintenance; m != nil {
+			if len(m.Message) > 500 {
+				v.add(f+".maintenance.message", "must be at most 500 characters")
+			}
+			for j, c := range m.AllowCIDRs {
+				if _, err := ParseCIDR(c); err != nil {
+					v.add(fmt.Sprintf("%s.maintenance.allowCidrs[%d]", f, j), "%q is not an address or network", c)
+				}
+			}
+		}
+		if p := site.ErrorPage; p != nil && len(p.HTML) > MaxErrorPageBytes {
+			v.add(f+".errorPage.html", "must be at most 64 KB")
+		}
 		for name := range site.ResponseHeaders {
 			if !headerNameRe.MatchString(name) {
 				v.add(f+".responseHeaders", "invalid header name %q", name)
@@ -223,6 +236,9 @@ func (v *validator) global(g *Global) {
 	if g.MaxConnections < 0 {
 		v.add("global.maxConnections", "must not be negative")
 	}
+	if g.CacheBytes < 0 || g.CacheBytes > 16<<30 {
+		v.add("global.cacheBytes", "must be between 0 and 16 GB")
+	}
 	if g.DefaultMaxBodyBytes < 0 {
 		v.add("global.defaultMaxBodyBytes", "must not be negative")
 	}
@@ -269,6 +285,10 @@ func (v *validator) siteTLS(f string, t *SiteTLS) {
 		}
 		if t.HSTS.MaxAgeSec < 0 || t.HSTS.MaxAgeSec > 63072000 {
 			v.add(f+".hsts.maxAgeSec", "must be between 0 and 63072000")
+		}
+		// The browsers' preload list only takes a policy of a year or more that covers subdomains.
+		if t.HSTS.Preload && (!t.HSTS.IncludeSubdomains || t.HSTS.MaxAgeSec < 31536000) {
+			v.add(f+".hsts.preload", "preload needs subdomains included and at least 365 days")
 		}
 	}
 	if t.RedirectHTTP && !t.Enabled {
@@ -498,6 +518,9 @@ func (v *validator) action(f string, a *Action, pools map[string]bool, opt Optio
 		}
 		if a.Proxy.Retries < 0 || a.Proxy.Retries > 5 {
 			v.add(f+".proxy.retries", "must be between 0 and 5")
+		}
+		if c := a.Proxy.Cache; c != nil && (c.TTLSec < 0 || c.TTLSec > MaxCacheTTLSec) {
+			v.add(f+".proxy.cache.ttlSec", "must be between 0 and %d", MaxCacheTTLSec)
 		}
 		for name, val := range map[string]int{"connectTimeoutSec": a.Proxy.ConnectTimeoutSec,
 			"responseHeaderTimeoutSec": a.Proxy.ResponseHeaderTimeoutSec, "idleTimeoutSec": a.Proxy.IdleTimeoutSec} {

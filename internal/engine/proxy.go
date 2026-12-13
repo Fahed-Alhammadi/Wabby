@@ -33,6 +33,7 @@ type proxyHandler struct {
 	rp       *httputil.ReverseProxy
 	tr       *http.Transport
 	instance string
+	cache    *respCache // nil unless the route asks for caching
 }
 
 type bufPool struct{ p sync.Pool }
@@ -143,6 +144,26 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(w, r, http.StatusLoopDetected, "This route points back at the gateway")
 		return
 	}
+	var cw *cacheWriter
+	var key string
+	if h.cache != nil {
+		key = cacheKey(h.route.ID, r, info)
+		switch {
+		case cacheLookupOK(r):
+			if e := h.cache.get(key, r); e != nil {
+				info.Upstream = "cache"
+				e.serve(w, r)
+				return
+			}
+		case r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions:
+			// A change made through this address makes the stored answer for it old.
+			h.cache.drop(key)
+		}
+		if cacheStoreOK(r) {
+			cw = &cacheWriter{ResponseWriter: w}
+			w.Header().Set("X-Cache", "MISS")
+		}
+	}
 	replayable := (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) &&
 		(r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0) && r.Header.Get("Upgrade") == ""
 	tried := map[*upstreamRT]bool{}
@@ -158,7 +179,16 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		tried[up] = true
 		att := &attempt{up: up}
-		h.serveOnce(w, r, att)
+		if cw != nil {
+			h.serveOnce(cw, r, att)
+			if att.err == nil {
+				if e := cw.entry(h.cfg.Cache, key, r); e != nil {
+					h.cache.put(e)
+				}
+			}
+		} else {
+			h.serveOnce(w, r, att)
+		}
 		info.Upstream, info.UpstreamStatus = up.cfg.URL, att.status
 		h.pool.reportResult(up, att.err)
 		if att.err == nil {

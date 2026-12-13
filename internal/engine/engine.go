@@ -49,6 +49,7 @@ type Engine struct {
 	rt         atomic.Pointer[runtime]
 	certs      *certStore
 	challenges *challengeStore
+	cache      *respCache
 	health     *healthRegistry
 	stats      *stats
 	logs       *accessLogger
@@ -93,7 +94,7 @@ func New(opt Options) (*Engine, error) {
 	var id [8]byte
 	_, _ = rand.Read(id[:])
 	e := &Engine{opt: opt, log: opt.Logger, instance: hex.EncodeToString(id[:]),
-		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(),
+		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(), cache: newRespCache(),
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
@@ -148,6 +149,7 @@ type savedSnapshot struct {
 func (e *Engine) install(rt *runtime) {
 	old := e.rt.Swap(rt)
 	g := &rt.snap.Global
+	e.cache.reset(g.CacheBytes)
 	e.logs.enabled.Store(g.AccessLog.Enabled)
 	e.logs.maskIPs.Store(g.AccessLog.MaskIPs)
 	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles)

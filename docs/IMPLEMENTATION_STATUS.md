@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.1.1. Last checked: 13 December 2026.
+Version 0.2.0. Last checked: 13 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -25,6 +25,9 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Static files, ranges, compression, SPA fallback, traversal protection | tested | `TestStaticFiles`, `TestSPAFallback`, `TestMalformedRequests` |
 | Reverse proxy, forwarded headers, trusted proxies | tested | `TestProxyForwarding`, `TestProxyTrustedProxyChain`, `TestProxyFailures` |
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
+| Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
+| Maintenance mode and error pages for 502/503/504 | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`. Seen by hand in a browser. |
+| HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
 | Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
 | HTTP/3 | tested | `TestHTTP3` |

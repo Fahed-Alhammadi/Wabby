@@ -39,24 +39,26 @@ const managedRoot = "@managed"
 
 // SiteRes is a website as the administrator edits it.
 type SiteRes struct {
-	ID                  string            `json:"id"`
-	Name                string            `json:"name"`
-	Enabled             bool              `json:"enabled"`
-	Type                string            `json:"type"` // static, proxy, php or mixed: only a hint for the interface
-	Domains             []string          `json:"domains"`
-	TLS                 config.SiteTLS    `json:"tls"`
-	CertMode            string            `json:"certMode"`      // auto, internal, manual or none
-	ACMEChallenge       string            `json:"acmeChallenge"` // http-01, tls-alpn-01, dns-01
-	DNSProviderID       string            `json:"dnsProviderId"`
-	KeyType             string            `json:"keyType"` // ec256, ec384, rsa2048, rsa3072, rsa4096
-	Routes              []config.Route    `json:"routes"`
-	ProfileID           string            `json:"profileId"`
-	AccessPolicyID      string            `json:"accessPolicyId"`
-	ResponseHeaders     map[string]string `json:"responseHeaders,omitempty"`
-	AllowEncodedSlashes bool              `json:"allowEncodedSlashes"`
-	AccessLog           bool              `json:"accessLog"`
-	Notes               string            `json:"notes"`
-	Deploy              *DeployRes        `json:"deploy,omitempty"`
+	ID                  string              `json:"id"`
+	Name                string              `json:"name"`
+	Enabled             bool                `json:"enabled"`
+	Type                string              `json:"type"` // static, proxy, php or mixed: only a hint for the interface
+	Domains             []string            `json:"domains"`
+	TLS                 config.SiteTLS      `json:"tls"`
+	CertMode            string              `json:"certMode"`      // auto, internal, manual or none
+	ACMEChallenge       string              `json:"acmeChallenge"` // http-01, tls-alpn-01, dns-01
+	DNSProviderID       string              `json:"dnsProviderId"`
+	KeyType             string              `json:"keyType"` // ec256, ec384, rsa2048, rsa3072, rsa4096
+	Routes              []config.Route      `json:"routes"`
+	ProfileID           string              `json:"profileId"`
+	AccessPolicyID      string              `json:"accessPolicyId"`
+	ResponseHeaders     map[string]string   `json:"responseHeaders,omitempty"`
+	AllowEncodedSlashes bool                `json:"allowEncodedSlashes"`
+	AccessLog           bool                `json:"accessLog"`
+	Maintenance         *config.Maintenance `json:"maintenance,omitempty"`
+	ErrorPage           *config.ErrorPage   `json:"errorPage,omitempty"`
+	Notes               string              `json:"notes"`
+	Deploy              *DeployRes          `json:"deploy,omitempty"`
 }
 
 // DeployRes connects a site to a Git repository that holds its ready-to-serve files.

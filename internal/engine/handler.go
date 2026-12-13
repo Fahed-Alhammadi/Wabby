@@ -108,6 +108,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rec.WriteHeader(http.StatusPermanentRedirect)
 		return
 	}
+	info.errPage = site.cfg.ErrorPage
+	if m := site.maint; m != nil && !m.open(info.ClientIP) {
+		info.Shield = "maintenance"
+		m.serve(rec, r, site.cfg.ErrorPage)
+		return
+	}
 	if err := checkPath(r, site.cfg.AllowEncodedSlashes); err != nil {
 		plainError(rec, r, http.StatusBadRequest, "The request path is not allowed")
 		return

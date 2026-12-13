@@ -285,6 +285,7 @@ function Engine() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <NumberField label="Largest request body by default" suffix="MB" min={0} hint="A route can set its own limit. 0 means no limit." value={s.defaultMaxBodyMB} onChange={(v) => set({ defaultMaxBodyMB: v })} />
                     <NumberField label="Largest request headers" suffix="KB" min={4} max={1024} value={s.maxHeaderKB} onChange={(v) => set({ maxHeaderKB: v })} />
+                    <NumberField label="Memory for cached answers" suffix="MB" min={1} max={16384} hint="For proxy routes with caching on, all together. The oldest answers go first when it is full." value={s.cacheMB ?? 64} onChange={(v) => set({ cacheMB: v })} />
                     <NumberField label="Time to send the request headers" suffix="s" min={1} max={300} hint="Cuts off clients that open a connection and stall." value={s.readHeaderTimeoutSec} onChange={(v) => set({ readHeaderTimeoutSec: v })} />
                     <NumberField label="Close idle connections after" suffix="s" min={1} max={3600} value={s.idleTimeoutSec} onChange={(v) => set({ idleTimeoutSec: v })} />
                     <NumberField label="Most connections at once" min={0} hint="0 means no limit." value={s.maxConnections} onChange={(v) => set({ maxConnections: v })} />

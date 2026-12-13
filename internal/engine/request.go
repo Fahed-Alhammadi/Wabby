@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/idna"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
 )
 
 type ctxKey int
@@ -35,6 +37,7 @@ type reqInfo struct {
 	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth
 	Country        string
 	BytesIn        int64
+	errPage        *config.ErrorPage // the site's page for 502, 503 and 504, if it wants one
 	done           []func()
 }
 
@@ -312,7 +315,12 @@ func (b countingBody) Read(p []byte) (int, error) {
 
 // plainError writes a small neutral error page. It never includes internal details.
 func plainError(w http.ResponseWriter, r *http.Request, code int, msg string) {
-	id := infoFrom(r).ID
+	info := infoFrom(r)
+	if errorPageFor(r, info, code) {
+		writeErrorPage(w, r, info.errPage, code, errorTitle(code), errorAdvice)
+		return
+	}
+	id := info.ID
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")

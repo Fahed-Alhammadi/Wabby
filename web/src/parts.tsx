@@ -226,7 +226,13 @@ export function TLSFields({ tls, onChange }: { tls: SiteTLS; onChange: (t: SiteT
         <div className="ml-12 grid gap-4 sm:grid-cols-2">
           <NumberField label="Remember for" suffix="days" min={1} value={Math.round(tls.hsts.maxAgeSec / 86400)} onChange={(v) => onChange({ ...tls, hsts: { ...tls.hsts!, maxAgeSec: v * 86400 } })} />
           <div className="space-y-3 pt-5">
-            <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => onChange({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v } })} />
+            <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => onChange({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v, preload: v ? tls.hsts!.preload : false } })} />
+            <Toggle
+              label="Allow the browser preload list"
+              hint="Needs subdomains included and at least 365 days; turning this on sets both. It only allows the listing: you still submit the domain at hstspreload.org, and getting off the list again takes months."
+              checked={tls.hsts.preload}
+              onChange={(v) => onChange({ ...tls, hsts: v ? { maxAgeSec: Math.max(tls.hsts!.maxAgeSec, 31536000), includeSubdomains: true, preload: true } : { ...tls.hsts!, preload: false } })}
+            />
           </div>
         </div>
       ) : null}
@@ -428,6 +434,15 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
               <NumberField label="Retries on another server" min={0} max={5} hint="Only for requests that are safe to repeat." value={a.proxy.retries ?? 0} onChange={(v) => setAction({ retries: v })} />
             </div>
           </details>
+          <Toggle
+            label="Keep answers in memory (cache)"
+            hint="Wabby answers repeated requests itself instead of asking the upstream again. It follows what the upstream says in Cache-Control and never keeps answers that set cookies, are marked private, or belong to a signed-in request. Publishing empties the cache."
+            checked={!!a.proxy.cache}
+            onChange={(v) => setAction({ cache: v ? { ttlSec: 0 } : null })}
+          />
+          {a.proxy.cache ? (
+            <NumberField label="Keep answers that say nothing about caching for" suffix="s" min={0} max={604800} hint="0 keeps only what the upstream marks as cacheable. Use a value only for content that is the same for every visitor." value={a.proxy.cache.ttlSec} onChange={(v) => setAction({ cache: { ttlSec: v } })} className="ml-12 max-w-80" />
+          ) : null}
           <p className="text-[12px] text-muted">WebSocket, server-sent events and gRPC pass through without extra settings.</p>
         </>
       ) : null}

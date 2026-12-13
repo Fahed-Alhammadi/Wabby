@@ -17,6 +17,22 @@ import { StatusCell } from './Logs'
 
 type Tab = 'overview' | 'settings' | 'routes' | 'https' | 'security' | 'files' | 'releases' | 'deploy' | 'logs'
 
+// The starting point for "My own page".
+const ownErrorPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not available</title>
+</head>
+<body style="font-family: system-ui, sans-serif; max-width: 30rem; margin: 20vh auto; padding: 0 1.5rem">
+<h1>We will be right back</h1>
+<p>{{message}}</p>
+<p><small>Error {{status}} · Request ID {{request_id}}</small></p>
+</body>
+</html>
+`
+
 export default function SiteDetail() {
   const { id } = useParams()
   const q = useOne<Site>('sites', id)
@@ -83,6 +99,25 @@ function Inner({ site }: { site: Res<Site> }) {
                     <Toggle label="Record requests in the access log" checked={draft.accessLog} onChange={(v) => patch({ accessLog: v })} />
                     <Toggle label="Allow encoded slashes (%2F) in paths" hint="Off by default: some apps treat them as a path separator, which attackers use to slip past rules." checked={draft.allowEncodedSlashes} onChange={(v) => patch({ allowEncodedSlashes: v })} />
                     <TextArea label="Notes" hint="Only for you and your team." value={draft.notes} onChange={(v) => patch({ notes: v })} rows={3} />
+                  </FormSection>
+                  <FormSection title="Maintenance" description="Close the website for visitors while you work on it. They see a “back soon” page; search engines are told to come back later.">
+                    <Toggle label="Maintenance mode" checked={!!draft.maintenance?.enabled} onChange={(v) => patch({ maintenance: { ...(draft.maintenance ?? {}), enabled: v } })} />
+                    {draft.maintenance?.enabled ? (
+                      <>
+                        <TextField label="Message" name="maintenance.message" value={draft.maintenance.message ?? ''} onChange={(v) => patch({ maintenance: { ...draft.maintenance!, message: v } })} placeholder="We are working on this site. It will be back soon." />
+                        <ListField label="Addresses that still get in" name="maintenance.allowCidrs" hint="One address or network per line, for example your own. Everyone else sees the page." value={draft.maintenance.allowCidrs} onChange={(v) => patch({ maintenance: { ...draft.maintenance!, allowCidrs: v } })} rows={2} placeholder="203.0.113.10" />
+                      </>
+                    ) : null}
+                  </FormSection>
+                  <FormSection title="When the app is down" description="What browsers see when the server behind this website does not answer (502, 503, 504). Programs that call an API always get the short text.">
+                    <Choice
+                      label="Error page"
+                      value={(draft.errorPage ? (draft.errorPage.html !== undefined && draft.errorPage.html !== '' ? 'own' : 'page') : 'text') as 'text' | 'page' | 'own'}
+                      onChange={(v: string) => patch({ errorPage: v === 'text' ? null : { html: v === 'own' ? draft.errorPage?.html || ownErrorPage : '' } })}
+                      columns={3}
+                      options={[{ value: 'text', title: 'Short text', text: 'One line with the error and the request ID.' }, { value: 'page', title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' }, { value: 'own', title: 'My own page', text: 'Your HTML, in one file.' }]}
+                    />
+                    {draft.errorPage?.html ? <TextArea label="HTML" name="errorPage.html" mono rows={8} hint="Put styles inside the page. {{status}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode." value={draft.errorPage.html} onChange={(v) => patch({ errorPage: { html: v } })} /> : null}
                   </FormSection>
                 </>
               ) : null}

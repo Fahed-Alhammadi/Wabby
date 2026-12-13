@@ -114,6 +114,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	g.TrustedProxies, g.HTTP3 = e.TrustedProxies, e.HTTP3
 	g.MaxHeaderBytes, g.ReadHeaderTimeoutSec, g.IdleTimeoutSec = e.MaxHeaderKB<<10, e.ReadHeaderTimeoutSec, e.IdleTimeoutSec
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
+	g.CacheBytes = int64(e.CacheMB) << 20
 	g.AccessLog, g.BotLists = e.AccessLog, builtinBots
 	if e.GeoIP {
 		if _, err := os.Stat(m.geoipPath()); err == nil {
@@ -168,7 +169,8 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			continue
 		}
 		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: sr.TLS, ProfileID: sr.ProfileID,
-			AccessPolicyID: sr.AccessPolicyID, ResponseHeaders: sr.ResponseHeaders, AllowEncodedSlashes: sr.AllowEncodedSlashes, AccessLog: sr.AccessLog}
+			AccessPolicyID: sr.AccessPolicyID, ResponseHeaders: sr.ResponseHeaders, AllowEncodedSlashes: sr.AllowEncodedSlashes, AccessLog: sr.AccessLog,
+			Maintenance: sr.Maintenance, ErrorPage: sr.ErrorPage}
 		for _, rt := range sr.Routes {
 			if a := rt.Action.Static; a != nil && strings.HasPrefix(a.Root, managedRoot) {
 				cp := *a

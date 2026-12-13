@@ -1035,3 +1035,35 @@ func TestCountryDatabaseUpload(t *testing.T) {
 		t.Errorf("geoip without database: %s", msg)
 	}
 }
+
+func TestMaintenanceModeReachesTheEngine(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	site := staticSite("Shop", "shop.test")
+	site["maintenance"] = map[string]any{"enabled": true, "message": "Back at nine."}
+	site["errorPage"] = map[string]any{}
+	id := r.create("sites", site)
+	r.publish()
+	resp, body := r.edge("GET", "http://shop.test/", "Accept", "text/html")
+	if resp.StatusCode != 503 || !strings.Contains(body, "Back at nine.") || !strings.Contains(body, "Down for maintenance") {
+		t.Fatalf("during maintenance: %d %q", resp.StatusCode, body)
+	}
+	site["maintenance"] = map[string]any{"enabled": false}
+	r.call("PUT", "/sites/"+id, map[string]any{"data": site}, nil)
+	r.publish()
+	if resp, body := r.edge("GET", "http://shop.test/"); resp.StatusCode != 200 || !strings.Contains(body, "Shop is online") {
+		t.Errorf("after maintenance: %d %q", resp.StatusCode, body)
+	}
+	// What the engine would refuse is refused when it is saved.
+	site["maintenance"] = map[string]any{"enabled": true, "allowCidrs": []string{"not an address"}}
+	if msg := r.fail(422, "PUT", "/sites/"+id, map[string]any{"data": site}); !strings.Contains(msg, "not an address") {
+		t.Errorf("a bad address: %s", msg)
+	}
+	hsts := map[string]any{"maxAgeSec": 15552000, "includeSubdomains": false, "preload": true}
+	site["maintenance"] = nil
+	site["tls"] = map[string]any{"enabled": true, "hsts": hsts}
+	site["certMode"] = "internal"
+	if msg := r.fail(422, "PUT", "/sites/"+id, map[string]any{"data": site}); !strings.Contains(msg, "preload") {
+		t.Errorf("preload without subdomains: %s", msg)
+	}
+}

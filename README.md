@@ -15,6 +15,8 @@ It is its own engine, written in Go. It is not a front end for Nginx, Caddy or T
 **Serve**
 - Static websites and single-page apps, with compression, caching headers, range requests and custom error pages
 - Reverse proxy over HTTP/1.1, HTTP/2 and HTTP/3, including WebSocket, server-sent events and gRPC
+- Response cache for proxied sites, in memory, following what the app says in `Cache-Control`
+- Maintenance mode per website, and a page instead of a line of text when the app behind it is down
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
 - PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Upload files or a ZIP in the browser; every upload can become a release you can switch back from
@@ -26,7 +28,7 @@ It is its own engine, written in Go. It is not a front end for Nginx, Caddy or T
 - DNS-01 through 30 DNS services: Cloudflare, Amazon Route 53, Azure DNS, Google Cloud DNS, DigitalOcean, Hetzner, GoDaddy, Namecheap, OVH, Porkbun, Gandi, IONOS, Linode, Vultr and more, plus your own DNS server (RFC 2136) or your own script
 - Key type per certificate: ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096
 - A built-in certificate authority for names that only exist on your network
-- Your own certificates, mutual TLS, HSTS, minimum TLS version
+- Your own certificates, mutual TLS, HSTS (with subdomains and preload), minimum TLS version
 
 **Protect**
 - Web application firewall with the OWASP Core Rule Set (Coraza), in monitor or blocking mode
@@ -146,6 +148,10 @@ Everything else is set in the web interface and applies without a restart: sessi
   wabby-cli config apply wabby.json --publish
   ```
 
+## Guides
+
+- [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps.
+
 ## Screenshots
 
 | | |
@@ -218,6 +224,8 @@ Wabby is at version 0.1. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Git deploy** copies files that are ready to serve. It does not run a build (no `npm run build`).
 - **One engine.** No clustering or shared state between several engines.
+- **The cache** lives in memory. It is empty after a restart and after every publish, it is not shared between engines, and there is no button to clear a single address. Answers larger than 8 MB are not kept.
+- **App guides** are written from each app's documentation. Not every one has been run against the real app.
 - **Country rules** need a country database (`.mmdb`) that you upload yourself. None is bundled.
 - **The firewall** inspects request headers and bodies, not responses.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.

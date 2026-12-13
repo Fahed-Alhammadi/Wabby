@@ -115,6 +115,7 @@ type EngineSettings struct {
 	IdleTimeoutSec       int              `json:"idleTimeoutSec"`
 	MaxConnections       int              `json:"maxConnections"`
 	DefaultMaxBodyMB     int              `json:"defaultMaxBodyMB"`
+	CacheMB              int              `json:"cacheMB"` // memory for cached upstream answers
 	AccessLog            config.AccessLog `json:"accessLog"`
 	GeoIP                bool             `json:"geoip"`
 	CrowdSec             struct {
@@ -127,7 +128,7 @@ type EngineSettings struct {
 }
 
 func defaultEngineSettings() EngineSettings {
-	e := EngineSettings{TrustedProxies: []string{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100}
+	e := EngineSettings{TrustedProxies: []string{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64}
 	e.AccessLog = config.AccessLog{Enabled: true, MaxSizeMB: 50, MaxFiles: 10}
 	e.CrowdSec.IntervalSec = 30
 	return e

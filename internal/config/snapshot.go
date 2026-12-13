@@ -51,6 +51,7 @@ type Global struct {
 	IdleTimeoutSec       int       `json:"idleTimeoutSec"`
 	MaxConnections       int       `json:"maxConnections"`
 	DefaultMaxBodyBytes  int64     `json:"defaultMaxBodyBytes"`
+	CacheBytes           int64     `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
 	AccessLog            AccessLog `json:"accessLog"`
 	BotLists             BotLists  `json:"botLists"`
 	GeoIPFile            string    `json:"geoipFile,omitempty"`
@@ -91,7 +92,27 @@ type Site struct {
 	ResponseHeaders     map[string]string `json:"responseHeaders,omitempty"`
 	AllowEncodedSlashes bool              `json:"allowEncodedSlashes,omitempty"`
 	AccessLog           bool              `json:"accessLog"`
+	Maintenance         *Maintenance      `json:"maintenance,omitempty"`
+	ErrorPage           *ErrorPage        `json:"errorPage,omitempty"`
 }
+
+// Maintenance closes a site for visitors with a "back soon" page (503), while the addresses
+// in AllowCIDRs still reach it.
+type Maintenance struct {
+	Enabled    bool     `json:"enabled"`
+	Message    string   `json:"message,omitempty"`
+	AllowCIDRs []string `json:"allowCidrs,omitempty"`
+}
+
+// ErrorPage shows browsers a page instead of a line of text when the engine itself answers
+// 502, 503 or 504 (the app behind it is down or too slow). An empty HTML means the built-in
+// page. In HTML, {{status}}, {{message}} and {{request_id}} are filled in.
+type ErrorPage struct {
+	HTML string `json:"html,omitempty"`
+}
+
+// MaxErrorPageBytes limits a custom error page.
+const MaxErrorPageBytes = 64 << 10
 
 // SiteTLS says how a site uses HTTPS. The certificate itself is looked up by server name in
 // the engine's certificate store at handshake time.
@@ -183,7 +204,18 @@ type ProxyAction struct {
 	ResponseHeaderTimeoutSec int    `json:"responseHeaderTimeoutSec,omitempty"`
 	IdleTimeoutSec           int    `json:"idleTimeoutSec,omitempty"`
 	Retries                  int    `json:"retries,omitempty"`
+	Cache                    *Cache `json:"cache,omitempty"`
 }
+
+// Cache keeps answers of the upstream in memory and serves them again without asking it.
+// What the upstream says in Cache-Control wins. TTLSec is used for answers that say nothing;
+// 0 means such answers are not cached.
+type Cache struct {
+	TTLSec int `json:"ttlSec"`
+}
+
+// MaxCacheTTLSec is the longest an answer is kept, whatever the upstream says.
+const MaxCacheTTLSec = 7 * 24 * 3600
 
 // RedirectAction answers with a redirect.
 type RedirectAction struct {
@@ -442,6 +474,9 @@ func (s *Snapshot) Defaults() {
 	}
 	if g.IdleTimeoutSec == 0 {
 		g.IdleTimeoutSec = 120
+	}
+	if g.CacheBytes == 0 {
+		g.CacheBytes = 64 << 20
 	}
 	if g.AccessLog.MaxSizeMB == 0 {
 		g.AccessLog.MaxSizeMB = 50

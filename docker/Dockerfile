@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=${VERSION} -X github.com/fahed-alhammadi/wabby/internal/version.Build=${BUILD}" \
       -o /out/ ./cmd/wabby ./cmd/wabby-engine ./cmd/wabby-console ./cmd/wabby-cli
 
-FROM alpine:3.22
+FROM alpine:3.25
 # git is used by "Git deploy"; nothing else in Wabby starts other programs.
 RUN apk add --no-cache ca-certificates tzdata setpriv git
 COPY --from=build /out/ /usr/local/libexec/

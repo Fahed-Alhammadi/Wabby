@@ -5,7 +5,7 @@ import {
   ArrowUp, CheckCircle2, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, Pencil, Play, Plus, Rocket, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
-import type { AccessPolicy, DNSProvider, Pool, Profile, Res, Route, Site, SiteTLS, Upstream } from './api'
+import type { AccessPolicy, Certificate, DNSProvider, Pool, Profile, Res, Route, Site, SiteTLS, Upstream } from './api'
 import { managedRoot, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
 import { ago, clone, cls, fmtBytes, fmtDate, utc } from './lib'
@@ -174,9 +174,36 @@ export function keyTypeName(id: string | undefined): string {
   return id
 }
 
-export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains }: { certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
+// coveredBy finds, for each name, a valid certificate that holds it: the name itself, or a
+// wildcard for exactly one label more (the way the engine picks one). Null if any name has none.
+export function coveredBy(domains: string[], certs: Certificate[] | undefined): Certificate[] | null {
+  const names = domains.map((d) => d.trim().toLowerCase()).filter(Boolean)
+  if (!names.length || !certs) return null
+  const valid = certs.filter((c) => c.status === 'valid')
+  const out: Certificate[] = []
+  for (const n of names) {
+    const dot = n.indexOf('.')
+    const c = valid.find((x) => x.domains.includes(n)) ?? (dot > 0 && !n.startsWith('*.') ? valid.find((x) => x.domains.includes('*' + n.slice(dot))) : undefined)
+    if (!c) return null
+    if (!out.includes(c)) out.push(c)
+  }
+  return out
+}
+
+export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains, suggest }: { certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; suggest?: boolean; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
   const look = useLookups()
   const wildcard = domains.some((d) => d.startsWith('*.'))
+  const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates') })
+  const have = coveredBy(domains, certs.data)
+  const haveNames = have?.map((c) => c.domains[0] + (c.domains.length > 1 ? ` +${c.domains.length - 1}` : '')).join(', ')
+  // In the wizard: a certificate that already covers the names is the natural choice, so start
+  // with it. Once only; the person can still choose another.
+  const suggested = useRef(false)
+  useEffect(() => {
+    if (!suggest || suggested.current || !have) return
+    suggested.current = true
+    if (certMode === 'auto') onChange({ certMode: 'manual' })
+  }, [suggest, have, certMode, onChange])
   return (
     <>
       <Choice
@@ -186,10 +213,13 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
         options={[
           { value: 'auto', title: "Let's Encrypt", text: 'Free public certificate, requested and renewed by Wabby.' },
           { value: 'internal', title: 'Internal CA', text: 'For names only reachable on your own network. Devices must trust the Wabby CA.' },
-          { value: 'manual', title: 'My own certificate', text: 'Import it under Certificates; Wabby picks it by domain name.' },
+          { value: 'manual', title: 'An existing certificate', text: 'One you requested or imported under Certificates. Wabby picks it by domain name.' },
         ]}
         columns={3}
       />
+      {certMode === 'manual' && have ? <Notice tone="ok">Wabby will use the certificate {haveNames}. Nothing new is requested.</Notice> : null}
+      {certMode === 'manual' && !have && certs.data && domains.some((d) => d.trim()) ? <Notice tone="warn">No valid certificate under Certificates covers every domain of this website yet. Request or import one there, or visitors see a certificate warning.</Notice> : null}
+      {certMode === 'auto' && have ? <Notice tone="info">The certificate {haveNames} already covers this website. Choose "An existing certificate" to use it instead of requesting another one.</Notice> : null}
       {certMode === 'auto' || certMode === 'internal' ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {certMode === 'auto' ? <SelectField

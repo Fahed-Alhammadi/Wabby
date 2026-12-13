@@ -195,7 +195,7 @@ function Overview({ site }: { site: Res<Site> }) {
             items={[
               ['Domains', <span className="font-mono text-[13px]">{d.domains.join(', ')}</span>],
               ['Routes', <ul className="space-y-0.5">{d.routes.map((r, i) => <li key={i}><Code>{r.match.path}</Code> {describeRoute(r, look.poolName)}</li>)}</ul>],
-              ['HTTPS', d.tls.enabled ? `${({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Own certificate' } as Record<string, string>)[d.certMode]}${d.tls.redirectHttp ? ', HTTP redirected' : ''}` : 'Off'],
+              ['HTTPS', d.tls.enabled ? `${({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[d.certMode]}${d.tls.redirectHttp ? ', HTTP redirected' : ''}` : 'Off'],
               ['Security profile', d.profileId ? look.profileName(d.profileId) : 'None'],
               ['Sign-in protection', d.accessPolicyId ? (look.policies.find((p) => p.id === d.accessPolicyId)?.name ?? d.accessPolicyId) : 'None'],
               ...(d.notes ? ([['Notes', d.notes]] as [string, string][]) : []),

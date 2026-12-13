@@ -82,7 +82,7 @@ step('nothing is live before publishing, everything after', async () => {
   const dialog = page.getByRole('dialog')
   await dialog.getByText('Shop').first().waitFor()
   await dialog.getByRole('button', { name: /^Publish/ }).click()
-  await page.getByText(/Published as r\d+/).waitFor()
+  await page.getByText(/Published as r\d+/).last().waitFor()
   let got
   for (let i = 0; i < 20; i++) {
     got = await visitAs('shop.test')
@@ -99,7 +99,7 @@ step('maintenance mode closes the website for visitors', async () => {
   await page.getByRole('button', { name: 'Save to draft' }).click()
   await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
   await page.getByRole('dialog').getByRole('button', { name: /^Publish/ }).click()
-  await page.getByText(/Published as r\d+/).waitFor()
+  await page.getByText(/Published as r\d+/).last().waitFor()
   let got
   for (let i = 0; i < 20; i++) {
     got = await visitAs('shop.test', '/', { Accept: 'text/html' })
@@ -124,6 +124,44 @@ step('the actions menu of a list with one row is visible', async () => {
   check(onTop, 'the actions menu is cut off or covered')
   await page.keyboard.press('Escape')
   await item.waitFor({ state: 'detached' })
+})
+
+step('a website covered by an existing wildcard certificate uses it', async () => {
+  await menu('Certificates').click()
+  await page.getByRole('button', { name: 'Request certificate' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Internal CA').click()
+  await dialog.getByLabel('Domains').fill('*.home.test')
+  await dialog.getByRole('button', { name: /^Request/ }).click()
+  await page.getByRole('button', { name: 'Close' }).last().click()
+  await page.getByText('Valid').first().waitFor()
+
+  await menu('Websites').click()
+  await page.getByRole('link', { name: /New website/ }).first().click()
+  await page.getByText('Serve files').click()
+  const next = page.getByRole('button', { name: /^Next/ })
+  await next.click()
+  await page.getByLabel('Name').fill('Wiki')
+  await page.getByLabel('Domains').fill('wiki.home.test')
+  await next.click() // content
+  await next.click() // HTTPS
+  await page.getByText('Use HTTPS').click()
+  // The wizard chooses the certificate that is already there and asks for nothing more.
+  await page.getByText(/Wabby will use the certificate \*\.home\.test/).waitFor()
+  check(!(await page.getByLabel("How Let's Encrypt checks the domain").count()), 'the wizard still asks how to request a certificate')
+  await next.click() // protection
+  await next.click() // review
+  await page.getByText('Existing certificate').first().waitFor()
+  await page.getByRole('button', { name: 'Create website' }).click()
+  await page.getByRole('heading', { name: /Wiki/ }).waitFor()
+  await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Publish/ }).click()
+  await page.getByText(/Published as r\d+/).last().waitFor()
+  // No second certificate was requested for the website.
+  await menu('Certificates').click()
+  await page.getByText('*.home.test').first().waitFor()
+  await page.waitForTimeout(1500)
+  check((await page.getByText('wiki.home.test').count()) === 0, 'a separate certificate was requested for the covered website')
 })
 
 step('the audit log filters by area', async () => {

@@ -12,6 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **A new website uses a certificate you already have.** If a valid certificate under Certificates covers the
+  website's names (for example a wildcard), the wizard chooses it and requests nothing new. The choice
+  "My own certificate" is now called "An existing certificate", and the form says which one will be used.
 - **Fixed: the "…" menu of a row showed nothing in a short list.** With one or two rows the table cut the
   menu off, so actions such as "Try again now" on a certificate could not be reached. The menu is now drawn on
   top of the page, and opens upwards near the bottom of the window.

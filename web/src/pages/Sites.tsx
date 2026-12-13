@@ -38,7 +38,7 @@ export default function Sites() {
                 { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },
                 { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span> },
                 { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 'md' },
-                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Badge tone="ok">{({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Own certificate' } as Record<string, string>)[r.data.certMode] ?? 'On'}</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
+                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Badge tone="ok">{({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[r.data.certMode] ?? 'On'}</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
                 { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 'lg' },
                 { key: 'state', header: 'State', sort: (r) => (r.data.enabled ? 0 : 1), cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
                 {

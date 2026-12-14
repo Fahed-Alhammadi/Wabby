@@ -331,6 +331,8 @@ step('Insights: the small graphs and the legend never cover text, at any width',
     for (const width of [320, 340, 375, 768, 1024, 1280, 1536]) {
       await page.setViewportSize({ width, height: 900 })
       await page.evaluate(() => { history.pushState({}, '', '/analytics'); dispatchEvent(new PopStateEvent('popstate')) })
+      // The page may first show figures it already had; wait for the sample to arrive.
+      await page.getByText('33,950').first().waitFor()
       await page.getByText('no earlier data to compare').first().waitFor()
       await page.getByRole('button', { name: 'Requests', exact: true, pressed: true }).first().waitFor()
       await page.waitForTimeout(500)

@@ -287,6 +287,35 @@ step("the header with the visitor's address is set for a CDN", async () => {
   check(saved.settings.clientIPHeader === 'CF-Connecting-IP', 'the header was not saved: ' + JSON.stringify(saved.settings.clientIPHeader))
 })
 
+step('Account: first and last name, and a profile picture', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByLabel('First name').fill('Ada')
+  await page.getByLabel('Last name').fill('Lovelace')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Profile saved.').waitFor()
+  await page.locator('a[title="Your account"]').getByText('Ada Lovelace').waitFor()
+  // A wide JPEG made in the page: the console cuts it to a square of 256 pixels before sending.
+  const pic = await page.evaluate(async () => {
+    const c = document.createElement('canvas')
+    c.width = 900
+    c.height = 500
+    const g = c.getContext('2d')
+    g.fillStyle = '#2f6bff'
+    g.fillRect(0, 0, 900, 500)
+    const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9))
+    return Array.from(new Uint8Array(await b.arrayBuffer()))
+  })
+  await page.getByLabel('Profile picture').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(pic) })
+  await page.getByText('Picture saved.').waitFor()
+  const img = page.locator('a[title="Your account"]').locator('img')
+  await img.waitFor()
+  const size = await img.evaluate((i) => (i.complete ? i.naturalWidth : new Promise((r) => (i.onload = () => r(i.naturalWidth)))))
+  check(size === 256 && (await img.evaluate((i) => i.naturalHeight)) === 256, 'the picture is not a square of 256 pixels: ' + size)
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await page.getByText('Picture removed.').waitFor()
+  await page.locator('a[title="Your account"]').getByText('AL', { exact: true }).waitFor()
+})
+
 step('About: the version is copied, and the license and the changelog are read in the console', async () => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.evaluate(() => { history.pushState({}, '', '/about'); dispatchEvent(new PopStateEvent('popstate')) })

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
-import { Fingerprint, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
-import { ApiError, api, del, get, post, put } from '../api'
+import { Fingerprint, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { ApiError, api, del, get, post, put, upload } from '../api'
+import { Avatar, displayName, squarePicture } from '../avatar'
 import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { applyTheme, useAuth } from '../data'
 import { ago, download, fmtDate } from '../lib'
@@ -32,7 +33,8 @@ export default function Account() {
   const { user, role } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
-  const [profile, setProfile] = useState({ name: user.name, email: user.email, theme: user.theme || 'system' })
+  const [profile, setProfile] = useState({ firstName: user.firstName, lastName: user.lastName, email: user.email, theme: user.theme || 'system' })
+  const fileInput = useRef<HTMLInputElement>(null)
   const [pw, setPw] = useState({ current: '', new: '', again: '' })
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null)
   const [code, setCode] = useState('')
@@ -62,6 +64,12 @@ export default function Account() {
   })
   const removePasskey = useMutation({ mutationFn: (id: string) => del('/auth/passkeys/' + id), onSuccess: () => (setPkGone(null), pkChanged(), toast('Passkey removed.')), onError: (e) => toast(errText(e), 'bad') })
 
+  const setPicture = useMutation({
+    mutationFn: async (f: File) => upload('PUT', '/auth/avatar', await squarePicture(f)),
+    onSuccess: () => (me(), toast('Picture saved.')),
+    onError: (e) => toast(errText(e), 'bad'),
+  })
+  const dropPicture = useMutation({ mutationFn: () => del('/auth/avatar'), onSuccess: () => (me(), toast('Picture removed.')), onError: (e) => toast(errText(e), 'bad') })
   const saveProfile = useMutation({ mutationFn: () => put('/auth/profile', profile), onSuccess: () => (applyTheme(profile.theme), me(), toast('Profile saved.')) })
   const savePw = useMutation({ mutationFn: () => put('/auth/password', { current: pw.current, new: pw.new }), onSuccess: () => (setPw({ current: '', new: '', again: '' }), qc.invalidateQueries({ queryKey: ['sessions'] }), toast('Password changed. Your other sessions were signed out.')) })
   const startTotp = useMutation({ mutationFn: () => post<{ secret: string; uri: string }>('/auth/totp/setup'), onSuccess: (r) => (setCode(''), enable.reset(), setSetup(r)), onError: (e) => toast(errText(e), 'bad') })
@@ -80,10 +88,34 @@ export default function Account() {
           <FormErrors error={saveProfile.error}>
             <div className="space-y-4">
               <DefList items={[['Username', user.username], ['Role', roleLabel[role] ?? role], ['Signs in with', [user.sso ? 'Single sign-on' : '', user.hasPassword ? 'Password' : '', passkeys.data?.length ? 'Passkey' : ''].filter(Boolean).join(', ') || 'Password'], ['Server', window.location.host]]} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Name" value={profile.name} onChange={(v) => setProfile({ ...profile, name: v })} autoComplete="name" />
-                <TextField label="Email" type="email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} autoComplete="email" />
+              <div className="flex flex-wrap items-center gap-4">
+                <Avatar user={user} size="lg" />
+                <div className="min-w-0 space-y-2">
+                  <p className="truncate text-[15px] font-semibold">{displayName(user)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button small icon={ImagePlus} busy={setPicture.isPending} onClick={() => fileInput.current?.click()}>{user.avatar ? 'Change picture' : 'Add picture'}</Button>
+                    {user.avatar ? <Button small icon={Trash2} busy={dropPicture.isPending} onClick={() => dropPicture.mutate()}>Remove</Button> : null}
+                  </div>
+                  <p className="text-[12px] text-muted">PNG, JPEG or WebP. Cut to a square and made small in your browser before it is sent.</p>
+                </div>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  aria-label="Profile picture"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) setPicture.mutate(f)
+                  }}
+                />
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="First name" name="firstName" value={profile.firstName} onChange={(v) => setProfile({ ...profile, firstName: v })} autoComplete="given-name" maxLength={60} />
+                <TextField label="Last name" name="lastName" value={profile.lastName} onChange={(v) => setProfile({ ...profile, lastName: v })} autoComplete="family-name" maxLength={60} />
+              </div>
+              <TextField label="Email" type="email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} autoComplete="email" className="sm:max-w-[calc(50%-0.5rem)]" />
               <SelectField label="Appearance" value={profile.theme} onChange={(v) => setProfile({ ...profile, theme: v })} options={[{ value: 'system', label: 'Same as this device' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} className="max-w-64" />
               <Button variant="primary" icon={Save} busy={saveProfile.isPending} onClick={() => saveProfile.mutate()}>Save</Button>
               <SaveError error={saveProfile.error} />

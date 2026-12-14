@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, post, put, setCsrf } from './api'
+import { Avatar, displayName } from './avatar'
 import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
@@ -383,7 +384,7 @@ function ThemeButton() {
   const next = order[(order.indexOf(current) + 1) % 3]
   const Icon = current === 'light' ? Sun : current === 'dark' ? Moon : Monitor
   const save = useMutation({
-    mutationFn: () => put('/auth/profile', { name: user.name, email: user.email, theme: next }),
+    mutationFn: () => put('/auth/profile', { firstName: user.firstName, lastName: user.lastName, email: user.email, theme: next }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
   })
   return <IconButton icon={Icon} label={`Theme: ${current}. Switch to ${next}.`} onClick={() => (applyTheme(next), save.mutate())} />
@@ -401,12 +402,11 @@ function UserMenu() {
       navigate('/login')
     },
   })
-  const initial = (user.name || user.username || '?').slice(0, 1).toUpperCase()
   return (
     <div className="flex items-center gap-1">
       <Link to="/settings/account" className="flex h-9 items-center gap-2 rounded-input px-1.5 hover:bg-raised" title="Your account">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-[13px] font-semibold text-primary-ink ring-1 ring-primary/30" aria-hidden>{initial}</span>
-        <span className="hidden max-w-32 truncate font-medium sm:block">{user.name || user.username}</span>
+        <Avatar user={user} />
+        <span className="hidden max-w-44 truncate font-medium sm:block">{displayName(user)}</span>
       </Link>
       <IconButton icon={LogOut} label="Log out" onClick={() => logout.mutate()} />
     </div>

@@ -97,6 +97,17 @@ var migrations = []string{
 		credential_id TEXT NOT NULL UNIQUE, credential TEXT NOT NULL, rp_id TEXT NOT NULL,
 		created_at TEXT NOT NULL, last_used_at TEXT NOT NULL DEFAULT '');
 	CREATE INDEX passkeys_user ON passkeys(user_id);`,
+	// First and last name, and a profile picture. name stays as the full name, so everything
+	// that shows a name keeps working; it is split once here at the first space.
+	`ALTER TABLE users ADD COLUMN first_name TEXT NOT NULL DEFAULT '';
+	ALTER TABLE users ADD COLUMN last_name TEXT NOT NULL DEFAULT '';
+	ALTER TABLE users ADD COLUMN avatar BLOB;
+	ALTER TABLE users ADD COLUMN avatar_type TEXT NOT NULL DEFAULT '';
+	ALTER TABLE users ADD COLUMN avatar_at TEXT NOT NULL DEFAULT '';
+	UPDATE users SET name = trim(name);
+	UPDATE users SET
+		first_name = CASE WHEN instr(name, ' ') > 0 THEN substr(name, 1, instr(name, ' ') - 1) ELSE name END,
+		last_name = CASE WHEN instr(name, ' ') > 0 THEN trim(substr(name, instr(name, ' ') + 1)) ELSE '' END;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

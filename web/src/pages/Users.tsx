@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2, Users as UsersIcon } from 'lucide-react'
+import { ImageOff, Pencil, Plus, Trash2, Users as UsersIcon } from 'lucide-react'
+import { Avatar, displayName } from '../avatar'
 import { del, get, post, put } from '../api'
 import type { User } from '../api'
 import { useAuth } from '../data'
 import { ago, fmtDate, utc } from '../lib'
-import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, SelectField, TextField, Toggle, useToast } from '../ui'
+import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, SelectField, TextField, Toggle, errText, useToast } from '../ui'
 
 const roles = [{ value: 'viewer', label: 'Viewer: can look, cannot change' }, { value: 'operator', label: 'Operator: manages websites and security' }, { value: 'admin', label: 'Administrator: everything, including users' }]
 export const roleLabel: Record<string, string> = { viewer: 'Viewer', operator: 'Operator', admin: 'Administrator' }
-type Form = { id?: string; username: string; name: string; email: string; role: string; password: string; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean; resetTOTP: boolean; totpEnabled?: boolean; sso?: boolean }
-const blank: Form = { username: '', name: '', email: '', role: 'operator', password: '', disabled: false, canExportCerts: false, canManageFiles: true, resetTOTP: false }
+type Form = { id?: string; username: string; firstName: string; lastName: string; avatar?: string; email: string; role: string; password: string; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean; resetTOTP: boolean; totpEnabled?: boolean; sso?: boolean }
+const blank: Form = { username: '', firstName: '', lastName: '', email: '', role: 'operator', password: '', disabled: false, canExportCerts: false, canManageFiles: true, resetTOTP: false }
 
 export default function Users() {
   const { user: me } = useAuth()
@@ -22,6 +23,7 @@ export default function Users() {
   const set = (p: Partial<Form>) => setForm((f) => (f ? { ...f, ...p } : f))
   const refresh = () => qc.invalidateQueries({ queryKey: ['users'] })
   const save = useMutation({ mutationFn: (f: Form) => (f.id ? put(`/users/${f.id}`, f) : post('/users', f)), onSuccess: () => (toast(form?.id ? 'User saved.' : 'User created.'), setForm(null), refresh()) })
+  const dropPicture = useMutation({ mutationFn: (id: string) => del<User>(`/users/${id}/avatar`), onSuccess: () => (set({ avatar: '' }), refresh(), toast('Picture removed.')), onError: (e) => toast(errText(e), 'bad') })
   const doRemove = useMutation({ mutationFn: (id: string) => del('/users/' + id), onSuccess: () => (setRemove(null), refresh(), toast('User deleted.')) })
   return (
     <>
@@ -32,11 +34,11 @@ export default function Users() {
             <DataTable<User>
               rows={rows}
               rowKey={(u) => u.id}
-              search={(u) => `${u.username} ${u.name} ${u.email}`}
+              search={(u) => `${u.username} ${displayName(u)} ${u.email}`}
               onRowClick={(u) => (save.reset(), setForm({ ...blank, ...u, password: '', resetTOTP: false }))}
               empty={<EmptyState icon={UsersIcon} title="No users" />}
               columns={[
-                { key: 'user', header: 'User', sort: (u) => u.username, cell: (u) => <span><span className="font-medium">{u.name || u.username}</span>{u.id === me.id ? <span className="text-muted"> (you)</span> : null}<span className="block text-[12px] text-muted">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span> },
+                { key: 'user', header: 'User', sort: (u) => u.username, cell: (u) => <span className="flex items-center gap-3"><Avatar user={u} size="md" /><span className="min-w-0"><span className="font-medium">{displayName(u)}</span>{u.id === me.id ? <span className="text-muted"> (you)</span> : null}<span className="block text-[12px] text-muted">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span> },
                 { key: 'role', header: 'Role', cell: (u) => roleLabel[u.role] ?? u.role },
                 { key: '2fa', header: 'Two-factor', cell: (u) => (u.totpEnabled ? <Badge tone="ok">On</Badge> : <Badge tone="muted">Off</Badge>), hideBelow: 'md' },
                 { key: 'sso', header: 'Signs in with', cell: (u) => (u.sso ? 'Single sign-on' : 'Password'), hideBelow: 'lg' },
@@ -53,10 +55,17 @@ export default function Users() {
           <FormErrors error={save.error}>
             <div className="space-y-4">
               {form.id ? null : <TextField label="Username" name="username" hint="Used to sign in. Cannot be changed later." value={form.username} onChange={(v) => set({ username: v })} autoComplete="off" autoFocus />}
+              {form.id && form.avatar ? (
+                <div className="flex items-center gap-3">
+                  <Avatar user={{ ...form, name: '', avatar: form.avatar }} size="lg" />
+                  <Button small icon={ImageOff} busy={dropPicture.isPending} onClick={() => dropPicture.mutate(form.id!)}>Remove picture</Button>
+                </div>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Name" name="name" value={form.name} onChange={(v) => set({ name: v })} />
-                <TextField label="Email" name="email" type="email" hint="Also links a single sign-on account to this user." value={form.email} onChange={(v) => set({ email: v })} />
+                <TextField label="First name" name="firstName" value={form.firstName} onChange={(v) => set({ firstName: v })} autoComplete="off" maxLength={60} />
+                <TextField label="Last name" name="lastName" value={form.lastName} onChange={(v) => set({ lastName: v })} autoComplete="off" maxLength={60} />
               </div>
+              <TextField label="Email" name="email" type="email" hint="Also links a single sign-on account to this user." value={form.email} onChange={(v) => set({ email: v })} />
               <SelectField label="Role" name="role" value={form.role} onChange={(v) => set({ role: v })} options={roles} />
               <TextField label={form.id ? 'New password (empty keeps the current one)' : 'Password'} name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Tell it to the user in person; they can change it under their account." value={form.password} onChange={(v) => set({ password: v })} />
               <Toggle label="May upload and change website files" checked={form.canManageFiles} onChange={(v) => set({ canManageFiles: v })} disabled={form.role === 'viewer'} />

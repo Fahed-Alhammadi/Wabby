@@ -33,9 +33,14 @@ const minPasswordLen = 12
 
 // User is a console account.
 type User struct {
-	ID             string `json:"id"`
-	Username       string `json:"username"`
-	Name           string `json:"name"`
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	Name      string `json:"name"`
+	FirstName string `json:"firstName"`
+	LastName  string `json:"lastName"`
+	// Avatar is the address of the profile picture, empty when there is none. It changes with
+	// every new picture, so the browser may keep it as long as it likes.
+	Avatar         string `json:"avatar"`
 	Email          string `json:"email"`
 	Role           string `json:"role"`
 	TOTPEnabled    bool   `json:"totpEnabled"`
@@ -178,13 +183,13 @@ func validUsername(u string) bool {
 // ---- users ----
 
 const userCols = `id, username, name, email, password_hash, role, totp_secret, totp_enabled, recovery_codes, disabled,
-	can_export_certs, can_manage_files, theme, oidc_subject, created_at, last_login_at`
+	can_export_certs, can_manage_files, theme, oidc_subject, created_at, last_login_at, first_name, last_name, avatar_at`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	var codes, sub string
+	var codes, sub, avatarAt string
 	err := row.Scan(&u.ID, &u.Username, &u.Name, &u.Email, &u.passwordHash, &u.Role, &u.totpSecret, &u.TOTPEnabled, &codes,
-		&u.Disabled, &u.CanExportCerts, &u.CanManageFiles, &u.Theme, &sub, &u.CreatedAt, &u.LastLoginAt)
+		&u.Disabled, &u.CanExportCerts, &u.CanManageFiles, &u.Theme, &sub, &u.CreatedAt, &u.LastLoginAt, &u.FirstName, &u.LastName, &avatarAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -194,6 +199,9 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	json.Unmarshal([]byte(codes), &u.recoveryCodes)
 	u.SSO = sub != ""
 	u.HasPassword = u.passwordHash != ""
+	if avatarAt != "" {
+		u.Avatar = "/api/v1/users/" + u.ID + "/avatar?v=" + url.QueryEscape(avatarAt)
+	}
 	return &u, nil
 }
 
@@ -402,7 +410,7 @@ func (m *Manager) authRoutes() {
 	m.route("POST", "/auth/mfa", rolePublic, "Sign-in", "Finish sign-in with a two-factor or recovery code", m.hMFA)
 	m.route("POST", "/auth/logout", rolePublic, "Sign-in", "Sign out", m.hLogout)
 	m.route("GET", "/auth/me", roleAny, "Account", "The signed-in user", m.hMe)
-	m.route("PUT", "/auth/profile", roleAny, "Account", "Change name, email or theme", m.hProfile)
+	m.route("PUT", "/auth/profile", roleAny, "Account", "Change first and last name, email or theme", m.hProfile)
 	m.route("PUT", "/auth/password", roleAny, "Account", "Change your password", m.hPassword)
 	m.route("POST", "/auth/totp/setup", roleAny, "Account", "Start two-factor setup", m.hTOTPSetup)
 	m.route("POST", "/auth/totp/enable", roleAny, "Account", "Confirm two-factor setup", m.hTOTPEnable)
@@ -417,6 +425,10 @@ func (m *Manager) authRoutes() {
 	m.route("POST", "/users", roleAdmin, "Users", "Create a user", m.hUserCreate)
 	m.route("PUT", "/users/{id}", roleAdmin, "Users", "Change a user", m.hUserUpdate)
 	m.route("DELETE", "/users/{id}", roleAdmin, "Users", "Delete a user", m.hUserDelete)
+	m.route("PUT", "/auth/avatar", roleAny, "Account", "Set your profile picture (PNG or JPEG, at most 1 MB)", m.hAvatarSet)
+	m.route("DELETE", "/auth/avatar", roleAny, "Account", "Remove your profile picture", m.hAvatarDelete)
+	m.route("GET", "/users/{id}/avatar", roleAny, "Users", "A user's profile picture", m.hAvatarGet)
+	m.route("DELETE", "/users/{id}/avatar", roleAdmin, "Users", "Remove a user's profile picture", m.hUserAvatarDelete)
 }
 
 func (m *Manager) hState(c *ctx) error {
@@ -556,18 +568,22 @@ func (m *Manager) hMe(c *ctx) error {
 }
 
 func (m *Manager) hProfile(c *ctx) error {
-	var in struct{ Name, Email, Theme string }
+	var in struct{ Name, FirstName, LastName, Email, Theme string }
 	if err := c.bind(&in); err != nil {
 		return err
 	}
 	if in.Theme != "light" && in.Theme != "dark" && in.Theme != "system" {
 		in.Theme = "system"
 	}
-	if len(in.Name) > 100 || len(in.Email) > 200 {
-		return errBad("Name or email is too long.")
+	first, last, full, err := personName(in.FirstName, in.LastName, in.Name)
+	if err != nil {
+		return err
 	}
-	_, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET name = ?, email = ?, theme = ?, updated_at = ? WHERE id = ?",
-		in.Name, in.Email, in.Theme, now(), c.user.ID)
+	if len(in.Email) > 200 {
+		return errBad("The email address is too long.")
+	}
+	_, err = m.db.ExecContext(c.r.Context(), "UPDATE users SET name = ?, first_name = ?, last_name = ?, email = ?, theme = ?, updated_at = ? WHERE id = ?",
+		full, first, last, in.Email, in.Theme, now(), c.user.ID)
 	if err != nil {
 		return err
 	}
@@ -820,10 +836,10 @@ func (m *Manager) hUsers(c *ctx) error {
 }
 
 type userInput struct {
-	Username, Name, Email, Role, Password string
-	Disabled, CanExportCerts              bool
-	CanManageFiles                        *bool
-	ResetTOTP                             bool
+	Username, Name, FirstName, LastName, Email, Role, Password string
+	Disabled, CanExportCerts                                   bool
+	CanManageFiles                                             *bool
+	ResetTOTP                                                  bool
 	// given holds the lower-case names of the fields the request contained. A change keeps the
 	// stored value of every field that was left out.
 	given map[string]bool
@@ -870,10 +886,14 @@ func (m *Manager) hUserCreate(c *ctx) error {
 	if err := in.check(true); err != nil {
 		return err
 	}
+	first, last, full, perr := personName(in.FirstName, in.LastName, in.Name)
+	if perr != nil {
+		return perr
+	}
 	files := in.CanManageFiles == nil || *in.CanManageFiles
 	id, t := newID(), now()
-	_, err := m.db.ExecContext(c.r.Context(), `INSERT INTO users (id, username, name, email, password_hash, role, disabled, can_export_certs, can_manage_files, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Username, in.Name, in.Email, m.hashPassword(in.Password), in.Role, in.Disabled, in.CanExportCerts, files, t, t)
+	_, err := m.db.ExecContext(c.r.Context(), `INSERT INTO users (id, username, name, first_name, last_name, email, password_hash, role, disabled, can_export_certs, can_manage_files, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Username, full, first, last, in.Email, m.hashPassword(in.Password), in.Role, in.Disabled, in.CanExportCerts, files, t, t)
 	if isUnique(err) {
 		return errInvalid([]fieldError{{"username", "This username is taken."}}, "This username is taken.")
 	}
@@ -895,8 +915,22 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	if !in.given["name"] {
-		in.Name = u.Name
+	if !in.given["name"] && !in.given["firstname"] && !in.given["lastname"] {
+		in.FirstName, in.LastName = u.FirstName, u.LastName
+	} else if !in.given["firstname"] && !in.given["lastname"] {
+		in.FirstName, in.LastName = "", ""
+	} else {
+		in.Name = ""
+		if !in.given["firstname"] {
+			in.FirstName = u.FirstName
+		}
+		if !in.given["lastname"] {
+			in.LastName = u.LastName
+		}
+	}
+	first, last, full, perr := personName(in.FirstName, in.LastName, in.Name)
+	if perr != nil {
+		return perr
 	}
 	if !in.given["email"] {
 		in.Email = u.Email
@@ -924,8 +958,8 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 	if in.CanManageFiles != nil {
 		files = *in.CanManageFiles
 	}
-	if _, err := m.db.ExecContext(rctx, `UPDATE users SET name = ?, email = ?, role = ?, disabled = ?, can_export_certs = ?, can_manage_files = ?, updated_at = ? WHERE id = ?`,
-		in.Name, in.Email, in.Role, in.Disabled, in.CanExportCerts, files, now(), u.ID); err != nil {
+	if _, err := m.db.ExecContext(rctx, `UPDATE users SET name = ?, first_name = ?, last_name = ?, email = ?, role = ?, disabled = ?, can_export_certs = ?, can_manage_files = ?, updated_at = ? WHERE id = ?`,
+		full, first, last, in.Email, in.Role, in.Disabled, in.CanExportCerts, files, now(), u.ID); err != nil {
 		return err
 	}
 	detail := "User changed"

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import { Archive, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
+import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
 import {
@@ -37,15 +38,14 @@ function Rows({ rows }: { rows: Row[] }) {
 
 function Index() {
   const { user, role, isAdmin } = useAuth()
-  const initials = (user.name || user.username).split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
     <>
       <PageHeader title="Settings" />
       <div className="max-w-[720px] space-y-5">
         <Link to="/settings/account" className="flex items-center gap-4 rounded-card border border-line bg-surface p-4 hover:bg-raised">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary text-[18px] font-semibold text-white" aria-hidden>{initials}</span>
+          <Avatar user={user} size="xl" solid />
           <span className="min-w-0 flex-1">
-            <span className="block text-[16px] font-semibold">{user.name || user.username}</span>
+            <span className="block text-[16px] font-semibold">{displayName(user)}</span>
             <span className="block truncate text-[13px] text-muted">{user.email || user.username} · {roleLabel[role] ?? role}</span>
             <span className="block truncate text-[13px] text-muted">{window.location.host}</span>
           </span>

@@ -121,7 +121,7 @@ export function upload(method: string, path: string, body: Blob | FormData, onPr
 export type Res<T> = { id: string; name: string; version: number; createdAt: string; updatedAt: string; data: T }
 
 export type User = {
-  id: string; username: string; name: string; email: string; role: 'viewer' | 'operator' | 'admin'
+  id: string; username: string; name: string; firstName: string; lastName: string; avatar: string; email: string; role: 'viewer' | 'operator' | 'admin'
   totpEnabled: boolean; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean
   theme: string; sso: boolean; hasPassword: boolean; createdAt: string; lastLoginAt: string
 }

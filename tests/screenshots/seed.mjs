@@ -23,7 +23,7 @@ const me = await api('POST', '/auth/login', { username: 'admin', password: pw })
 csrf = me.csrf
 
 {
-  await api('PUT', '/auth/profile', { name: 'Fahed', email: '', theme: 'dark' })
+  await api('PUT', '/auth/profile', { firstName: 'Fahed', lastName: 'Alhammadi', email: '', theme: 'dark' })
   await api('PUT', '/settings/geoip', readFileSync(geo), true)
   await api('PUT', '/settings/engine', { trustedProxies: ['127.0.0.1'], geoip: true })
   const pool = (name, urls, extra = {}) => api('POST', '/pools', { data: { name, strategy: 'round_robin', upstreams: urls.map((url) => ({ url, weight: 1 })), health: null, passive: { maxFails: 3, cooldownSec: 30 }, tls: null, h2c: false, sticky: null, ...extra } })

@@ -12,6 +12,15 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- New, Account: a profile picture. Add, change or remove it on the Account page. It shows in the top bar, on
+  the Settings card and in the list of users; without one, the initials of the first and last name show.
+  The browser cuts the picture to a square of 256 pixels before sending it; Wabby takes PNG or JPEG up to 1 MB
+  and encodes it again, which drops everything but the pixels (such as the place a photo was taken). Only the
+  user and administrators can open it. Administrators can remove a user's picture.
+- Changed, Account and Users: "Name" is now "First name" and "Last name". Names you entered before are split
+  at the first space when you update; check them on the Account page. Single sign-on fills both from the
+  `given_name` and `family_name` claims. The API still returns `name` (the full name) and still accepts it.
+
 ## 0.7.2 (2026-12-14)
 
 **The dashboard tiles no longer draw their graph over the text.** Nothing to do before updating.

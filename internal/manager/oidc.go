@@ -116,6 +116,8 @@ type idClaims struct {
 	Email         string `json:"email"`
 	EmailVerified any    `json:"email_verified"`
 	Name          string `json:"name"`
+	GivenName     string `json:"given_name"`
+	FamilyName    string `json:"family_name"`
 	Username      string `json:"preferred_username"`
 }
 
@@ -294,11 +296,15 @@ func (m *Manager) oidcRoutes() {
 			}
 			uid = newID()
 			t := now()
-			_, err := m.db.ExecContext(rctx, `INSERT INTO users (id, username, name, email, password_hash, role, oidc_subject, created_at, updated_at)
-				VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`, uid, username, claims.Name, email, role, subject, t, t)
+			first, last, full, nerr := personName(claims.GivenName, claims.FamilyName, claims.Name)
+			if nerr != nil {
+				first, last, full = "", "", ""
+			}
+			const ins = `INSERT INTO users (id, username, name, first_name, last_name, email, password_hash, role, oidc_subject, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`
+			_, err := m.db.ExecContext(rctx, ins, uid, username, full, first, last, email, role, subject, t, t)
 			if isUnique(err) {
-				_, err = m.db.ExecContext(rctx, `INSERT INTO users (id, username, name, email, password_hash, role, oidc_subject, created_at, updated_at)
-					VALUES (?, ?, ?, ?, '', ?, ?, ?, ?)`, uid, username+"-"+randomToken(2), claims.Name, email, role, subject, t, t)
+				_, err = m.db.ExecContext(rctx, ins, uid, username+"-"+randomToken(2), full, first, last, email, role, subject, t, t)
 			}
 			if err != nil {
 				return fail("The account could not be created.")

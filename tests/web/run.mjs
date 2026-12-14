@@ -316,7 +316,9 @@ step('About: the version is copied, and the license and the changelog are read i
 
 step('Insights: the small graphs and the legend never cover text, at any width', async () => {
   // A wavy sample in place of the real figures, so every tile has a graph and a long hint.
+  let sample = 'the page never asked for the figures'
   await page.route('**/api/v1/insights/overview*', async (route) => {
+   try {
     const j = await (await route.fetch()).json()
     const now = Math.floor(Date.now() / 1000)
     j.series = Array.from({ length: 97 }, (_, i) => {
@@ -326,13 +328,23 @@ step('Insights: the small graphs and the legend never cover text, at any width',
     Object.assign(j.total, { requests: 33950, blocked: 679, bytesOut: 71295000, errorRate: 4.3, p50Ms: 1, p95Ms: 84, visitors: 412 })
     Object.assign(j.previous, { requests: 0, blocked: 0, bytesOut: 0 })
     await route.fulfill({ json: j })
+    sample = 'sent'
+   } catch (e) {
+    sample = 'failed: ' + String(e)
+    await route.continue().catch(() => {})
+   }
   })
   try {
     for (const width of [320, 340, 375, 768, 1024, 1280, 1536]) {
       await page.setViewportSize({ width, height: 900 })
       await page.evaluate(() => { history.pushState({}, '', '/analytics'); dispatchEvent(new PopStateEvent('popstate')) })
-      // The page may first show figures it already had; wait for the sample to arrive.
-      await page.getByText('33,950').first().waitFor()
+      // The 24 hours may still be in the page's memory from the dashboard. Seven days were never
+      // loaded, so they are asked for now and get the sample.
+      await page.getByRole('radio', { name: '7 days' }).click()
+      await page.getByText('33,950').first().waitFor().catch(async () => {
+        const tiles = await page.locator('#main .rounded-card').first().innerText().catch(() => '?')
+        throw new Error(`at ${width} px the sample figures did not show (sample: ${sample}; first tile: ${tiles.replace(/\n/g, ' | ')})`)
+      })
       await page.getByText('no earlier data to compare').first().waitFor()
       await page.getByRole('button', { name: 'Requests', exact: true, pressed: true }).first().waitFor()
       await page.waitForTimeout(500)
@@ -375,7 +387,7 @@ step('Insights: the small graphs and the legend never cover text, at any width',
     // On the narrowest phone the last period can still be reached, and the top bar is not cut.
     await page.setViewportSize({ width: 320, height: 900 })
     await page.getByRole('radio', { name: '90 days' }).click()
-    await page.getByRole('radio', { name: '24 hours' }).click()
+    await page.getByRole('radio', { name: '7 days' }).click()
     const bar = await page.evaluate(() => {
       const badge = [...document.querySelectorAll('header span')].find((e) => /online|offline/.test(e.textContent) && e.className.includes('rounded-md')).getBoundingClientRect()
       const search = document.querySelector('header button[aria-label="Search"]').getBoundingClientRect()

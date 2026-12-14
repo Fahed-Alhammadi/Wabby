@@ -123,7 +123,7 @@ export type Res<T> = { id: string; name: string; version: number; createdAt: str
 export type User = {
   id: string; username: string; name: string; email: string; role: 'viewer' | 'operator' | 'admin'
   totpEnabled: boolean; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean
-  theme: string; sso: boolean; createdAt: string; lastLoginAt: string
+  theme: string; sso: boolean; hasPassword: boolean; createdAt: string; lastLoginAt: string
 }
 
 export type Match = { path: string; pathType: 'prefix' | 'exact' | 'regex'; methods?: string[]; headers?: { name: string; value?: string }[] }

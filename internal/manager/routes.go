@@ -5,6 +5,7 @@ import "net/http"
 func (m *Manager) buildRoutes() {
 	m.mux = http.NewServeMux()
 	m.authRoutes()
+	m.passkeyRoutes()
 	m.oidcRoutes()
 	m.resourceRoutes()
 	m.configRoutes()

@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
-import { Lock, LogOut, Monitor, Save, ShieldCheck, Trash2 } from 'lucide-react'
-import { api, del, get, post, put } from '../api'
+import { Fingerprint, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { ApiError, api, del, get, post, put } from '../api'
+import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { applyTheme, useAuth } from '../data'
 import { ago, download, fmtDate } from '../lib'
 import { Badge, Button, Card, Code, CopyButton, DefList, Dialog, FormErrors, Load, Notice, PageHeader, SaveError, SelectField, TextField, errText, useToast } from '../ui'
 import { roleLabel } from './Users'
 
+type Passkey = { id: string; name: string; rpId: string; synced: boolean; createdAt: string; lastUsedAt: string }
 type Session = { id: string; createdAt: string; lastSeen: string; ip: string; userAgent: string; current: boolean }
 
 function browserName(ua: string) {
@@ -40,6 +42,25 @@ export default function Account() {
   const [password, setPassword] = useState('')
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => get<Session[]>('/auth/sessions') })
   const me = () => qc.invalidateQueries({ queryKey: ['me'] })
+  const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => get<Passkey[]>('/auth/passkeys') })
+  const [pkAdd, setPkAdd] = useState<{ name: string; password: string } | null>(null)
+  const [pkGone, setPkGone] = useState<Passkey | null>(null)
+  const pkProblem = passkeyProblem()
+  const pkChanged = () => (qc.invalidateQueries({ queryKey: ['passkeys'] }), qc.invalidateQueries({ queryKey: ['state'] }))
+  const addPasskey = useMutation({
+    mutationFn: async () => {
+      const o = await post('/auth/passkeys/options', { password: pkAdd!.password })
+      try {
+        const credential = await createPasskey(o.publicKey)
+        return await post<Passkey>('/auth/passkeys', { state: o.state, name: pkAdd!.name, credential })
+      } catch (e) {
+        if (e instanceof ApiError) throw e
+        throw new Error(passkeyError(e) ?? 'No passkey was made. Start again when you are ready.')
+      }
+    },
+    onSuccess: (p) => (setPkAdd(null), pkChanged(), toast(`Passkey "${p.name}" added. You can sign in with it from now on.`)),
+  })
+  const removePasskey = useMutation({ mutationFn: (id: string) => del('/auth/passkeys/' + id), onSuccess: () => (setPkGone(null), pkChanged(), toast('Passkey removed.')), onError: (e) => toast(errText(e), 'bad') })
 
   const saveProfile = useMutation({ mutationFn: () => put('/auth/profile', profile), onSuccess: () => (applyTheme(profile.theme), me(), toast('Profile saved.')) })
   const savePw = useMutation({ mutationFn: () => put('/auth/password', { current: pw.current, new: pw.new }), onSuccess: () => (setPw({ current: '', new: '', again: '' }), qc.invalidateQueries({ queryKey: ['sessions'] }), toast('Password changed. Your other sessions were signed out.')) })
@@ -58,7 +79,7 @@ export default function Account() {
         <Card title="Details">
           <FormErrors error={saveProfile.error}>
             <div className="space-y-4">
-              <DefList items={[['Username', user.username], ['Role', roleLabel[role] ?? role], ['Signs in with', user.sso ? 'Single sign-on or password' : 'Password'], ['Server', window.location.host]]} />
+              <DefList items={[['Username', user.username], ['Role', roleLabel[role] ?? role], ['Signs in with', [user.sso ? 'Single sign-on' : '', user.hasPassword ? 'Password' : '', passkeys.data?.length ? 'Passkey' : ''].filter(Boolean).join(', ') || 'Password'], ['Server', window.location.host]]} />
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField label="Name" value={profile.name} onChange={(v) => setProfile({ ...profile, name: v })} autoComplete="name" />
                 <TextField label="Email" type="email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} autoComplete="email" />
@@ -96,6 +117,28 @@ export default function Account() {
               <Button variant="primary" busy={startTotp.isPending} onClick={() => startTotp.mutate()}>Set up</Button>
             </div>
           )}
+        </Card>
+
+        <Card title="Passkeys" icon={Fingerprint} actions={pkProblem ? null : <Button small icon={Plus} onClick={() => (addPasskey.reset(), setPkAdd({ name: browserName(navigator.userAgent), password: '' }))}>Add a passkey</Button>}>
+          <div className="space-y-3">
+            <p className="text-muted">Sign in with your fingerprint, your face or the PIN of your device instead of the password. A passkey is checked on the device, so no two-factor code is asked after it.</p>
+            {pkProblem ? <Notice tone="info">{pkProblem}</Notice> : null}
+            <Load q={passkeys}>
+              {(rows) => rows.length === 0 ? <p className="text-[13px] text-muted">No passkeys yet.</p> : (
+                <ul className="divide-y divide-line/60 rounded-input border border-line">
+                  {rows.map((p) => (
+                    <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{p.name} {p.rpId !== window.location.hostname ? <Badge tone="muted">Other address</Badge> : null}</div>
+                        <div className="text-[13px] text-muted">Works at <span className="font-mono">{p.rpId}</span> · added {fmtDate(p.createdAt)} · {p.lastUsedAt ? `last used ${ago(p.lastUsedAt)}` : 'not used yet'} · {p.synced ? 'kept in a password manager' : 'on one device'}</div>
+                      </div>
+                      <Button small aria-label={`Remove the passkey ${p.name}`} onClick={() => setPkGone(p)}>Remove</Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Load>
+          </div>
         </Card>
 
         <Card title="Where you are signed in" icon={Monitor} pad={false}>
@@ -167,6 +210,21 @@ export default function Account() {
             <SaveError error={disable.error} />
           </div>
         </FormErrors>
+      </Dialog>
+      <Dialog open={!!pkAdd} onClose={() => setPkAdd(null)} title="Add a passkey" footer={<><Button onClick={() => setPkAdd(null)}>Cancel</Button><Button variant="primary" icon={Fingerprint} busy={addPasskey.isPending} disabled={user.hasPassword && !pkAdd?.password} onClick={() => addPasskey.mutate()}>Continue</Button></>}>
+        {pkAdd ? (
+          <FormErrors error={addPasskey.error}>
+            <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), (!user.hasPassword || pkAdd.password) && addPasskey.mutate())}>
+              <p className="text-muted">Your browser asks next where to keep the passkey: this device, your phone, a password manager or a security key. It works only at <span className="font-mono">{window.location.hostname}</span>.</p>
+              <TextField label="Name of the passkey" name="name" hint="So you can tell your passkeys apart." value={pkAdd.name} onChange={(v) => setPkAdd({ ...pkAdd, name: v })} maxLength={60} />
+              {user.hasPassword ? <TextField label="Your password" name="password" type="password" autoComplete="current-password" hint="Asked again, so nobody else can add a passkey at your screen." value={pkAdd.password} onChange={(v) => setPkAdd({ ...pkAdd, password: v })} autoFocus /> : null}
+              <SaveError error={addPasskey.error} />
+            </form>
+          </FormErrors>
+        ) : null}
+      </Dialog>
+      <Dialog open={!!pkGone} onClose={() => setPkGone(null)} title="Remove this passkey?" footer={<><Button onClick={() => setPkGone(null)}>Cancel</Button><Button variant="danger" busy={removePasskey.isPending} onClick={() => pkGone && removePasskey.mutate(pkGone.id)}>Remove passkey</Button></>}>
+        <p className="text-muted">You can no longer sign in with <b className="text-ink">{pkGone?.name}</b>. Your password keeps working. The passkey may stay listed on your device or in your password manager: delete it there too.</p>
       </Dialog>
       <Dialog open={gone} onClose={() => setGone(false)} title="Delete your account?" footer={<><Button onClick={() => setGone(false)}>Cancel</Button><Button variant="danger" busy={remove.isPending} disabled={!password} onClick={() => remove.mutate()}>Delete account</Button></>}>
         <FormErrors error={remove.error}>

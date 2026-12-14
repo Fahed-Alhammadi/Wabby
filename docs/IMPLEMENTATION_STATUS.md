@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.6.0. Last checked: 14 December 2026.
+Version 0.7.0. Last checked: 14 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -57,6 +57,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Sign-in, sessions, CSRF, lockout, Secure cookie only over HTTPS | tested | `TestSignInSessionAndCSRF`, `TestSignInLockout`, `TestSecureCookieBehindTrustedProxy`, container smoke test |
 | Roles, API tokens | tested | `TestRolesAndTokens` |
 | Two-factor sign-in | tested | `TestTwoFactor` |
+| Sign-in with a passkey (add, sign in, rename, remove; refused: another origin, forged signature, no user verification, reused answer, lower counter, unknown passkey, IP address, plain HTTP, API token) | tested with an authenticator in software and in Chrome with its test authenticator, not with a phone or a security key | `TestPasskeySignIn`, `TestPasskeyRefused`, `TestPasskeyRules`, browser test "a passkey is added on the Account page" |
 | Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |

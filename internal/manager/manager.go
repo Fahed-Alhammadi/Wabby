@@ -59,10 +59,11 @@ type Manager struct {
 	srv    *http.Server
 	ln     net.Listener
 
-	hub      *hub
-	limiter  *loginLimiter
-	totpUsed sync.Map // user id -> last 30-second step a two-factor code was accepted for
-	hashGate chan struct{}
+	hub          *hub
+	limiter      *loginLimiter
+	totpUsed     sync.Map // user id -> last 30-second step a two-factor code was accepted for
+	hashGate     chan struct{}
+	passkeyState passkeyCeremonies
 
 	ctx    context.Context
 	cancel context.CancelFunc

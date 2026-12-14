@@ -47,7 +47,7 @@ In scope:
 
 - the engine: request handling, routing, the reverse proxy and its cache, TLS, the firewall and the other
   protection rules (a request that gets past a rule that should stop it, or reaches another website's content);
-- the console: API, sign-in (passwords, two-factor codes, single sign-on, sessions, API tokens, lockout), roles,
+- the console: API, sign-in (passwords, passkeys, two-factor codes, single sign-on, sessions, API tokens, lockout), roles,
   file uploads and Git deploy, backups and restore;
 - the web interface served by the console;
 - the control channel between console and engine;
@@ -75,7 +75,7 @@ Out of scope:
 | A broken configuration | Every configuration is validated by the console and again by the engine. If the engine refuses it, the running one stays. The last good configuration is kept on disk. |
 | Secrets at rest | Certificate keys, DNS tokens, notification passwords, the OIDC client secret and the backup passphrase are encrypted with AES-256-GCM. The master key is created on first start (`/data/console/master.key`, mode 0600). The API never returns a stored secret. |
 | Passwords | Argon2id. At least 12 characters. The example password from `.env.example` is refused. |
-| Sign-in | Lockout after repeated failures (per account and per address), optional two-factor (TOTP) with recovery codes, optional OpenID Connect. Sessions are random tokens stored as hashes; cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` whenever the request arrived over HTTPS. |
+| Sign-in | Lockout after repeated failures (per account and per address), optional two-factor (TOTP) with recovery codes, optional passkeys (WebAuthn, checked on the device with fingerprint, face or PIN, bound to the address of the console, only over HTTPS), optional OpenID Connect. Sessions are random tokens stored as hashes; cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` whenever the request arrived over HTTPS. |
 | Cross-site requests | Every change needs the session's CSRF token and a same-origin request. API tokens are sent as a bearer header and are not affected by cookies. |
 | Files | Uploads and ZIP archives are confined to the website's folder: no path traversal, no symlinks leaving it, size and entry limits. The engine serves only from the folders it was started with. |
 | Requests to upstreams | TLS certificates of upstreams are verified by default. Headers a visitor could forge (`X-Forwarded-*`, identity headers of forward-auth) are removed and set by Wabby. `X-Forwarded-For` from a client is believed only from the trusted proxies you list. |
@@ -102,7 +102,7 @@ Wabby is self-hosted, so the administrator's setup matters as much as the code:
   `docker-compose.yaml`) and reach it through a VPN or an SSH tunnel, or put it behind HTTPS (Wabby can proxy
   its own console).
 - **Set a long, unique `WABBY_ADMIN_PASSWORD`** in `.env` before the first start.
-- **Turn on two-factor sign-in** for every administrator.
+- **Turn on two-factor sign-in** for every administrator, or sign in with a passkey. A passkey cannot be given away to a fake sign-in page.
 - **Keep the hardened container settings** from `docker-compose.yaml` (`cap_drop: [ALL]`, the three `cap_add`
   capabilities, `no-new-privileges`), and never mount the Docker socket.
 - **Give API tokens the lowest role that does the job**, and an expiry.

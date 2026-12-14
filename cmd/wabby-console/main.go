@@ -110,7 +110,7 @@ func main() {
 			m.Close()
 			os.Exit(1)
 		}
-		fmt.Fprintln(os.Stderr, "Password changed. Two-factor sign-in was turned off for this user and all their sessions were ended.")
+		fmt.Fprintln(os.Stderr, "Password changed. Two-factor sign-in was turned off for this user, their passkeys were removed and all their sessions were ended.")
 		m.Close()
 		return
 	}

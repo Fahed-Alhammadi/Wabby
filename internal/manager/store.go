@@ -90,6 +90,13 @@ var migrations = []string{
 	// The folder of a website under the sites folder, named after the website. Websites made
 	// before this table keep the folder named by their id.
 	`CREATE TABLE site_folders (site_id TEXT PRIMARY KEY, folder TEXT NOT NULL UNIQUE);`,
+	// Passkeys of console users. credential is the public part as the WebAuthn library stores
+	// it; rp_id is the address the passkey was made at, the only one where it works.
+	`CREATE TABLE passkeys (
+		id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+		credential_id TEXT NOT NULL UNIQUE, credential TEXT NOT NULL, rp_id TEXT NOT NULL,
+		created_at TEXT NOT NULL, last_used_at TEXT NOT NULL DEFAULT '');
+	CREATE INDEX passkeys_user ON passkeys(user_id);`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

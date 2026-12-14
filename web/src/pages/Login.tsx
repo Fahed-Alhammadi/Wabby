@@ -2,14 +2,15 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { KeyRound, LogIn, ShieldCheck } from 'lucide-react'
+import { Fingerprint, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
 import { ApiError, get, post, setCsrf } from '../api'
+import { getPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { Button, Code, Logo, Notice, TextField } from '../ui'
 
 export default function Login() {
   const qc = useQueryClient()
   const [params] = useSearchParams()
-  const state = useQuery({ queryKey: ['state'], queryFn: () => get<{ version: string; oidc: boolean; oidcName: string; setup?: string }>('/system/state', { quiet401: true }) })
+  const state = useQuery({ queryKey: ['state'], queryFn: () => get<{ version: string; oidc: boolean; oidcName: string; passkeys?: boolean; setup?: string }>('/system/state', { quiet401: true }) })
   const [step, setStep] = useState<'password' | 'mfa'>('password')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -21,6 +22,21 @@ export default function Login() {
     setCsrf(r.csrf)
     qc.invalidateQueries({ queryKey: ['me'] })
   }
+  const [pkBusy, setPkBusy] = useState(false)
+  const withPasskey = async () => {
+    setPkBusy(true)
+    setError(null)
+    try {
+      const o = await post('/auth/passkey/options', {}, { quiet401: true })
+      const credential = await getPasskey(o.publicKey)
+      done(await post('/auth/passkey', { state: o.state, credential }, { quiet401: true }))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : passkeyError(err))
+    } finally {
+      setPkBusy(false)
+    }
+  }
+  const offerPasskey = !!state.data?.passkeys && passkeyProblem() === null
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
@@ -98,9 +114,10 @@ export default function Login() {
                 {step === 'password' ? 'Sign in' : 'Verify'}
               </Button>
               {step === 'mfa' ? <Button variant="ghost" className="w-full" onClick={() => (setStep('password'), setError(null), setCode(''))}>Back</Button> : null}
+              {step === 'password' && (offerPasskey || state.data?.oidc) ? <div className="flex items-center gap-3 text-[12px] text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div> : null}
+              {step === 'password' && offerPasskey ? <Button icon={Fingerprint} busy={pkBusy} className="h-10 w-full" onClick={withPasskey}>Sign in with a passkey</Button> : null}
               {step === 'password' && state.data?.oidc ? (
                 <>
-                  <div className="flex items-center gap-3 text-[12px] text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
                   <a href="/api/v1/auth/oidc/start" className="flex h-9 w-full items-center justify-center rounded-input border border-line font-medium hover:bg-raised">{state.data.oidcName || 'Single sign-on'}</a>
                 </>
               ) : null}

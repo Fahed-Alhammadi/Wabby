@@ -12,12 +12,31 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-**New project website and new screenshots.** Nothing changes in the container.
+## 0.7.0 (2026-12-14)
+
+**Sign in with a passkey.** Nothing to do before updating.
+
+- Passkeys: sign in to the console with your fingerprint, your face or the PIN of your device instead of the
+  password. Add one under your name, Account, Passkeys. The sign-in page then shows "Sign in with a passkey".
+  No username is typed, and no two-factor code is asked after it, because the device checks who you are.
+- Passkeys work only when the console is opened over HTTPS and by a name (or on `localhost`). Browsers refuse
+  them over plain HTTP and for an IP address. The Account page says so where they cannot be used.
+- A passkey belongs to the address it was made at. The list shows that address for each one.
+- Adding a passkey asks for your password again. An API token cannot add or remove passkeys. Up to 20 per user.
+- The password keeps working. Passkeys are an extra way in, not a replacement.
+- Changed: `wabby-console reset-password` now also removes the passkeys of that user, as it already turned off
+  two-factor sign-in. Add them again after signing in.
+- The audit log records each passkey that is added, renamed or removed, and each sign-in with one.
+- Tested with an authenticator in software and in Chrome with its test authenticator. Not yet tried with a
+  phone or a security key.
+
+Also in this release, outside the container:
 
 - Website: a new design in the look of the console, with its typefaces (Plus Jakarta Sans, JetBrains Mono) and the
   pages Serve, Route and Protect. It now shows the one-window certificate request and the upstream health.
-- Screenshots: all 27 retaken from 0.6.0.
-- README: the status says 0.6, and Everyday use explains the certificate window and the profile dropdown.
+- Screenshots: all retaken from 0.7.0, with a new one of the passkeys. `tests/screenshots/run.sh` now retakes them
+  in one step.
+- README: the status says the current version, and Everyday use explains the certificate window and the profile dropdown.
 - Fixed: the website's "Page not found" page loaded without its style, and its link home did not work.
 - Fixed: NOTICE listed the Inter typeface. The console and the website use Plus Jakarta Sans and JetBrains Mono.
 

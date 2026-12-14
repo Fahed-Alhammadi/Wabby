@@ -13,6 +13,9 @@ Go modules (built into wabby-engine, wabby-console, wabby-cli)
   OWASP Core Rule Set (for
     Coraza) v4                   Apache-2.0     https://github.com/corazawaf/coraza-coreruleset
   lego v4                        MIT            https://github.com/go-acme/lego
+  go-webauthn/webauthn, x        BSD-3-Clause   https://github.com/go-webauthn/webauthn
+  fxamacker/cbor v2              MIT            https://github.com/fxamacker/cbor
+  google/go-tpm                  Apache-2.0     https://github.com/google/go-tpm
   quic-go                        MIT            https://github.com/quic-go/quic-go
   maxminddb-golang v2            ISC            https://github.com/oschwald/maxminddb-golang
   modernc.org/sqlite             BSD-3-Clause   https://gitlab.com/cznic/sqlite

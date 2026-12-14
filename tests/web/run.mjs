@@ -285,6 +285,60 @@ step('sign out', async () => {
   await page.getByLabel('Password').waitFor()
 })
 
+step('a passkey is added on the Account page and signs in without the password', async () => {
+  // Browsers give passkeys to localhost and to HTTPS only, never to an IP address. Chrome's
+  // own virtual authenticator stands in for a fingerprint reader.
+  const local = base.replace('127.0.0.1', 'localhost')
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(10000)
+  p.on('pageerror', (e) => pageErrors.push(String(e)))
+  const cdp = await ctx.newCDPSession(p)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+  const passkeyButton = p.getByRole('button', { name: 'Sign in with a passkey' })
+  try {
+    await p.goto(local + '/login', { waitUntil: 'domcontentloaded' })
+    await p.getByLabel('Username').fill('admin')
+    check((await passkeyButton.count()) === 0, 'the passkey button shows before any passkey exists')
+    await p.getByLabel('Password').fill(password)
+    await p.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await p.getByRole('heading', { name: 'Dashboard' }).waitFor()
+    await p.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
+    await p.getByText('No passkeys yet.').waitFor()
+    await p.getByRole('button', { name: 'Add a passkey' }).click()
+    const dlg = p.getByRole('dialog')
+    await dlg.getByLabel('Name of the passkey').fill('Test laptop')
+    // A wrong password does not get as far as the device.
+    await dlg.getByLabel('Your password').fill('not the password at all')
+    await dlg.getByRole('button', { name: 'Continue' }).click()
+    await dlg.getByText('The password is not correct.').first().waitFor()
+    await dlg.getByLabel('Your password').fill(password)
+    await dlg.getByRole('button', { name: 'Continue' }).click()
+    await p.getByText(/Passkey "Test laptop" added/).waitFor()
+    await p.getByText('Works at').waitFor()
+
+    await p.getByRole('button', { name: 'Log out' }).first().click()
+    await passkeyButton.waitFor()
+    await passkeyButton.click()
+    await p.getByRole('heading', { name: 'Dashboard' }).waitFor()
+
+    await p.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
+    await p.getByText(/last used/).waitFor()
+    await p.getByRole('button', { name: 'Remove the passkey Test laptop' }).click()
+    await p.getByRole('dialog').getByRole('button', { name: 'Remove passkey' }).click()
+    await p.getByText('No passkeys yet.').waitFor()
+  } catch (e) {
+    if (shots) {
+      mkdirSync(shots, { recursive: true })
+      await p.screenshot({ path: `${shots}/failed-passkey.png` }).catch(() => {})
+    }
+    throw e
+  } finally {
+    await ctx.close()
+  }
+})
+
 let failed = false
 for (const [name, fn] of steps) {
   try {

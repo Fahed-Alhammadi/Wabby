@@ -1,9 +1,9 @@
 # Common tasks. `make` builds everything into ./bin.
-VERSION ?= 0.6.0
+VERSION ?= 0.7.0
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 
-.PHONY: all web build test lint image smoke run
+.PHONY: all web build test lint image smoke run screenshots web-test
 
 all: web build
 
@@ -26,6 +26,9 @@ image:          ## build the container image locally
 	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) --build-arg GEOIP_MONTH=$(shell date -u +%Y-%m) -t wabby:local .
 smoke:          ## container smoke test (needs `make image` first)
 	tests/smoke.sh wabby:local
+screenshots: all   ## retake screenshots/web and the website pictures (macOS, needs Google Chrome)
+	tests/screenshots/run.sh
+
 web-test: all   ## browser tests of the console (needs Google Chrome)
 	tests/web/run.sh
 run:            ## run engine and console on this machine without Docker (see scripts/run-local.sh)

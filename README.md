@@ -27,7 +27,7 @@ Wabby puts your websites and apps online from your own server. You start it with
 console in a browser, and set up websites, HTTPS and protection from there. There are no configuration files
 to write.
 
-> **Status:** version 0.6, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
+> **Status:** version 0.7, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
 > but it has not run in production for long. Read [Known limitations](#known-limitations) before you rely on it.
 
 ## Why Wabby
@@ -92,7 +92,7 @@ to write.
 - Dashboard, traffic statistics, live access log, security events, upstream health
 - Every change goes into a draft. You review a diff, publish in one step and can roll back to any earlier revision
 - Encrypted backups with restore, scheduled or by hand
-- Users with roles, two-factor sign-in, single sign-on (OpenID Connect), API tokens, audit log
+- Users with roles, sign-in with a passkey (fingerprint, face or device PIN), two-factor sign-in, single sign-on (OpenID Connect), API tokens, audit log
 - Notifications by email, ntfy or webhook
 - A REST API (`/api/v1/openapi.json`) and a command line tool, `wabby-cli`
 
@@ -209,7 +209,8 @@ secrets:
 - **A certificate:** HTTPS → Certificates → Request certificate. One window asks for the domains, who issues it and, for a wildcard, the DNS provider. A website with HTTPS gets its certificate by itself.
 - **Several websites at once:** the Websites list has the security profile as a dropdown in every row. Change it there, then publish once.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
-- **Forgot the password:**
+- **Sign in with a passkey:** open the console over HTTPS, go to your name → Account → Passkeys → Add a passkey. From then on the sign-in page has "Sign in with a passkey". See [Known limitations](#known-limitations) for where passkeys work.
+- **Forgot the password:** this also turns off two-factor sign-in and removes the passkeys of that user.
 
   ```bash
   docker exec -it wabby wabby-console reset-password admin
@@ -233,7 +234,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.6.0`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.7.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -260,8 +261,9 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
 | ![Upstream pools and their health](screenshots/web/07-upstreams.png) | ![Insights](screenshots/web/12-insights.png) |
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
+| ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Sign-in page with the passkey button](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.6.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.7.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 
@@ -287,7 +289,7 @@ internal/manager      database, sign-in, drafts and revisions, certificates, fil
 web/                  the web interface (React)
 docker/               the Dockerfile and the entrypoint
 docs/                 architecture decisions, app guides and the implementation status
-tests/                container smoke test, and browser tests of the console (tests/web)
+tests/                container smoke test, browser tests of the console (tests/web), screenshot script (tests/screenshots)
 scripts/              run-local.sh: engine and console without Docker
 Website/              the project website (GitHub Pages)
 screenshots/          screenshots used here and on the website
@@ -318,10 +320,11 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 ## Known limitations
 
-Wabby is at version 0.6. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
+Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
 
 - **Tried against the real services only in part:** a wildcard certificate was issued from Let's Encrypt through DNS-01 at Cloudflare. HTTP-01, the other DNS services, automatic renewal near expiry and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
+- **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them: put the console behind a website with HTTPS first. A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator and with Chrome's built-in test authenticator, not yet with a phone or a security key.
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Git deploy** copies files that are ready to serve. It does not run a build (no `npm run build`).
 - **One engine.** No clustering or shared state between several engines.

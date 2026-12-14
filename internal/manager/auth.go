@@ -44,6 +44,7 @@ type User struct {
 	CanManageFiles bool   `json:"canManageFiles"`
 	Theme          string `json:"theme"`
 	SSO            bool   `json:"sso"`
+	HasPassword    bool   `json:"hasPassword"`
 	CreatedAt      string `json:"createdAt"`
 	LastLoginAt    string `json:"lastLoginAt"`
 
@@ -192,6 +193,7 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	}
 	json.Unmarshal([]byte(codes), &u.recoveryCodes)
 	u.SSO = sub != ""
+	u.HasPassword = u.passwordHash != ""
 	return &u, nil
 }
 
@@ -420,7 +422,8 @@ func (m *Manager) authRoutes() {
 func (m *Manager) hState(c *ctx) error {
 	st := m.settings(c.r.Context())
 	out := map[string]any{"version": versionString(), "signedIn": c.user != nil && (c.sess == nil || !c.sess.MFAPending),
-		"oidc": st.OIDC.Enabled && st.OIDC.Issuer != "", "oidcName": st.OIDC.ButtonLabel}
+		"oidc": st.OIDC.Enabled && st.OIDC.Issuer != "", "oidcName": st.OIDC.ButtonLabel,
+		"passkeys": m.anyPasskey(c.r.Context())}
 	if p := m.setupProblem.Load(); p != nil {
 		out["setup"] = *p
 	}
@@ -962,7 +965,7 @@ func truncate(s string, n int) string {
 }
 
 // ResetPassword is the recovery path for a locked-out user, run from the command line inside
-// the container. It also turns two-factor sign-in off and ends the user's sessions.
+// the container. It also turns two-factor sign-in off, removes the passkeys and ends the sessions.
 func (m *Manager) ResetPassword(ctx context.Context, username, password string) error {
 	if ae := checkPasswordPolicy(password); ae != nil {
 		if len(ae.Fields) > 0 {
@@ -979,6 +982,8 @@ func (m *Manager) ResetPassword(ctx context.Context, username, password string) 
 		return err
 	}
 	m.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", u.ID)
+	// Whoever got into the account may have added a passkey of their own.
+	m.db.ExecContext(ctx, "DELETE FROM passkeys WHERE user_id = ?", u.ID)
 	m.auditRaw(ctx, "command line", "", "", "user.password", "user", u.ID, u.Username, "ok", "Password reset from the command line")
 	return nil
 }

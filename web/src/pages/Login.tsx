@@ -124,9 +124,6 @@ export default function Login() {
             </form>
           )}
         </div>
-        <p className="mt-8 border-t border-line pt-4 text-[12px] leading-5 text-muted">
-          Locked out? Run <Code>wabby-console reset-password &lt;username&gt;</Code> in the Wabby container.
-        </p>
       </div>
       </div>
     </div>

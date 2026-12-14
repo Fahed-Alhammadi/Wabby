@@ -44,7 +44,10 @@ type Snapshot struct {
 
 // Global holds settings that apply to every listener and site.
 type Global struct {
-	TrustedProxies       []string  `json:"trustedProxies"`
+	TrustedProxies []string `json:"trustedProxies"`
+	// ClientIPHeader names the header in which a trusted proxy gives the visitor's address, for
+	// example CF-Connecting-IP. Empty means X-Forwarded-For.
+	ClientIPHeader       string    `json:"clientIPHeader,omitempty"`
 	HTTP3                bool      `json:"http3"`
 	MaxHeaderBytes       int       `json:"maxHeaderBytes"`
 	ReadHeaderTimeoutSec int       `json:"readHeaderTimeoutSec"`

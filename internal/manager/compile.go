@@ -112,6 +112,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	s.Revision = revision
 	e, g := d.Engine, &s.Global
 	g.TrustedProxies, g.HTTP3 = e.TrustedProxies, e.HTTP3
+	g.ClientIPHeader = e.ClientIPHeader
 	g.MaxHeaderBytes, g.ReadHeaderTimeoutSec, g.IdleTimeoutSec = e.MaxHeaderKB<<10, e.ReadHeaderTimeoutSec, e.IdleTimeoutSec
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
 	g.CacheBytes = int64(e.CacheMB) << 20

@@ -1032,10 +1032,74 @@ func TestHostAndAddressParsing(t *testing.T) {
 		{req("10.0.0.1:5", "10.0.0.3, 10.0.0.2"), "10.0.0.3", true}, // all trusted: the farthest one
 	}
 	for i, c := range cases {
-		got, tr := clientAddr(c.r, trusted)
+		got, tr := clientAddr(c.r, trusted, "")
 		if got.String() != c.want || tr != c.trusted {
 			t.Errorf("case %d: got %s trusted=%v, want %s trusted=%v", i, got, tr, c.want, c.trusted)
 		}
+	}
+}
+
+// A CDN gives the visitor's address in a header of its own. It is believed only from a trusted
+// proxy, and from anyone else it does not reach the app either.
+func TestClientAddressHeader(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	req := func(remote string, kv ...string) *http.Request {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = remote
+		for i := 0; i+1 < len(kv); i += 2 {
+			r.Header.Add(kv[i], kv[i+1])
+		}
+		return r
+	}
+	cases := []struct {
+		r       *http.Request
+		want    string
+		trusted bool
+	}{
+		{req("10.0.0.1:5", "Cf-Connecting-Ip", "9.9.9.9"), "9.9.9.9", true},                               // the header of the CDN
+		{req("10.0.0.1:5", "Cf-Connecting-Ip", "9.9.9.9", "X-Forwarded-For", "6.6.6.6"), "9.9.9.9", true}, // it wins over the chain
+		{req("1.2.3.4:5", "Cf-Connecting-Ip", "9.9.9.9"), "1.2.3.4", false},                               // a visitor cannot use it
+		{req("10.0.0.1:5", "X-Forwarded-For", "6.6.6.6"), "6.6.6.6", true},                                // header missing: the chain
+		{req("10.0.0.1:5", "Cf-Connecting-Ip", "nonsense", "X-Forwarded-For", "6.6.6.6"), "6.6.6.6", true},
+		{req("10.0.0.1:5", "Cf-Connecting-Ip", "9.9.9.9", "Cf-Connecting-Ip", "8.8.8.8"), "10.0.0.1", true}, // sent twice: not believed
+		{req("10.0.0.1:5", "Cf-Connecting-Ip", "2001:db8::7"), "2001:db8::7", true},
+	}
+	for i, c := range cases {
+		got, tr := clientAddr(c.r, trusted, "Cf-Connecting-Ip")
+		if got.String() != c.want || tr != c.trusted {
+			t.Errorf("case %d: got %s trusted=%v, want %s trusted=%v", i, got, tr, c.want, c.trusted)
+		}
+	}
+
+	te := newTestEngine(t)
+	var seen, real string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen, real = r.Header.Get("CF-Connecting-IP"), r.Header.Get("X-Real-IP")
+	}))
+	defer up.Close()
+	s := snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", up.URL))
+	s.Global.ClientIPHeader = "cf-connecting-ip"
+	te.apply(s) // nobody is trusted yet
+	te.get("http://p.test/", "CF-Connecting-IP", "203.0.113.9")
+	if seen != "" || real != "127.0.0.1" {
+		t.Errorf("untrusted peer: the app got CF-Connecting-IP %q and X-Real-IP %q", seen, real)
+	}
+	s2 := snapshot("r2", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", up.URL))
+	s2.Global.ClientIPHeader, s2.Global.TrustedProxies = "cf-connecting-ip", []string{"127.0.0.0/8"}
+	te.apply(s2)
+	te.get("http://p.test/", "CF-Connecting-IP", "203.0.113.9")
+	if seen != "203.0.113.9" || real != "203.0.113.9" {
+		t.Errorf("trusted peer: the app got CF-Connecting-IP %q and X-Real-IP %q", seen, real)
+	}
+	for _, name := range []string{"Not A Header", "Host", "X_Client", "-x", strings.Repeat("a", 65)} {
+		if config.CheckClientIPHeader(name) == nil {
+			t.Errorf("%q was accepted as the header with the visitor's address", name)
+		}
+	}
+	bad := snapshot("r3", nil)
+	bad.Global.ClientIPHeader = "Not A Header"
+	if _, err := te.Apply(bad, ""); err == nil {
+		t.Error("the engine took a configuration with a broken header name")
 	}
 }
 

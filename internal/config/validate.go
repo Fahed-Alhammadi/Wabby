@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -223,6 +224,9 @@ func (v *validator) global(g *Global) {
 		if _, err := ParseCIDR(c); err != nil {
 			v.add(fmt.Sprintf("global.trustedProxies[%d]", i), "%v", err)
 		}
+	}
+	if err := CheckClientIPHeader(g.ClientIPHeader); err != nil {
+		v.add("global.clientIPHeader", "%v", err)
 	}
 	if p := g.ErrorPage; p != nil && len(p.HTML) > MaxErrorPageBytes {
 		v.add("global.errorPage.html", "must be at most 64 KB")
@@ -907,4 +911,22 @@ func validHostPort(s string, allowEmptyHost bool) bool {
 		}
 	}
 	return port != "" && n > 0
+}
+
+var clientIPHeaderRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}$`)
+
+// CheckClientIPHeader says whether name can be the header that carries the visitor's address.
+// Empty is allowed and means X-Forwarded-For.
+func CheckClientIPHeader(name string) error {
+	if name == "" {
+		return nil
+	}
+	if !clientIPHeaderRe.MatchString(name) {
+		return errors.New("must be a header name: letters, digits and '-', starting with a letter, at most 64 characters")
+	}
+	switch strings.ToLower(name) {
+	case "host", "cookie", "authorization", "content-length", "content-type", "connection", "user-agent", "referer", "origin":
+		return errors.New("this header has another meaning and cannot carry the visitor's address")
+	}
+	return nil
 }

@@ -24,8 +24,11 @@ type runtime struct {
 	exact     map[string]*siteRT
 	wildcard  map[string]*siteRT
 	trusted   []netip.Prefix
-	pools     map[string]*poolRT
-	closers   []func()
+	// clientHeader is the header a trusted proxy gives the visitor's address in, when it is not
+	// X-Forwarded-For. Empty otherwise.
+	clientHeader string
+	pools        map[string]*poolRT
+	closers      []func()
 }
 
 type siteRT struct {
@@ -64,6 +67,9 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			rt = nil
 		}
 	}()
+	if h := snap.Global.ClientIPHeader; h != "" && !strings.EqualFold(h, "X-Forwarded-For") {
+		rt.clientHeader = http.CanonicalHeaderKey(h)
+	}
 	for _, c := range snap.Global.TrustedProxies {
 		p, _ := config.ParseCIDR(c)
 		rt.trusted = append(rt.trusted, p)

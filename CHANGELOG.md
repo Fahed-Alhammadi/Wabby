@@ -12,6 +12,38 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 0.7.1 (2026-12-14)
+
+**The visitor's address behind a CDN, and a new About page.** Nothing to do before updating.
+
+- New setting "Header with the visitor's address" under Settings, Engine and network, next to the trusted proxy
+  addresses. For a CDN that gives the address in a header of its own, such as `CF-Connecting-IP` or
+  `True-Client-IP`. Empty means `X-Forwarded-For`, as before. The header is believed only from a trusted proxy,
+  and from anyone else it is removed before the request reaches your app.
+- New guide: [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md).
+- Not yet run behind a real CDN.
+- About: a new layout with the sections Support, Project and Legal. The version is shown without the build
+  number, and a click on it copies it. New rows: Source code, What's new, Software license and Third-party
+  licenses. The last three open inside the console and need no connection: the changelog, the license and the
+  notices of the bundled software are part of the program now.
+- Sign-in page: the line "Locked out? Run wabby-console reset-password" is gone. The command still works and
+  is described in the README under Everyday use.
+- Fixed, Insights: the small graphs in the figure tiles no longer lie on top of the text. A graph sits beside
+  the hint when the tile is wide enough and below it when it is not. This showed on phones and on wide screens.
+- Fixed, charts: the legend is now a row of its own below the plot. On a narrow screen it used to wrap upward
+  and cover the times. A line is still switched off and on by its legend entry, now also with the keyboard.
+- Fixed, charts: the last time on the right is no longer cut off, and the box that follows the pointer stays
+  inside the chart.
+- Changed, Insights: the small graph under "Typical response" now follows the typical (median) time, like the
+  figure above it. It used to follow the slow responses.
+- Fixed, new website: a pasted address such as `https://example.com/shop` becomes `example.com`. Before, the
+  website was refused at the last step. A domain that cannot be right is named at the Address step.
+- Fixed, new website: a warning goes away when you correct what it was about. On a phone the steps show as
+  "Step 2 of 6".
+- Fixed, phones: on a very narrow screen the engine status no longer runs under the search button, and the
+  period buttons of Insights scroll, so "90 days" can be reached.
+- Screenshots retaken from 0.7.1.
+
 ## 0.7.0 (2026-12-14)
 
 **Sign in with a passkey.** Nothing to do before updating.

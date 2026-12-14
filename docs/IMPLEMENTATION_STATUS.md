@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.7.0. Last checked: 14 December 2026.
+Version 0.7.1. Last checked: 14 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -24,6 +24,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Host and path routing, unknown hosts | tested | `TestTwoDomainsStaticProxyAndMixed`, `TestRouting`, `TestUnknownHostIsNeutral` |
 | Static files, ranges, compression, SPA fallback, traversal protection | tested | `TestStaticFiles`, `TestSPAFallback`, `TestMalformedRequests` |
 | Reverse proxy, forwarded headers, trusted proxies | tested | `TestProxyForwarding`, `TestProxyTrustedProxyChain`, `TestProxyFailures` |
+| Visitor's address from a header of the CDN (`CF-Connecting-IP` and the like), only from trusted proxies | tested, not behind a real CDN | `TestClientAddressHeader`, `TestVisitorAddressHeaderSetting`, browser test "the header with the visitor's address" |
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
 | Maintenance mode and error pages for the engine's own errors | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`, `TestWebsiteDefaults` (404 on a website and on an unknown host name). Seen by hand in a browser. |

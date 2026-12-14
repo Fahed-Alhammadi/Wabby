@@ -371,7 +371,7 @@ func (m *Manager) insightRoutes() {
 				a = &agg{}
 			}
 			series = append(series, map[string]any{"ts": ts, "requests": a.Requests, "s2": a.S[2], "s3": a.S[3], "s4": a.S[4], "s5": a.S[5],
-				"blocked": a.blocked(), "bytesOut": a.BytesOut, "bytesIn": a.BytesIn, "p95Ms": a.percentile(0.95), "detected": a.WAFDetected})
+				"blocked": a.blocked(), "bytesOut": a.BytesOut, "bytesIn": a.BytesIn, "p50Ms": a.percentile(0.50), "p95Ms": a.percentile(0.95), "detected": a.WAFDetected})
 		}
 		names := m.siteNames(rctx)
 		sites := []map[string]any{}

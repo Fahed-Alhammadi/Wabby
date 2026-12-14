@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -21,10 +21,16 @@ export function palette() {
 }
 type Pal = ReturnType<typeof palette>
 
+type Key = { name: string; color: string }
+
 /** A chart always comes with a text summary for people who cannot read it. */
 export function Chart({ option, height = 240, summary, empty }: { option: (p: Pal) => EChartsCoreOption; height?: number; summary: string; empty?: string | false }) {
   const ref = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
+  const [keys, setKeys] = useState<Key[]>([])
+  const [off, setOff] = useState<string[]>([])
+  const offRef = useRef(off)
+  offRef.current = off
   useEffect(() => {
     if (!ref.current) return
     const c = echarts.init(ref.current)
@@ -39,16 +45,44 @@ export function Chart({ option, height = 240, summary, empty }: { option: (p: Pa
   }, [])
   useEffect(() => {
     // The charts use the typeface of the page.
-    const draw = () => chart.current?.setOption({ textStyle: { fontFamily: getComputedStyle(document.body).fontFamily }, ...option(palette()) }, true)
+    const draw = () => {
+      const o = option(palette()) as { series?: { name?: string; itemStyle?: { color?: string } }[] }
+      const names = (o.series ?? []).filter((s) => s.name).map((s) => ({ name: s.name!, color: s.itemStyle?.color ?? hues.muted }))
+      setKeys((old) => (JSON.stringify(old) === JSON.stringify(names) ? old : names))
+      // The legend is drawn by the page below the plot (see Legend), where it can wrap without
+      // covering the time labels. ECharts only keeps which series are switched off.
+      chart.current?.setOption({ textStyle: { fontFamily: getComputedStyle(document.body).fontFamily }, ...o, legend: { show: false, selected: Object.fromEntries(offRef.current.map((n) => [n, false])) } }, true)
+    }
     draw()
     const mo = new MutationObserver(draw)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => mo.disconnect()
   }, [option])
+  const toggle = (name: string) => {
+    chart.current?.dispatchAction({ type: 'legendToggleSelect', name })
+    setOff((o) => (o.includes(name) ? o.filter((n) => n !== name) : [...o, name]))
+  }
   return (
     <figure className="relative m-0">
-      <div ref={ref} style={{ height }} aria-hidden className={empty ? 'opacity-40' : undefined} />
-      {empty ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-muted">{empty}</p> : null}
+      <div className="relative">
+        <div ref={ref} style={{ height }} aria-hidden className={empty ? 'opacity-40' : undefined} />
+        {empty ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-muted">{empty}</p> : null}
+      </div>
+      {keys.length ? (
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1" aria-label="Lines of this chart">
+          {keys.map((k) => {
+            const on = !off.includes(k.name)
+            return (
+              <li key={k.name}>
+                <button type="button" aria-pressed={on} title={on ? `Hide ${k.name}` : `Show ${k.name}`} onClick={() => toggle(k.name)} className={cls('inline-flex min-h-6 items-center gap-1.5 rounded text-[12px] text-muted hover:text-ink', !on && 'line-through opacity-50')}>
+                  <span aria-hidden className="h-[9px] w-[9px] rounded-[3px]" style={{ background: on ? k.color : 'var(--w-line)' }} />
+                  {k.name}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
       <figcaption className="sr-only">{summary}</figcaption>
     </figure>
   )
@@ -69,6 +103,7 @@ const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;',
 function tooltip(p: Pal, fmt: (n: number) => string, total?: string) {
   return {
     trigger: 'axis',
+    confine: true, // stays inside the chart, so its time is never cut off at the edge of a phone
     backgroundColor: p.surface,
     borderColor: p.line,
     borderWidth: 1,
@@ -91,10 +126,9 @@ function base(p: Pal, series: Point[], step: number, fmt: (n: number) => string,
   return {
     animationDuration: 350,
     animationDurationUpdate: 200,
-    grid: { left: 4, right: 10, top: 12, bottom: 30, containLabel: true },
+    grid: { left: 4, right: 26, top: 12, bottom: 2, containLabel: true }, // room on the right for half of the last time
     tooltip: tooltip(p, fmt, total),
-    legend: { bottom: 0, left: 0, textStyle: { color: p.muted, fontSize: 12 }, icon: 'roundRect', itemWidth: 9, itemHeight: 9, itemGap: 16, inactiveColor: p.line, itemStyle: { borderWidth: 0 } },
-    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 11, hideOverlap: true, margin: 12 } },
+    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 11, hideOverlap: true, margin: 12, alignMinLabel: 'left', alignMaxLabel: 'right' } },
     yAxis: { type: 'value', minInterval: 1, splitNumber: 4, splitLine: { lineStyle: { color: p.line, type: [3, 4], opacity: 0.9 } }, axisLabel: { color: p.muted, fontSize: 11, formatter: (v: number) => fmt(v) } },
   }
 }

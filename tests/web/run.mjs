@@ -63,8 +63,15 @@ step('create a website with the wizard', async () => {
   // Without a name and a domain the wizard does not go on.
   await next.click()
   await page.getByLabel('Name').waitFor()
+  // A warning goes away as soon as something is entered.
+  await page.getByText('Give the website a name.').waitFor()
   await page.getByLabel('Name').fill('Shop')
-  await page.getByLabel('Domains').fill('shop.test')
+  await page.getByText('Give the website a name.').waitFor({ state: 'detached' })
+  // A pasted address is cut down to its domain.
+  await page.getByLabel('Domains').fill('https://Shop.test:443/cart?x=1')
+  await page.keyboard.press('Enter')
+  await page.getByText('shop.test', { exact: true }).waitFor()
+  check((await page.getByText(':443/cart').count()) === 0, 'the pasted address was kept as it was')
   await next.click() // content
   await next.click() // HTTPS
   await page.getByText('Protection').first().waitFor()
@@ -262,6 +269,130 @@ step('the audit log filters by area', async () => {
   await page.getByRole('option', { name: 'Publishing and import' }).click()
   await page.getByText('config.publish').first().waitFor()
   await page.waitForFunction(() => !document.body.innerText.includes('site.create'))
+})
+
+step("the header with the visitor's address is set for a CDN", async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/engine'); dispatchEvent(new PopStateEvent('popstate')) })
+  const header = page.getByLabel("Header with the visitor's address")
+  await header.fill('CF-Connecting-IP')
+  // Without a trusted proxy the header would never be believed, and the page says so.
+  await page.getByText('Without trusted proxy addresses this header is ignored.').waitFor()
+  await header.fill('Not A Header')
+  await page.getByRole('button', { name: /^Save/ }).first().click()
+  await page.getByText('Write the name of a header').first().waitFor()
+  await header.fill('CF-Connecting-IP')
+  await page.getByRole('button', { name: /^Save/ }).first().click()
+  await page.getByText('Write the name of a header').first().waitFor({ state: 'detached' })
+  const saved = await page.evaluate(() => fetch('/api/v1/settings/engine').then((r) => r.json()))
+  check(saved.settings.clientIPHeader === 'CF-Connecting-IP', 'the header was not saved: ' + JSON.stringify(saved.settings.clientIPHeader))
+})
+
+step('About: the version is copied, and the license and the changelog are read in the console', async () => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.evaluate(() => { history.pushState({}, '', '/about'); dispatchEvent(new PopStateEvent('popstate')) })
+  const capsule = page.getByRole('button', { name: /^Version \d+\.\d+\.\d+$/ })
+  await capsule.waitFor()
+  const version = (await capsule.innerText()).replace('Version ', '')
+  await capsule.click()
+  await page.getByText(`Version ${version} copied.`).waitFor()
+  check((await page.evaluate(() => navigator.clipboard.readText())) === version, 'the clipboard does not hold the version')
+  await page.getByText('Developed by Fahed Alhammadi').waitFor()
+  await page.getByText('© 2026 Fahed Alhammadi', { exact: true }).waitFor()
+  check((await page.getByText('All rights reserved').count()) === 0, 'About still says "All rights reserved"')
+  for (const name of ['Support', 'Project', 'Legal']) await page.getByRole('heading', { name, exact: true }).waitFor()
+  for (const name of ['Help and documentation', 'Send feedback', 'Official website', 'Source code', 'Privacy policy']) {
+    check((await page.getByRole('link', { name: new RegExp('^' + name) }).getAttribute('target')) === '_blank', name + ' does not open in a new tab')
+  }
+  await page.getByRole('link', { name: /^Software license/ }).click()
+  await page.getByText('Permission is hereby granted, free of charge').waitFor()
+  await page.getByRole('link', { name: 'About Wabby', exact: true }).first().click()
+  await page.getByRole('link', { name: /^Third-party licenses/ }).click()
+  await page.getByText('IP Geolocation by DB-IP').first().waitFor()
+  await page.getByRole('link', { name: 'About Wabby', exact: true }).first().click()
+  await page.getByRole('link', { name: /^What's new/ }).click()
+  await page.getByText('This version').waitFor()
+  check((await page.getByRole('heading', { name: 'Unreleased' }).count()) === 0, 'the changelog page shows what is not released')
+})
+
+step('Insights: the small graphs and the legend never cover text, at any width', async () => {
+  // A wavy sample in place of the real figures, so every tile has a graph and a long hint.
+  await page.route('**/api/v1/insights/overview*', async (route) => {
+    const j = await (await route.fetch()).json()
+    const now = Math.floor(Date.now() / 1000)
+    j.series = Array.from({ length: 97 }, (_, i) => {
+      const w = Math.round(350 + 300 * Math.sin(i / 3))
+      return { ts: now - (96 - i) * 900, requests: w, s2: w - 40, s3: 5, s4: 20, s5: 15, blocked: Math.round(w / 50), bytesOut: w * 2100, bytesIn: w * 300, p50Ms: 1 + (i % 4), p95Ms: 80 + (i % 9), detected: 0 }
+    })
+    Object.assign(j.total, { requests: 33950, blocked: 679, bytesOut: 71295000, errorRate: 4.3, p50Ms: 1, p95Ms: 84, visitors: 412 })
+    Object.assign(j.previous, { requests: 0, blocked: 0, bytesOut: 0 })
+    await route.fulfill({ json: j })
+  })
+  try {
+    for (const width of [320, 340, 375, 768, 1024, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(() => { history.pushState({}, '', '/analytics'); dispatchEvent(new PopStateEvent('popstate')) })
+      await page.getByText('no earlier data to compare').first().waitFor()
+      await page.getByRole('button', { name: 'Requests', exact: true, pressed: true }).first().waitFor()
+      await page.waitForTimeout(500)
+      const found = await page.evaluate(() => {
+        const out = []
+        const hit = (a, b, gap = 0) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap
+        let graphs = 0
+        for (const svg of document.querySelectorAll('#main svg[width="84"]')) {
+          graphs++
+          const tile = svg.closest('.rounded-card')
+          const g = svg.getBoundingClientRect()
+          const walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT)
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(n)
+            for (const r of range.getClientRects()) if (hit(r, g, 2)) out.push(`graph over "${n.textContent.trim()}"`)
+          }
+          const t = tile.getBoundingClientRect()
+          if (g.right > t.right || g.bottom > t.bottom) out.push('a graph leaves its tile')
+        }
+        if (graphs < 5) out.push(`only ${graphs} small graphs were drawn`)
+        for (const fig of document.querySelectorAll('#main figure')) {
+          const canvas = fig.querySelector('canvas')
+          const list = fig.querySelector('ul')
+          if (!canvas || !list) continue
+          const c = canvas.getBoundingClientRect()
+          const card = fig.closest('.rounded-card')?.getBoundingClientRect()
+          for (const b of list.querySelectorAll('button')) {
+            const r = b.getBoundingClientRect()
+            if (r.top < c.bottom - 1) out.push(`legend "${b.textContent}" lies on the plot`)
+            if (card && (r.right > card.right || r.left < card.left)) out.push(`legend "${b.textContent}" leaves its card`)
+          }
+        }
+        return out
+      })
+      check(found.length === 0, `at ${width} px: ${[...new Set(found)].join('; ')}`)
+      check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `at ${width} px the page scrolls sideways`)
+    }
+    // On the narrowest phone the last period can still be reached, and the top bar is not cut.
+    await page.setViewportSize({ width: 320, height: 900 })
+    await page.getByRole('radio', { name: '90 days' }).click()
+    await page.getByRole('radio', { name: '24 hours' }).click()
+    const bar = await page.evaluate(() => {
+      const badge = [...document.querySelectorAll('header span')].find((e) => /online|offline/.test(e.textContent) && e.className.includes('rounded-md')).getBoundingClientRect()
+      const search = document.querySelector('header button[aria-label="Search"]').getBoundingClientRect()
+      return badge.right <= search.left
+    })
+    check(bar, 'at 320 px the engine status runs under the search button')
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.waitForTimeout(300)
+    // A line of the chart is switched off and on again from the legend, also by keyboard.
+    const key = page.locator('#main figure').first().getByRole('button', { name: 'Blocked', exact: true })
+    await key.focus()
+    await page.keyboard.press('Enter')
+    check((await key.getAttribute('aria-pressed')) === 'false', 'the legend did not switch the line off')
+    await page.keyboard.press('Enter')
+    check((await key.getAttribute('aria-pressed')) === 'true', 'the legend did not switch the line on again')
+  } finally {
+    await page.unroute('**/api/v1/insights/overview*')
+    await page.setViewportSize({ width: 1280, height: 900 })
+  }
 })
 
 step('on a phone the menu is a drawer and has one button', async () => {

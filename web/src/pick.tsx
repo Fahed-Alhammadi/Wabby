@@ -197,7 +197,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
 /** Two to five choices side by side, for a setting people switch often (a time range, a view). */
 export function Segmented<T extends string>({ value, onChange, options, label, small }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; label: string; small?: boolean }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cls('inline-flex shrink-0 items-center gap-0.5 rounded-input border border-line bg-bg p-0.5', small ? 'h-8' : 'h-9')}>
+    <div role="radiogroup" aria-label={label} className={cls('inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border border-line bg-bg p-0.5 [scrollbar-width:none]', small ? 'h-8' : 'h-9')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -205,7 +205,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cls('inline-flex h-full items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(10_20_50/0.18),0_0_0_1px_var(--w-line)]' : 'text-muted hover:text-ink')}
+          className={cls('inline-flex h-full shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(10_20_50/0.18),0_0_0_1px_var(--w-line)]' : 'text-muted hover:text-ink')}
         >
           {o.icon ? <o.icon size={14} aria-hidden /> : null}
           {o.label}

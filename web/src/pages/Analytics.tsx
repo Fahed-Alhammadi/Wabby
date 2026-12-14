@@ -24,7 +24,7 @@ export default function Analytics() {
   const routes = useQuery({ queryKey: ['insights', 'routes', range, site], queryFn: () => get<(Summary & { id: string })[]>('/insights/routes' + qs({ range, site })), enabled: !!site })
   const recent = useQuery({ queryKey: ['insights', 'recent', site], queryFn: () => get<Recent>('/insights/recent' + qs({ site })), refetchInterval: 30000, retry: false })
   const t = q.data?.total
-  const shape = (key: string) => <Sparkline values={q.data?.series.map((p) => Number(p[key]) || 0) ?? []} color={key === 'blocked' || key === 's5' ? 'bad' : key === 'bytesOut' ? 'accent' : key === 'p95Ms' ? 'ok' : 'primary'} width={84} height={30} />
+  const shape = (key: string) => <Sparkline values={q.data?.series.map((p) => Number(p[key]) || 0) ?? []} color={key === 'blocked' || key === 's5' ? 'bad' : key === 'bytesOut' ? 'accent' : key === 'p50Ms' ? 'ok' : 'primary'} width={84} height={30} />
   const exportCSV = () => q.data && download(`wabby-traffic-${range}.csv`, toCSV([['time (UTC)', 'requests', '2xx', '3xx', '4xx', '5xx', 'blocked', 'bytes sent', 'bytes received', 'p95 ms'], ...q.data.series.map((s) => [new Date(s.ts * 1000).toISOString(), s.requests, s.s2, s.s3, s.s4, s.s5, s.blocked, s.bytesOut, s.bytesIn, Math.round(s.p95Ms)])]), 'text/csv')
   const siteData = sites.data?.find((s) => s.id === site)
   const routeLabel = (id: string) => {
@@ -47,7 +47,7 @@ export default function Analytics() {
         <Metric label="Visitors (estimate)" value={t ? fmtNum(t.visitors) : '—'} hint="Distinct addresses" />
         <Metric label="Data sent" value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} chart={shape('bytesOut')} />
         <Metric label="Server errors" value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} chart={shape('s5')} />
-        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} chart={shape('p95Ms')} />
+        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} chart={shape('p50Ms')} />
         <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} chart={shape('blocked')} />
       </div>
       <Load q={q}>

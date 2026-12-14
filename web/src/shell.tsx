@@ -463,9 +463,9 @@ export function Shell() {
           <IconButton icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand menu' : 'Collapse menu'} className="hidden md:inline-flex" onClick={() => setCollapsed(!collapsed)} />
           <div className="flex min-w-0 items-center gap-2.5">
             {online === undefined ? null : online ? (
-              <Badge tone="ok" icon={Activity} title="The console is connected to the engine">Engine online</Badge>
+              <Badge tone="ok" icon={Activity} title="The console is connected to the engine"><span className="max-[400px]:sr-only">Engine </span>online</Badge>
             ) : (
-              <Badge tone="bad" title={engine.data?.message}>Engine offline</Badge>
+              <Badge tone="bad" title={engine.data?.message}><span className="max-[400px]:sr-only">Engine </span>offline</Badge>
             )}
             {status.data?.active ? <Link to="/revisions" className="hidden text-[13px] text-muted hover:text-ink lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</Link> : null}
           </div>

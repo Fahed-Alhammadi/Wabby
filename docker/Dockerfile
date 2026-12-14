@@ -14,10 +14,11 @@ FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY legal.go LICENSE NOTICE CHANGELOG.md ./
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/internal/manager/webui/dist ./internal/manager/webui/dist
-ARG VERSION=0.7.0
+ARG VERSION=0.7.1
 ARG BUILD=dev
 RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=${VERSION} -X github.com/fahed-alhammadi/wabby/internal/version.Build=${BUILD}" \

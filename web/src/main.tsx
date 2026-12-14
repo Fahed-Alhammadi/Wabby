@@ -40,6 +40,7 @@ const SettingsPage = lazy(() => import('./pages/Settings'))
 const LetsEncryptAccount = lazy(() => import('./pages/Settings').then((m) => ({ default: m.LetsEncryptAccount })))
 const Account = lazy(() => import('./pages/Account'))
 const About = lazy(() => import('./pages/About'))
+const AboutText = lazy(() => import('./pages/About').then((m) => ({ default: m.AboutText })))
 const Setup = lazy(() => import('./pages/Setup'))
 
 const qc = new QueryClient({
@@ -136,6 +137,7 @@ function App() {
           <Route path="/settings/account" element={page(<Account />)} />
           <Route path="/settings/*" element={page(<SettingsPage />)} />
           <Route path="/about" element={page(<About />)} />
+          <Route path="/about/:text" element={page(<AboutText />)} />
           <Route path="*" element={<div className="py-16 text-center"><h1 className="text-[20px] font-semibold">This page does not exist</h1><p className="mt-2 text-muted">Use the menu to find what you were looking for.</p></div>} />
         </Route>
       </Routes>

@@ -27,7 +27,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	info := &reqInfo{HTTPS: r.TLS != nil}
-	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted)
+	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted, rt.clientHeader)
+	// From anyone else the header is a claim of the visitor. It is not passed on to the app,
+	// which may believe it.
+	if rt.clientHeader != "" && !info.PeerTrusted {
+		r.Header.Del(rt.clientHeader)
+	}
 	if id := r.Header.Get("X-Request-ID"); info.PeerTrusted && validRequestID(id) {
 		info.ID = id
 	} else {

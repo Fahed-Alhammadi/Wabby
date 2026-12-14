@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Check, Code2, FileText, Layers, Waypoints } from 'lucide-react'
@@ -12,6 +12,10 @@ import { Button, Card, Choice, DefList, FormErrors, ListField, Notice, PageHeade
 
 type Kind = 'static' | 'spa' | 'proxy' | 'php'
 const steps = ['Kind', 'Address', 'Content', 'HTTPS', 'Protection', 'Review'] as const
+
+// What is left of a pasted address: "https://Example.com:443/shop" becomes "example.com".
+const hostOnly = (v: string) => v.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase()
+const domainLike = /^(\*\.)?[\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?(\.[\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?)*$/u
 
 export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const navigate = useNavigate()
@@ -32,6 +36,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const [error, setError] = useState<unknown>(null)
   const [local, setLocal] = useState<string | null>(null)
   const patch = (p: Partial<Site>) => setSite((s) => ({ ...s, ...p }))
+  // A warning is about what was entered then. Once something changes it is gone, and Next checks again.
+  useEffect(() => setLocal(null), [site, kind, root, poolMode, poolId, upstreams, php, https])
 
   const buildRoutes = (pool: string): Route[] => {
     const at = { path: '/', pathType: 'prefix' as const }
@@ -46,6 +52,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
     if (step === 1) {
       if (!site.name.trim()) return 'Give the website a name.'
       if (site.domains.length === 0) return 'Enter at least one domain.'
+      const bad = site.domains.find((d) => !domainLike.test(d))
+      if (bad) return `"${bad}" is not a domain. Write only the name, for example example.com, without http:// and without a path.`
     }
     if (step === 2) {
       if (kind === 'proxy' && poolMode === 'new' && upstreams.length === 0) return 'Enter the address of the app, for example http://192.168.1.20:3000.'
@@ -99,7 +107,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   return (
     <>
       <PageHeader title={preset ? 'New reverse proxy' : 'New website'} crumbs={[{ label: preset ? 'Reverse proxies' : 'Websites', to: preset ? '/routes' : '/sites' }, { label: 'New' }]} description="Nothing goes live until you publish at the end." />
-      <ol className="mb-4 flex flex-wrap gap-x-1 gap-y-2" aria-label="Steps">
+      <p className="mb-4 text-[13px] font-medium sm:hidden">Step {step + 1} of {steps.length} <span className="text-muted">· {steps[step]}</span></p>
+      <ol className="mb-4 hidden flex-wrap gap-x-1 gap-y-2 sm:flex" aria-label="Steps">
         {steps.map((s, i) => (
           <li key={s} aria-current={i === step ? 'step' : undefined} className={cls('flex items-center gap-2 rounded-full border px-3 py-1 text-[13px] font-medium', i === step ? 'border-primary bg-primary/10 text-ink' : i < step ? 'border-line text-ink' : 'border-line text-muted')}>
             <span className={cls('flex h-5 w-5 items-center justify-center rounded-full text-[11px]', i < step ? 'bg-ok/20 text-ok' : i === step ? 'bg-primary text-white' : 'bg-raised')}>{i < step ? <Check size={12} aria-hidden /> : i + 1}</span>
@@ -126,7 +135,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
             {step === 1 ? (
               <>
                 <TextField label="Name" name="name" hint="Only for you, shown in lists." value={site.name} onChange={(v) => patch({ name: v })} placeholder="My blog" autoFocus />
-                <ListField label="Domains" name="domains" hint="One per line. A wildcard such as *.example.com covers every subdomain." value={site.domains} onChange={(v) => patch({ domains: v })} placeholder={'example.com\nwww.example.com'} />
+                <ListField label="Domains" name="domains" hint="Press Enter or a comma after each one. A pasted address such as https://example.com/shop becomes example.com. A wildcard such as *.example.com covers every subdomain." value={site.domains} onChange={(v) => patch({ domains: v.map(hostOnly).filter((d, i, all) => d && all.indexOf(d) === i) })} placeholder="example.com" />
                 <Notice tone="info">Point each domain to this server (an A or AAAA record with your DNS provider, or your router's local DNS for names used at home).</Notice>
               </>
             ) : null}

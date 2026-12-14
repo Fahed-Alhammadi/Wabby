@@ -106,7 +106,7 @@ export function PageHeader({ title, description, actions, crumbs }: { title: Rea
           <h1 className="display text-[27px] leading-8 font-semibold">{title}</h1>
           {description ? <p className="mt-1.5 max-w-[68ch] text-muted">{description}</p> : null}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
     </div>
   )
@@ -220,8 +220,14 @@ export function Metric({ label, value, hint, icon: Icon, tone, chart }: { label:
         {label}
       </div>
       <div className={cls('display mt-2 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
-      {hint ? <div className="mt-1 text-[12px] text-muted">{hint}</div> : null}
-      {chart ? <div className="pointer-events-none absolute right-4 bottom-4 opacity-90">{chart}</div> : null}
+      {/* The small graph sits beside the hint when the tile is wide enough for both, and in a
+          row of its own when it is not. It never lies on top of the text. */}
+      {hint || chart ? (
+        <div className="mt-1 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+          {hint ? <div className="min-w-0 flex-1 basis-36 text-[12px] text-muted">{hint}</div> : null}
+          {chart ? <div className="pointer-events-none ml-auto shrink-0 opacity-90">{chart}</div> : null}
+        </div>
+      ) : null}
     </div>
   )
 }

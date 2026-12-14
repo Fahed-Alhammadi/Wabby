@@ -154,10 +154,19 @@ func validPort(p string) bool {
 // clientAddr works out the real client address. Forwarding headers count only when the
 // connection comes from a configured trusted proxy; then the chain is read from the right and
 // the first address that is not itself a trusted proxy is the client.
-func clientAddr(r *http.Request, trusted []netip.Prefix) (addr netip.Addr, peerTrusted bool) {
+func clientAddr(r *http.Request, trusted []netip.Prefix, header string) (addr netip.Addr, peerTrusted bool) {
 	peer := peerAddr(r.RemoteAddr)
 	if !peer.IsValid() || !inPrefixes(peer, trusted) {
 		return peer, false
+	}
+	// A header of the proxy's own (CF-Connecting-IP and the like) holds one address. If it is
+	// missing or is not an address, the chain in X-Forwarded-For is read as usual.
+	if header != "" {
+		if vs := r.Header.Values(header); len(vs) == 1 {
+			if a, err := netip.ParseAddr(strings.TrimSpace(vs[0])); err == nil {
+				return a.Unmap(), true
+			}
+		}
 	}
 	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 	parts := strings.Split(xff, ",")

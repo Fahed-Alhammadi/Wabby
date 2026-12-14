@@ -281,6 +281,9 @@ function Engine() {
               <fieldset disabled={!canWrite} className="min-w-0">
                 <FormSection title="Proxies in front of Wabby" description="Only needed when another proxy or a CDN passes traffic on to Wabby, for example Cloudflare or a load balancer.">
                   <ListField label="Trusted proxy addresses" name="trustedProxies" hint="Addresses or ranges, one per line. Only from these does Wabby believe the X-Forwarded-For header; from everyone else it is ignored, so visitors cannot fake their address." value={s.trustedProxies} onChange={(v) => set({ trustedProxies: v })} placeholder="173.245.48.0/20" />
+                  <TextField label="Header with the visitor's address" name="clientIPHeader" mono className="max-w-sm" list="client-ip-headers" placeholder="X-Forwarded-For" hint="Leave empty for X-Forwarded-For, which most proxies send. Cloudflare also sends CF-Connecting-IP; some CDNs use True-Client-IP or a name of their own. Believed only from the addresses above." value={s.clientIPHeader ?? ''} onChange={(v) => set({ clientIPHeader: v })} />
+                  <datalist id="client-ip-headers"><option value="CF-Connecting-IP" /><option value="True-Client-IP" /><option value="X-Real-IP" /><option value="Fastly-Client-IP" /></datalist>
+                  {s.clientIPHeader && s.trustedProxies.length === 0 ? <Notice tone="warn">Without trusted proxy addresses this header is ignored. Enter the address ranges of your proxy or CDN above.</Notice> : null}
                 </FormSection>
                 <FormSection title="Protocols and limits">
                   <Toggle label="HTTP/3" hint="Faster on poor connections. Needs UDP port 443 open in docker-compose.yaml and your firewall." checked={s.http3} onChange={(v) => set({ http3: v })} />

@@ -12,6 +12,7 @@ import (
 
 	"github.com/oschwald/maxminddb-golang/v2"
 
+	wabby "github.com/fahed-alhammadi/wabby"
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/version"
 )
@@ -110,6 +111,7 @@ func (s *Settings) clamp() {
 // configuration, so a change is reviewed and can be rolled back like any other.
 type EngineSettings struct {
 	TrustedProxies       []string         `json:"trustedProxies"`
+	ClientIPHeader       string           `json:"clientIPHeader"` // empty: X-Forwarded-For
 	HTTP3                bool             `json:"http3"`
 	MaxHeaderKB          int              `json:"maxHeaderKB"`
 	ReadHeaderTimeoutSec int              `json:"readHeaderTimeoutSec"`
@@ -389,6 +391,13 @@ func (m *Manager) settingsRoutes() {
 		if in.TrustedProxies == nil {
 			in.TrustedProxies = []string{}
 		}
+		in.ClientIPHeader = strings.TrimSpace(in.ClientIPHeader)
+		if strings.EqualFold(in.ClientIPHeader, "X-Forwarded-For") {
+			in.ClientIPHeader = ""
+		}
+		if err := config.CheckClientIPHeader(in.ClientIPHeader); err != nil {
+			return errInvalid([]fieldError{{"clientIPHeader", "Write the name of a header, for example CF-Connecting-IP."}}, "Check the header with the visitor's address.")
+		}
 		if sd := &in.SiteDefaults; sd.HSTSMaxAgeSec < 86400 || sd.HSTSMaxAgeSec > 730*86400 {
 			if sd.HSTS {
 				return errInvalid([]fieldError{{"siteDefaults.hstsMaxAgeSec", "Choose between 1 and 730 days."}}, "Check how long browsers remember HTTPS.")
@@ -418,12 +427,23 @@ func (m *Manager) settingsRoutes() {
 		m.hub.publish("config", nil)
 		return c.noContent()
 	})
+	m.route("GET", "/system/about/{text}", roleAny, "System", "A text of the About pages: license, third-party or changelog", func(c *ctx) error {
+		t, ok := aboutTexts[c.param("text")]
+		if !ok {
+			return errMissing
+		}
+		return c.ok(map[string]string{"text": t})
+	})
 	m.route("GET", "/system/about", roleAny, "System", "Version, links and license", func(c *ctx) error {
 		return c.ok(map[string]any{"name": "Wabby", "version": version.Version, "build": version.Build, "copyright": version.Copyright,
+			"tagline": version.Tagline, "developer": "Fahed Alhammadi", "source": version.Source,
 			"license": "MIT", "website": version.Website, "help": version.Help, "feedback": version.Feedback, "privacy": version.Privacy,
 			"publicHttpPort": portOr(c.m.opt.PublicHTTPPort, 80), "publicHttpsPort": portOr(c.m.opt.PublicHTTPSPort, 443)})
 	})
 }
+
+// aboutTexts are the pages of About that are read inside the console, also without a connection.
+var aboutTexts = map[string]string{"license": wabby.License, "third-party": wabby.Notice, "changelog": wabby.Changelog}
 
 func versionString() string { return version.Version }
 

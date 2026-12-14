@@ -59,6 +59,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Roles, API tokens | tested | `TestRolesAndTokens` |
 | Two-factor sign-in | tested | `TestTwoFactor` |
 | Sign-in with a passkey (add, sign in, rename, remove; refused: another origin, forged signature, no user verification, reused answer, lower counter, unknown passkey, IP address, plain HTTP, API token) | tested with an authenticator in software and in Chrome with its test authenticator, not with a phone or a security key | `TestPasskeySignIn`, `TestPasskeyRefused`, `TestPasskeyRules`, browser test "a passkey is added on the Account page" |
+| About: version copied, license, notices and changelog read inside the console | tested | `TestAboutTexts`, browser test "About" |
+| Insights tiles and chart legend do not cover text, 320 to 1536 px wide | tested in Chrome with a made-up series, light theme only | browser test "Insights: the small graphs and the legend never cover text" |
 | Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |

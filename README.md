@@ -165,6 +165,7 @@ services:
 - **Your own folders:** to serve a folder that already exists on the server, add it under `/mounts/`, read-only. It then appears in the folder picker.
 - **Console only for you:** change its port line to `"127.0.0.1:8090:8090"` and reach it through an SSH tunnel or a VPN. Do not expose the console to the internet without HTTPS in front of it.
 - **Console behind Wabby itself:** add a reverse proxy to `http://127.0.0.1:8090`, set `WABBY_TRUSTED_PROXIES=127.0.0.1/32` in `.env`, then change the port line to `"127.0.0.1:8090:8090"`. Wabby notices that the website leads to its own console and turns the firewall off for it (the console's forms look like attacks to a firewall); the rest of the security profile still applies, and publishing says so. Add an IP rule or sign-in protection if the name is reachable from the internet.
+- **Your own network:** Security → IP rules → Add rule, "Always allow" for your LAN or VPN range. Switch on "Also skip the firewall" if the firewall blocks your own work there (for example deleting a file whose name ends in `.db`). Without the switch, allowed addresses still go through the firewall.
 - **Extra ports** for TCP / UDP forwarding are added as more lines under `ports`.
 
 ### Settings

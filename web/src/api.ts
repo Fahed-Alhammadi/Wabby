@@ -176,7 +176,7 @@ export type Profile = {
   autoBan?: { threshold: number; windowSec: number; banSec: number } | null
 }
 export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
-export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string }
+export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string; skipFirewall?: boolean }
 export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean; credentials?: Record<string, string | boolean> }
 export type DNSField = { key: string; label: string; secret: boolean; optional: boolean; hint?: string; placeholder?: string }
 export type DNSProviderType = { id: string; label: string; note?: string; fields: DNSField[] }

@@ -153,6 +153,8 @@ type IPRuleRes struct {
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Reason    string     `json:"reason"`
 	CreatedBy string     `json:"createdBy"`
+	// SkipFirewall: an allow rule also lets the address past the firewall.
+	SkipFirewall bool `json:"skipFirewall"`
 }
 
 type DNSProviderRes struct {
@@ -626,6 +628,9 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		}
 		if r.Action != "allow" && r.Action != "deny" {
 			f = append(f, fe("action", "Choose allow or deny."))
+		}
+		if r.Action != "allow" {
+			r.SkipFirewall = false
 		}
 		if r.SiteID != "" {
 			if _, err := m.getResource(ctx, m.db, kindSite, r.SiteID); err != nil {

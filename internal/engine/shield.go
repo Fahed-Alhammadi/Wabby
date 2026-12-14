@@ -138,9 +138,11 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	info.Country = e.geo.country(ip)
 
 	// 1. Manual IP rules, then automatic bans and the CrowdSec list. An allow rule exempts the
-	// client from the address-based checks below, never from the firewall or the sign-in.
+	// client from the address-based checks below. It skips the firewall only when the rule says
+	// so (skipFirewall), and never the sign-in.
 	allowed := false
-	switch e.ipRules.verdict(ip, p.siteID) {
+	verdict, trusted := e.ipRules.verdict(ip, p.siteID)
+	switch verdict {
 	case "deny":
 		p.emit(r, info, "ip", "block", "notice", "", "Blocked by an IP rule", true)
 		info.Shield = "ip"
@@ -271,7 +273,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	}
 
 	// 7. Web application firewall.
-	if p.profile != nil && p.profile.waf != nil {
+	if p.profile != nil && p.profile.waf != nil && !trusted {
 		if !p.profile.waf.check(w, r, info, p) {
 			return false
 		}
@@ -504,6 +506,7 @@ type ipRuleStore struct {
 type ipRule struct {
 	prefix  netip.Prefix
 	allow   bool
+	skipWAF bool
 	siteID  string
 	expires time.Time
 }
@@ -520,7 +523,7 @@ func (s *ipRuleStore) set(rules []config.IPRule) error {
 		if r.Action != "allow" && r.Action != "deny" {
 			return fmt.Errorf("IP rule %s: action must be allow or deny", r.ID)
 		}
-		ir := ipRule{prefix: p, allow: r.Action == "allow", siteID: r.SiteID}
+		ir := ipRule{prefix: p, allow: r.Action == "allow", skipWAF: r.Action == "allow" && r.SkipFirewall, siteID: r.SiteID}
 		if r.ExpiresAt != nil {
 			ir.expires = *r.ExpiresAt
 		}
@@ -532,11 +535,12 @@ func (s *ipRuleStore) set(rules []config.IPRule) error {
 	return nil
 }
 
-// verdict returns "allow", "deny" or "" for a client. The most specific range wins; between
-// equal ranges a rule for this site beats a global one, and deny beats allow.
-func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) string {
+// verdict returns "allow", "deny" or "" for a client, and whether the winning allow rule also
+// skips the firewall. The most specific range wins; between equal ranges a rule for this site
+// beats a global one, and deny beats allow.
+func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) (string, bool) {
 	if !ip.IsValid() {
-		return ""
+		return "", false
 	}
 	now := time.Now()
 	s.mu.RLock()
@@ -568,11 +572,11 @@ func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) string {
 	}
 	switch {
 	case best == nil:
-		return ""
+		return "", false
 	case best.allow:
-		return "allow"
+		return "allow", best.skipWAF
 	}
-	return "deny"
+	return "deny", false
 }
 
 // banList holds automatic bans and the offence counters that lead to them. Both are bounded.

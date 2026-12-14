@@ -454,6 +454,9 @@ type IPRule struct {
 	SiteID    string     `json:"siteId,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Reason    string     `json:"reason,omitempty"`
+	// SkipFirewall, on an allow rule, also lets the address past the web application firewall.
+	// For addresses you trust like your own network; a hacked device there is not checked.
+	SkipFirewall bool `json:"skipFirewall,omitempty"`
 }
 
 // Canonical returns the deterministic JSON form of the snapshot.

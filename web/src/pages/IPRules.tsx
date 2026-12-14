@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Plus, Trash2, Unlock } from 'lucide-react'
+import { Ban, Pencil, Plus, Trash2, Unlock } from 'lucide-react'
 import { del, get } from '../api'
 import type { IPRule, Res, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, until } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, IconButton, Load, PageHeader, SelectField, TextField, errText, useToast } from '../ui'
+import { Badge, Button, Card, DataTable, EmptyState, IconButton, Load, PageHeader, SelectField, TextField, Toggle, errText, useToast } from '../ui'
 
 type Form = IPRule & { hours?: string }
 
@@ -23,7 +23,7 @@ export default function IPRules() {
   const siteName = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
   return (
     <>
-      <PageHeader title="IP rules" description="Always allow or always block an address or a range. These take effect at once, without publishing. An allow rule also skips the firewall and rate limits for that address." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />
+      <PageHeader title="IP rules" description="Always allow or always block an address or a range. These take effect at once, without publishing. An allow rule skips bans, country and bot checks and rate limits for that address. It skips the firewall only if you switch that on, for addresses you trust such as your own network." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />
       <Card pad={false} className="mb-4">
         <Load q={list}>
           {(rows) => (
@@ -31,15 +31,16 @@ export default function IPRules() {
               rows={rows}
               rowKey={(r) => r.id}
               search={(r) => r.data.cidr + ' ' + r.data.reason}
+              onRowClick={canWrite ? (r) => setEdit(r) : undefined}
               empty={<EmptyState icon={Ban} title="No IP rules" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />}
               columns={[
                 { key: 'cidr', header: 'Address or range', sort: (r) => r.data.cidr, cell: (r) => <span className="font-mono text-[13px]">{r.data.cidr}</span> },
-                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <Badge tone="bad">Block</Badge> : <Badge tone="ok">Allow</Badge>) },
+                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <Badge tone="bad">Block</Badge> : <span className="inline-flex flex-wrap gap-1.5"><Badge tone="ok">Allow</Badge>{r.data.skipFirewall ? <Badge tone="warn">No firewall</Badge> : null}</span>) },
                 { key: 'scope', header: 'Applies to', cell: (r) => (r.data.siteId ? siteName(r.data.siteId) : 'All websites'), hideBelow: 'md' },
                 { key: 'exp', header: 'Ends', cell: (r) => (r.data.expiresAt ? (new Date(r.data.expiresAt) < new Date() ? <Badge tone="muted">Ended</Badge> : <span title={fmtDate(r.data.expiresAt)}>{until(r.data.expiresAt)}</span>) : 'Never') },
                 { key: 'why', header: 'Reason', cell: (r) => r.data.reason || <span className="text-muted">—</span>, hideBelow: 'md' },
                 { key: 'by', header: 'Added by', cell: (r) => r.data.createdBy, hideBelow: 'lg' },
-                { key: 'act', header: '', align: 'right', cell: (r) => canWrite ? <IconButton icon={Trash2} label="Delete rule" onClick={() => setRemove(r)} /> : null },
+                { key: 'act', header: '', align: 'right', cell: (r) => canWrite ? <span className="inline-flex gap-1"><IconButton icon={Pencil} label={`Edit rule ${r.data.cidr}`} onClick={() => setEdit(r)} /><IconButton icon={Trash2} label={`Delete rule ${r.data.cidr}`} onClick={() => setRemove(r)} /></span> : null },
               ]}
             />
           )}
@@ -66,7 +67,7 @@ export default function IPRules() {
           </Load>
         )}
       </Card>
-      <EditDialog<Form> kind="ip-rules" item={edit} blank={{ cidr: '', action: 'deny', siteId: '', reason: '', expiresAt: null, hours: '0' }} noun="IP rule" onClose={() => setEdit(null)}>
+      <EditDialog<Form> kind="ip-rules" item={edit} blank={{ cidr: '', action: 'deny', siteId: '', reason: '', expiresAt: null, skipFirewall: false }} noun="IP rule" onClose={() => setEdit(null)}>
         {(v, set) => (
           <>
             <TextField label="Address or range" name="cidr" hint="A single address such as 203.0.113.7, or a range such as 203.0.113.0/24. IPv6 works too." value={v.cidr} onChange={(x) => set({ cidr: x })} mono autoFocus />
@@ -76,10 +77,18 @@ export default function IPRules() {
             </div>
             <SelectField
               label="Ends"
-              value={v.hours ?? '0'}
-              onChange={(x) => set({ hours: x, expiresAt: x === '0' ? null : new Date(Date.now() + Number(x) * 3600000).toISOString() })}
-              options={[{ value: '0', label: 'Never' }, { value: '1', label: 'In 1 hour' }, { value: '24', label: 'In 1 day' }, { value: '168', label: 'In 7 days' }, { value: '720', label: 'In 30 days' }]}
+              value={v.hours ?? (v.expiresAt ? 'keep' : '0')}
+              onChange={(x) => x !== 'keep' && set({ hours: x, expiresAt: x === '0' ? null : new Date(Date.now() + Number(x) * 3600000).toISOString() })}
+              options={[...(v.expiresAt && !v.hours ? [{ value: 'keep', label: `As set: ${fmtDate(v.expiresAt)}` }] : []), { value: '0', label: 'Never' }, { value: '1', label: 'In 1 hour' }, { value: '24', label: 'In 1 day' }, { value: '168', label: 'In 7 days' }, { value: '720', label: 'In 30 days' }]}
             />
+            {v.action === 'allow' ? (
+              <Toggle
+                label="Also skip the firewall"
+                hint="Only for addresses you trust, such as your own network or VPN. Requests from them are not checked for attacks, so a hacked device there could reach your apps unchecked. Sign-in protection still applies."
+                checked={!!v.skipFirewall}
+                onChange={(x) => set({ skipFirewall: x })}
+              />
+            ) : null}
             <TextField label="Reason" hint="For your team; shown in this list." value={v.reason} onChange={(x) => set({ reason: x })} />
           </>
         )}

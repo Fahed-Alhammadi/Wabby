@@ -674,6 +674,31 @@ func TestIPRulesAndSecurityEvents(t *testing.T) {
 		resp, _ := r.edge("GET", "http://guarded.test/", "User-Agent", "Mozilla/5.0")
 		return resp.StatusCode == 200
 	})
+
+	// An allow rule passes the firewall only with skipFirewall; the switch is dropped on a block rule.
+	attack := "http://guarded.test/?id=1%27%20UNION%20SELECT%20password%20FROM%20users--"
+	var res struct {
+		ID      string
+		Version int
+		Data    IPRuleRes
+	}
+	r.call("POST", "/ip-rules", map[string]any{"data": map[string]any{"cidr": "127.0.0.0/8", "action": "allow", "reason": "LAN"}}, &res)
+	if resp, _ := r.edge("GET", attack, "User-Agent", "Mozilla/5.0"); resp.StatusCode != 403 {
+		t.Fatalf("a plain allow rule passed the firewall: %d", resp.StatusCode)
+	}
+	r.call("PUT", "/ip-rules/"+res.ID, map[string]any{"version": res.Version, "data": map[string]any{"cidr": "127.0.0.0/8", "action": "allow", "reason": "LAN", "skipFirewall": true}}, &res)
+	if !res.Data.SkipFirewall || res.Data.CreatedBy != testAdmin {
+		t.Fatalf("saved: %+v", res.Data)
+	}
+	waitFor(t, "the trusted rule to reach the engine", func() bool {
+		resp, _ := r.edge("GET", attack, "User-Agent", "Mozilla/5.0")
+		return resp.StatusCode == 200
+	})
+	r.call("DELETE", "/ip-rules/"+res.ID, nil, nil)
+	r.call("POST", "/ip-rules", map[string]any{"data": map[string]any{"cidr": "192.0.2.0/24", "action": "deny", "skipFirewall": true}}, &res)
+	if res.Data.SkipFirewall {
+		t.Errorf("a block rule kept skipFirewall")
+	}
 }
 
 func TestEngineAndConsoleAreIndependent(t *testing.T) {

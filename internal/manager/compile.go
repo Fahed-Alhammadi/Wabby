@@ -892,7 +892,7 @@ func (m *Manager) activeIPRules(ctx context.Context) ([]config.IPRule, error) {
 			m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID)
 			continue
 		}
-		out = append(out, config.IPRule{ID: ir.ID, CIDR: ir.CIDR, Action: ir.Action, SiteID: ir.SiteID, ExpiresAt: ir.ExpiresAt, Reason: ir.Reason})
+		out = append(out, config.IPRule{ID: ir.ID, CIDR: ir.CIDR, Action: ir.Action, SiteID: ir.SiteID, ExpiresAt: ir.ExpiresAt, Reason: ir.Reason, SkipFirewall: ir.SkipFirewall})
 	}
 	return out, nil
 }

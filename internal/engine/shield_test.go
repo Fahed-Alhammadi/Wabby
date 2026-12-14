@@ -132,6 +132,36 @@ func TestWAF(t *testing.T) {
 			}
 		}
 	})
+	t.Run("an allow rule skips the firewall only when it says so", func(t *testing.T) {
+		te.apply(shieldSnapshot(te, up.URL, profile("std", "block"), nil))
+		defer te.SetIPRules(nil)
+		// What happened on a real server: deleting a backup named *.db from the LAN (rule 920440).
+		backup := struct{ name, method, path, ctype, body string }{"backup delete", "DELETE", "/api/system/backups/backup-1.18.0.db", "", ""}
+		if err := te.SetIPRules([]config.IPRule{{ID: "lan", CIDR: "127.0.0.0/8", Action: "allow"}}); err != nil {
+			t.Fatal(err)
+		}
+		if code := send(backup); code != 403 {
+			t.Errorf("a plain allow rule must keep the firewall: %d", code)
+		}
+		if err := te.SetIPRules([]config.IPRule{{ID: "lan", CIDR: "127.0.0.0/8", Action: "allow", SkipFirewall: true}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range append(attacks, backup) {
+			if code := send(c); code != 200 {
+				t.Errorf("%s from a trusted address: %d", c.name, code)
+			}
+		}
+		// A narrower allow rule without the switch wins over the wider trusted range.
+		te.SetIPRules([]config.IPRule{{ID: "lan", CIDR: "127.0.0.0/8", Action: "allow", SkipFirewall: true}, {ID: "pc", CIDR: "127.0.0.1", Action: "allow"}})
+		if code := send(backup); code != 403 {
+			t.Errorf("the more specific rule must decide: %d", code)
+		}
+		// The switch means nothing on a block rule.
+		te.SetIPRules([]config.IPRule{{ID: "x", CIDR: "127.0.0.1", Action: "deny", SkipFirewall: true}})
+		if code := send(benign[0]); code != 403 {
+			t.Errorf("a block rule with the switch must still block: %d", code)
+		}
+	})
 	t.Run("multipart upload passes", func(t *testing.T) {
 		var buf bytes.Buffer
 		mw := multipart.NewWriter(&buf)
@@ -294,7 +324,7 @@ func TestIPRules(t *testing.T) {
 		{"203.0.113.9", "x", "deny"}, {"2001:db8::1", "x", "deny"}, {"2001:db9::1", "x", ""},
 	}
 	for _, c := range cases {
-		if got := s.verdict(netip.MustParseAddr(c.ip), c.site); got != c.want {
+		if got, _ := s.verdict(netip.MustParseAddr(c.ip), c.site); got != c.want {
 			t.Errorf("%s on %s: got %q, want %q", c.ip, c.site, got, c.want)
 		}
 	}

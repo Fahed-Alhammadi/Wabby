@@ -104,6 +104,13 @@ function tooltip(p: Pal, fmt: (n: number) => string, total?: string) {
   return {
     trigger: 'axis',
     confine: true, // stays inside the chart, so its time is never cut off at the edge of a phone
+    // Beside the pointer, on the side with room, and never down on the times of the axis.
+    position: (pt: number[], _p: unknown, _el: unknown, _r: unknown, size: { contentSize: number[]; viewSize: number[] }) => {
+      const [w, h] = size.contentSize
+      const [vw, vh] = size.viewSize
+      const x = pt[0] + 14 + w <= vw ? pt[0] + 14 : pt[0] - 14 - w
+      return [Math.max(4, Math.min(x, vw - w - 4)), Math.max(4, Math.min(pt[1] - h / 2, vh - h - 34))]
+    },
     backgroundColor: p.surface,
     borderColor: p.line,
     borderWidth: 1,

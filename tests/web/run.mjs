@@ -403,6 +403,42 @@ step('Insights: the small graphs and the legend never cover text, at any width',
     check((await key.getAttribute('aria-pressed')) === 'false', 'the legend did not switch the line off')
     await page.keyboard.press('Enter')
     check((await key.getAttribute('aria-pressed')) === 'true', 'the legend did not switch the line on again')
+    // The dashboard has tiles of its own, with a graph across the foot. Same rule there.
+    await page.route('**/api/v1/insights/overview*', async (route) => {
+      const j = await (await route.fetch()).json()
+      const now = Math.floor(Date.now() / 1000)
+      j.series = Array.from({ length: 97 }, (_, i) => { const w = Math.round(350 + 300 * Math.sin(i / 3)); return { ts: now - (96 - i) * 900, requests: w, s2: w - 40, s3: 5, s4: 20, s5: 15, blocked: Math.round(w / 50), bytesOut: w * 2100, bytesIn: w * 300, p50Ms: 2, p95Ms: 80, detected: 0 } })
+      Object.assign(j.total, { requests: 33951, blocked: 679, bytesOut: 71295000, visitors: 412 })
+      Object.assign(j.previous, { requests: 0, blocked: 0, bytesOut: 0 })
+      await route.fulfill({ json: j })
+    })
+    for (const width of [320, 375, 768, 1024, 1280, 1536, 1700]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(() => { history.pushState({}, '', '/'); dispatchEvent(new PopStateEvent('popstate')) })
+      await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
+      // The dashboard asks again every half minute and when it is opened with old figures.
+      await page.getByText('33,951').first().waitFor({ timeout: 45000 })
+      await page.waitForTimeout(400)
+      const found = await page.evaluate(() => {
+        const out = []
+        let graphs = 0
+        for (const svg of document.querySelectorAll('#main ul a svg[preserveAspectRatio="none"]')) {
+          graphs++
+          const tile = svg.closest('a')
+          const g = svg.getBoundingClientRect()
+          const walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT)
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(n)
+            for (const r of range.getClientRects()) if (r.left < g.right && g.left < r.right && r.top < g.bottom && g.top < r.bottom - 1) out.push(`graph over "${n.textContent.trim()}"`)
+          }
+        }
+        if (graphs < 3) out.push(`only ${graphs} small graphs were drawn`)
+        return out
+      })
+      check(found.length === 0, `dashboard at ${width} px: ${[...new Set(found)].join('; ')}`)
+    }
   } finally {
     await page.unroute('**/api/v1/insights/overview*')
     await page.setViewportSize({ width: 1280, height: 900 })

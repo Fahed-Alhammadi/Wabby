@@ -38,14 +38,16 @@ function Figures({ stages }: { stages: Stage[] }) {
     <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
       {stages.map((s, i) => (
         <li key={s.title}>
-          <Link to={s.to} className="group relative block h-full overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-muted/40">
+          <Link to={s.to} className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-muted/40">
             <span className="flex items-center gap-2.5">
               <span className={cls('flex h-9 w-9 items-center justify-center rounded-[11px] text-white', tiles[i % tiles.length])}><s.icon size={17} aria-hidden /></span>
               <span className="text-[13px] font-medium text-muted">{s.title}</span>
             </span>
             <span className={cls('display mt-3 block text-[28px] leading-9 font-bold tnum', valueTone(s))}>{s.value}</span>
             {s.hint ? <span className="mt-0.5 block text-[12px] text-muted">{s.hint}</span> : null}
-            {s.spark ? <span className="pointer-events-none absolute inset-x-0 bottom-0 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
+            {/* The small graph is a row of its own at the foot of the tile, below the text and
+                never on top of it. */}
+            {s.spark ? <span className="pointer-events-none -mx-4 mt-auto -mb-4 block pt-2 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
           </Link>
         </li>
       ))}

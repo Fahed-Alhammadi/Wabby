@@ -12,6 +12,17 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 0.7.2 (2026-12-14)
+
+**The dashboard tiles no longer draw their graph over the text.** Nothing to do before updating.
+
+- Fixed, Dashboard: the small graph at the foot of the figure tiles lay on top of the line below the figure
+  ("no earlier data to compare", the visitors). It is now a row of its own below the text. 0.7.1 fixed this for
+  the tiles of Insights and missed the ones of the Dashboard.
+- Fixed, charts: the box that follows the pointer stays beside the pointer and above the axis, so it no longer
+  covers the times.
+- Screenshots retaken from 0.7.2.
+
 ## 0.7.1 (2026-12-14)
 
 **The visitor's address behind a CDN, and a new About page.** Nothing to do before updating.

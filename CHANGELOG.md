@@ -12,6 +12,11 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 0.8.0 (2026-12-14)
+
+**A profile picture, and first and last name for every console user.** Nothing to do before updating;
+afterwards, check your name on the Account page.
+
 - New, Account: a profile picture. Add, change or remove it on the Account page. It shows in the top bar, on
   the Settings card and in the list of users; without one, the initials of the first and last name show.
   The browser cuts the picture to a square of 256 pixels before sending it; Wabby takes PNG or JPEG up to 1 MB
@@ -20,6 +25,7 @@ Sections marked **Before you update** need an action from you. Each version also
 - Changed, Account and Users: "Name" is now "First name" and "Last name". Names you entered before are split
   at the first space when you update; check them on the Account page. Single sign-on fills both from the
   `given_name` and `family_name` claims. The API still returns `name` (the full name) and still accepts it.
+- Screenshots retaken from 0.8.0.
 
 ## 0.7.2 (2026-12-14)
 

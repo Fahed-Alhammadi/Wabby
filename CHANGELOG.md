@@ -10,6 +10,17 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+**New project website and new screenshots.** Nothing changes in the container.
+
+- Website: a new design in the look of the console, with its typefaces (Plus Jakarta Sans, JetBrains Mono) and the
+  pages Serve, Route and Protect. It now shows the one-window certificate request and the upstream health.
+- Screenshots: all 27 retaken from 0.6.0.
+- README: the status says 0.6, and Everyday use explains the certificate window and the profile dropdown.
+- Fixed: the website's "Page not found" page loaded without its style, and its link home did not work.
+- Fixed: NOTICE listed the Inter typeface. The console and the website use Plus Jakarta Sans and JetBrains Mono.
+
 ## 0.6.0 (2026-12-14)
 
 **A certificate is requested in one window, and the console is easier to read.** Nothing to do before updating.

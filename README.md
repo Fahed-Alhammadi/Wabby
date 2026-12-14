@@ -27,7 +27,7 @@ Wabby puts your websites and apps online from your own server. You start it with
 console in a browser, and set up websites, HTTPS and protection from there. There are no configuration files
 to write.
 
-> **Status:** version 0.2, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
+> **Status:** version 0.6, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
 > but it has not run in production for long. Read [Known limitations](#known-limitations) before you rely on it.
 
 ## Why Wabby
@@ -206,6 +206,8 @@ secrets:
 ## Everyday use
 
 - **A website:** Websites → New website. Choose files, a single-page app, a reverse proxy or PHP, enter the domain, choose HTTPS and a security profile. Then **Review & publish**.
+- **A certificate:** HTTPS → Certificates → Request certificate. One window asks for the domains, who issues it and, for a wildcard, the DNS provider. A website with HTTPS gets its certificate by itself.
+- **Several websites at once:** the Websites list has the security profile as a dropdown in every row. Change it there, then publish once.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
 - **Forgot the password:**
 
@@ -255,10 +257,11 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | --- | --- |
 | ![Websites](screenshots/web/02-websites.png) | ![New website wizard](screenshots/web/03-new-website.png) |
 | ![Shield overview](screenshots/web/09-shield.png) | ![Security events](screenshots/web/11-security-events.png) |
-| ![Insights](screenshots/web/12-insights.png) | ![Certificates](screenshots/web/08-certificates.png) |
+| ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
+| ![Upstream pools and their health](screenshots/web/07-upstreams.png) | ![Insights](screenshots/web/12-insights.png) |
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 
-More are in [`screenshots/web`](screenshots/web).
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.6.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 
@@ -315,7 +318,7 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 ## Known limitations
 
-Wabby is at version 0.2. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
+Wabby is at version 0.6. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
 
 - **Tried against the real services only in part:** a wildcard certificate was issued from Let's Encrypt through DNS-01 at Cloudflare. HTTP-01, the other DNS services, automatic renewal near expiry and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.

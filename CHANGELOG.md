@@ -12,12 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 0.8.1 (2026-12-14)
+
+**Allow rules can let your own network past the firewall.** Nothing to do before updating. Afterwards,
+edit the allow rules of your own network or VPN and switch on "Also skip the firewall" if the firewall blocks you.
+
 - New, IP rules: "Also skip the firewall" on an allow rule, off by default. Turn it on for addresses you trust,
   such as your own network or VPN, so the firewall no longer blocks your own requests. An allow rule without
   it skips bans, country and bot checks and rate limits, but still goes through the firewall.
 - Fixed, IP rules: the page said that every allow rule skips the firewall. It never did; the text now says what
-  happens. Existing allow rules keep the firewall until you switch it off for them.
+  happens. Existing allow rules keep the firewall until you switch the new option on for them.
 - New, IP rules: rules can be changed. Click a row or the pencil; before, a rule could only be deleted.
+- Screenshots retaken from 0.8.1.
 
 ## 0.8.0 (2026-12-14)
 

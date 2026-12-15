@@ -649,12 +649,12 @@ func (m *Manager) fileRoutes() {
 			}
 			return errBad("The release could not be created: %v", err)
 		}
-		c.audit("release.create", kindSite, id, fmt.Sprintf("release %d", n), "Release created. "+note)
+		c.audit("release.create", kindSite, id, fmt.Sprintf("version %d", n), "Version created. "+note)
 		if activate {
 			if err := m.activateRelease(rctx, id, n); err != nil {
-				return errUnavailable("Release %d was created but could not be made live: %v", n, err)
+				return errUnavailable("Version %d was created but could not be made live: %v", n, err)
 			}
-			c.audit("release.activate", kindSite, id, fmt.Sprintf("release %d", n), "Release made live")
+			c.audit("release.activate", kindSite, id, fmt.Sprintf("version %d", n), "Version made live")
 		}
 		return c.json(201, map[string]any{"number": n, "active": activate})
 	})
@@ -673,7 +673,7 @@ func (m *Manager) fileRoutes() {
 		if err := m.activateRelease(c.r.Context(), id, n); err != nil {
 			return errUnavailable("The release could not be made live: %v", err)
 		}
-		c.audit("release.activate", kindSite, id, fmt.Sprintf("release %d", n), "Release made live")
+		c.audit("release.activate", kindSite, id, fmt.Sprintf("version %d", n), "Version made live")
 		return c.noContent()
 	})
 	m.route("DELETE", "/sites/{id}/releases/{n}", roleOperator, "Releases", "Delete a release that is not live", func(c *ctx) error {
@@ -690,7 +690,7 @@ func (m *Manager) fileRoutes() {
 		}
 		os.RemoveAll(filepath.Join(m.siteDir(id), "releases", strconv.Itoa(n)))
 		m.db.ExecContext(c.r.Context(), "DELETE FROM releases WHERE site_id = ? AND number = ?", id, n)
-		c.audit("release.delete", kindSite, id, fmt.Sprintf("release %d", n), "Release deleted")
+		c.audit("release.delete", kindSite, id, fmt.Sprintf("version %d", n), "Version deleted")
 		return c.noContent()
 	})
 
@@ -1072,15 +1072,15 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 		if err != nil {
 			return err
 		}
-		j.logf("Release %d created from commit %s", n, commit)
+		j.logf("Version %d created from commit %s", n, commit)
 		if dep.AutoActivate {
 			j.progress(90, "Making the release live")
 			if err := m.activateRelease(ctx, siteID, n); err != nil {
-				return fmt.Errorf("release %d was created but could not be made live: %v", n, err)
+				return fmt.Errorf("version %d was created but could not be made live: %v", n, err)
 			}
-			j.logf("Release %d is live", n)
+			j.logf("Version %d is live", n)
 		}
-		m.notify(ctx, "info", "deploy", fmt.Sprintf("%s deployed (release %d)", s.Name, n), "Commit "+commit, "")
+		m.notify(ctx, "info", "deploy", fmt.Sprintf("%s deployed (version %d)", s.Name, n), "Commit "+commit, "")
 		return nil
 	})
 	if err != nil {

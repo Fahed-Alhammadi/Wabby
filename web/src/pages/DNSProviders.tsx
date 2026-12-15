@@ -28,14 +28,17 @@ export default function DNSProviders() {
           {(rows) => (
             <DataTable<Res<DNSProvider>>
               rows={rows}
+              searchHint="Search name or provider"
+              search={r => r.name + ' ' + (typeOf(r.data.type)?.label ?? r.data.type)}
+              filters={{ 'All providers': r => typeOf(r.data.type)?.label ?? r.data.type, 'All credentials': r => stored(r.data,typeOf(r.data.type)) ? 'Stored' : 'Missing' }}
               rowKey={(r) => r.id}
               onRowClick={canWrite ? setEdit : undefined}
               empty={<EmptyState icon={CloudCog} title="No DNS provider" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add provider</Button> : undefined}>Only needed for the DNS method. Certificates for ordinary public domains work without one. You can also add one while you request a certificate.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Name', cell: (r) => <span className="flex items-center gap-2.5 font-medium"><CloudCog size={16} className="text-muted" aria-hidden />{r.name}</span> },
+                { key: 'name', header: 'Name', sort: r => r.name, cell: (r) => <span className="flex items-center gap-2.5 font-medium"><CloudCog size={16} className="text-muted" aria-hidden />{r.name}</span> },
                 { key: 'type', header: 'Provider', cell: (r) => typeOf(r.data.type)?.label ?? r.data.type },
                 { key: 'token', header: 'Credentials', cell: (r) => (stored(r.data, typeOf(r.data.type)) ? <Badge tone="ok">Stored</Badge> : <Badge tone="warn">Missing</Badge>) },
-                { key: 'upd', header: 'Changed', cell: (r) => fmtDate(r.updatedAt), hideBelow: 'md' },
+                { key: 'upd', header: 'Changed', sort: r => r.updatedAt, cell: (r) => fmtDate(r.updatedAt), hideBelow: 'md' },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit or replace credentials', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />

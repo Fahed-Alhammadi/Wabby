@@ -7,7 +7,7 @@ import { Check, ChevronsUpDown, Globe2, Search, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cls, countryName } from './lib'
 
-export type Option = { value: string; label: string; hint?: string; icon?: LucideIcon; flag?: string; disabled?: boolean }
+export type Option = { value: string; label: string; hint?: string; keywords?: string; icon?: LucideIcon; flag?: string; disabled?: boolean }
 
 const control =
   'rounded-input border border-line bg-bg text-ink transition-[border-color,box-shadow] duration-150 hover:border-muted/50 aria-[invalid=true]:border-bad focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/25'
@@ -43,11 +43,11 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
   const [at, setAt] = useState<Place | null>(null)
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
-  const searchable = options.length > 8
+  const searchable = options.length > 6 || options.some(o => o.keywords !== undefined)
   const selected = options.find((o) => o.value === value)
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
-    return needle ? options.filter((o) => `${o.label} ${o.value} ${o.hint ?? ''}`.toLowerCase().includes(needle)) : options
+    return needle ? options.filter((o) => `${o.label} ${o.value} ${o.hint ?? ''} ${o.keywords ?? ''}`.toLowerCase().includes(needle)) : options
   }, [options, q])
   const close = () => {
     try {
@@ -181,7 +181,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
                   {o.flag ? <Flag code={o.flag} /> : o.icon ? <o.icon size={15} className="shrink-0 text-muted" aria-hidden /> : null}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{o.label}</span>
-                    {o.hint ? <span className="block text-[12px] leading-4 text-muted">{o.hint}</span> : null}
+                    {o.hint ? <span className="block text-[12px] leading-5 text-muted">{o.hint}</span> : null}
                   </span>
                   {o.value === value ? <Check size={15} className="shrink-0 text-primary-ink" aria-hidden /> : null}
                 </li>
@@ -222,8 +222,9 @@ const splitValues = (text: string, spaces: boolean) => text.split(spaces ? /[\s,
  * typed already counts, so a form can be saved without pressing Enter first. Pasting a list
  * separated by commas, spaces or lines adds every value.
  */
-export function TagInput({ id, value, onChange, placeholder, mono = true, render, disabled, ...aria }: {
+export function TagInput({ id, value, onChange, normalize, placeholder, mono = true, render, disabled, ...aria }: {
   id?: string; value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; mono?: boolean; disabled?: boolean
+  normalize?: (v: string) => string
   render?: (v: string) => ReactNode; 'aria-invalid'?: boolean; 'aria-describedby'?: string
 }) {
   const [done, setDone] = useState<string[]>(value ?? [])
@@ -237,13 +238,19 @@ export function TagInput({ id, value, onChange, placeholder, mono = true, render
     setDone(value ?? [])
     setText('')
   }, [value])
+  // Keep the active input verbatim. The controlled value and completed chips
+  // must agree even when a partial hostname ends in a dot or contains capitals.
+  const parse = (raw: string) => {
+    const parts = splitValues(raw, true)
+    return normalize ? [...new Set(parts.map(normalize).filter(Boolean))] : parts
+  }
   const emit = (chips: string[], typing: string) => {
-    const next = [...chips, ...splitValues(typing, true).filter((v) => !chips.includes(v))]
+    const next = [...chips, ...parse(typing).filter((v) => !chips.includes(v))]
     sent.current = next
     onChange(next)
   }
   const commit = (typing = text) => {
-    const add = splitValues(typing, true).filter((v) => !done.includes(v))
+    const add = parse(typing).filter((v) => !done.includes(v))
     const next = [...done, ...add.filter((v, i) => add.indexOf(v) === i)]
     setDone(next)
     setText('')

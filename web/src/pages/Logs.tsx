@@ -23,7 +23,12 @@ export function StatusCell({ e }: { e: LogEntry }) {
 export default function Logs() {
   const [params, setParams] = useSearchParams()
   const f = { site: params.get('site') ?? '', q: params.get('q') ?? '', status: params.get('status') ?? '', method: params.get('method') ?? '', ip: params.get('ip') ?? '', shield: params.get('shield') ?? '', source: params.get('source') ?? '' }
-  const setF = (p: Partial<typeof f>) => setParams(Object.fromEntries(Object.entries({ ...f, ...p }).filter(([, v]) => v !== '')), { replace: true })
+  const setF = (p: Partial<typeof f>) => {
+    setPaused(false)
+    setParams(Object.fromEntries(Object.entries({ ...f, ...p }).filter(([, v]) => v !== '')), { replace: true })
+  }
+  const [more, setMore] = useState(!!(f.method || f.shield || f.ip))
+  const extra = Number(!!f.method) + Number(!!f.shield) + Number(!!f.ip)
   const [paused, setPaused] = useState(false)
   const [detail, setDetail] = useState<LogEntry | null>(null)
   const [frozen, setFrozen] = useState<LogEntry[] | null>(null)
@@ -35,7 +40,7 @@ export default function Logs() {
   useEffect(() => {
     setFrozen(paused ? last.current : null)
   }, [paused])
-  const rows = frozen ?? q.data?.entries ?? []
+  const rows = (paused ? frozen : null) ?? q.data?.entries ?? []
   const siteName = (id?: string) => sites.data?.find((s) => s.id === id)?.name
   const exportCSV = () => download('wabby-access-log.csv', toCSV([['time (UTC)', 'status', 'method', 'host', 'path', 'client', 'country', 'bytes sent', 'duration ms', 'protocol', 'upstream', 'shield', 'user agent', 'request id'], ...rows.map((e) => [e.time, e.status, e.method, e.host, e.path, e.clientIp, e.country ?? '', e.bytesOut, e.durationMs.toFixed(1), e.proto, e.upstream ?? '', e.shield ?? '', e.userAgent ?? '', e.id])]), 'text/csv')
   return (
@@ -50,18 +55,22 @@ export default function Logs() {
       />
       <Card pad={false}>
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-          <SearchBox value={f.q} onChange={(v) => setF({ q: v })} placeholder="Search path, host, user agent or request ID" className="w-full max-w-xs" />
-          <Select label="Website" value={f.site} onChange={(v) => setF({ site: v })} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+          <SearchBox value={f.q} onChange={(v) => setF({ q: v })} placeholder="Search requests" className="w-full max-w-xs" />
+          <Select label="Website" value={f.site} onChange={(v) => setF({ site: v })} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name, hint: s.data.domains.join(', '), keywords: s.data.domains.join(' ') }))]} />
           <Select label="Status" value={f.status} onChange={(v) => setF({ status: v })} options={[{ value: '', label: 'Any status' }, { value: '2xx', label: '2xx Success' }, { value: '3xx', label: '3xx Redirect' }, { value: '4xx', label: '4xx Client error' }, { value: '5xx', label: '5xx Server error' }, { value: '403', label: '403' }, { value: '404', label: '404' }, { value: '429', label: '429' }, { value: '502', label: '502' }]} />
-          <Select label="Method" value={f.method} onChange={(v) => setF({ method: v })} options={[{ value: '', label: 'Any method' }, ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => ({ value: m, label: m }))]} />
-          <Select label="Protection" value={f.shield} onChange={(v) => setF({ shield: v })} options={[{ value: '', label: 'All requests' }, { value: 'any', label: 'Only where protection acted' }]} />
           <Select label="Source" value={f.source} onChange={(v) => (setPaused(false), setF({ source: v }))} options={[{ value: '', label: 'Live (engine memory)' }, { value: 'file', label: 'Log file (older requests)' }]} />
-          {f.ip ? <Button small onClick={() => setF({ ip: '' })}>Clear address {f.ip}</Button> : null}
+          <Button small onClick={() => setMore(!more)} aria-expanded={more}>More filters{extra ? ' (' + extra + ')' : ''} {more ? '−' : '+'}</Button>
+          {Object.values(f).some(Boolean) && <button className="px-2 text-[13px] text-primary-ink" onClick={() => { setPaused(false); setParams({}, {replace: true}) }}>Reset</button>}
           <span className="ml-auto flex items-center gap-1.5 text-[12px] text-muted" role="status">
             <span className={cls('h-2 w-2 rounded-full', live && !paused && !q.error ? 'bg-ok' : 'bg-muted')} aria-hidden />
             {!live ? 'From the log file' : paused ? 'Paused' : q.error ? 'Disconnected' : 'Live'}
           </span>
         </div>
+        {more && <div className="flex flex-wrap items-center gap-3 border-b border-line bg-raised/30 p-3">
+          <Select label="Method" value={f.method} onChange={(v) => setF({ method: v })} options={[{ value: '', label: 'Any method' }, ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => ({ value: m, label: m }))]} />
+          <Select label="Protection" value={f.shield} onChange={(v) => setF({ shield: v })} options={[{ value: '', label: 'All requests' }, { value: 'any', label: 'Only where protection acted' }]} />
+          {f.ip ? <Button small onClick={() => setF({ ip: '' })}>Clear address {f.ip}</Button> : null}
+        </div>}
         {q.isLoading ? <Skeleton rows={8} /> : q.error && !rows.length ? <ErrorState error={q.error} retry={q.refetch} /> : rows.length === 0 ? (
           <EmptyState icon={ScrollText} title="No requests match">{live ? 'The engine keeps the latest requests in memory. Older ones are in the log file.' : 'The log file has no matching lines.'}</EmptyState>
         ) : (
@@ -88,7 +97,7 @@ export default function Logs() {
           </div>
         )}
       </Card>
-      <Dialog open={!!detail} onClose={() => setDetail(null)} title="Request" width={680} footer={<>{detail ? <Button className="mr-auto" onClick={() => (setF({ ip: detail.clientIp }), setDetail(null))}>Show only this client</Button> : null}<Button onClick={() => setDetail(null)}>Close</Button></>}>
+      <Dialog drawer open={!!detail} onClose={() => setDetail(null)} title="Request" width={680} footer={<>{detail ? <Button className="mr-auto" onClick={() => (setF({ ip: detail.clientIp }), setDetail(null))}>Show only this client</Button> : null}<Button onClick={() => setDetail(null)}>Close</Button></>}>
         {detail ? (
           <DefList items={[
             ['Time', <span title={utc(detail.time)}>{fmtDate(detail.time)}</span>],

@@ -357,7 +357,7 @@ Issues and pull requests are welcome. Before a pull request, run `make test lint
 Wabby is released under the [MIT License](LICENSE). The software is provided "as is", without warranty of any kind.
 
 The libraries Wabby is built with keep their own licenses; their notices are in [NOTICE](NOTICE). The web
-interface bundles the Plus Jakarta Sans and JetBrains Mono typefaces, both licensed under the SIL Open Font License 1.1, and the country flags of country-flag-icons (MIT License).
+interface bundles the Inter and JetBrains Mono typefaces, both licensed under the SIL Open Font License 1.1, and the country flags of country-flag-icons (MIT License).
 
 ---
 

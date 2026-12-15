@@ -29,6 +29,8 @@ export default function IPRules() {
           {(rows) => (
             <DataTable<Res<IPRule>>
               rows={rows}
+              searchHint="Search address or reason"
+              filters={{ 'All actions': r => r.data.action === 'deny' ? 'Block' : 'Allow', 'All scopes': r => r.data.siteId ? siteName(r.data.siteId) : 'Global', 'All durations': r => !r.data.expiresAt ? 'Permanent' : new Date(r.data.expiresAt) < new Date() ? 'Expired' : 'Temporary' }}
               rowKey={(r) => r.id}
               search={(r) => r.data.cidr + ' ' + r.data.reason}
               onRowClick={canWrite ? (r) => setEdit(r) : undefined}
@@ -53,6 +55,9 @@ export default function IPRules() {
             {(rows) => (
               <DataTable
                 rows={rows}
+                searchHint="Search bans by address or reason"
+                search={b => b.ip + ' ' + b.reason}
+                filters={{ 'All scopes': b => b.siteId ? siteName(b.siteId) : 'Global' }}
                 rowKey={(b) => b.ip + (b.siteId ?? '')}
                 empty={<p className="p-8 text-center text-muted">No address is banned right now.</p>}
                 columns={[

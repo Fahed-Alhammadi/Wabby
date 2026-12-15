@@ -1,3 +1,4 @@
+import { CategoryIcon } from './CategoryIcon'
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
@@ -20,7 +21,7 @@ export type { Option } from './pick'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-primary text-white border-transparent shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(10_20_50/0.25)] hover:brightness-110 active:brightness-95',
+  primary: 'bg-primary text-white border-transparent hover:brightness-95 active:brightness-90',
   secondary: 'bg-surface text-ink border-line shadow-card hover:bg-raised active:bg-raised',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-raised',
   danger: 'bg-surface text-bad border-line hover:bg-bad/10 hover:border-bad/40',
@@ -78,7 +79,7 @@ export function Card({ title, icon: Icon, actions, children, className, pad = tr
     <section className={cls('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {title ? (
         <header className={cls('flex min-h-12 items-center gap-2.5 px-5 pt-3', pad ? 'pb-0' : 'pb-2')}>
-          {Icon ? <Icon size={16} className="text-muted" aria-hidden /> : null}
+          {Icon ? <CategoryIcon icon={Icon} variant="glyph" /> : null}
           <h2 className="text-[14px] font-semibold">{title}</h2>
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         </header>
@@ -359,11 +360,11 @@ export function TextArea({ label, hint, name, error, className, value, onChange,
  * A list of short values, shown as chips. `lines` keeps a plain text box with one value per
  * line, for values that may contain spaces.
  */
-export function ListField({ label, hint, name, error, className, value, onChange, placeholder, rows = 3, mono = true, lines }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean; lines?: boolean }) {
+export function ListField({ label, hint, name, error, className, value, onChange, normalize, placeholder, rows = 3, mono = true, lines }: BaseField & { value: string[] | undefined; onChange: (v: string[]) => void; placeholder?: string; rows?: number; mono?: boolean; lines?: boolean; normalize?: (value: string) => string }) {
   if (lines) return <LinesField label={label} hint={hint} name={name} error={error} className={className} value={value} onChange={onChange} placeholder={placeholder} rows={rows} mono={mono} />
   return (
     <Field label={label} hint={hint ?? 'Press Enter or a comma after each one. You can paste a list.'} name={name} error={error} className={className}>
-      {(p) => <TagInput {...p} value={value} onChange={onChange} placeholder={placeholder} mono={mono} />}
+      {(p) => <TagInput {...p} normalize={normalize} value={value} onChange={onChange} placeholder={placeholder} mono={mono} />}
     </Field>
   )
 }
@@ -444,7 +445,7 @@ export function Choice<T extends string>({ label, value, onChange, options, colu
   return (
     <fieldset>
       <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>
-      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${columns >= 3 ? 180 : 240}px, 1fr))` }}>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, max(${columns >= 3 ? 165 : 210}px, calc((100% - ${(columns-1)*0.5}rem) / ${columns}))), 1fr))` }}>
         {options.map((o) => (
           <label
             key={o.value}
@@ -518,7 +519,7 @@ export function SearchBox({ value, onChange, placeholder = 'Search', className }
 
 // ---- dialogs ----
 
-export function Dialog({ open, onClose, title, children, footer, width = 560 }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
+export function Dialog({ open, onClose, title, children, footer, width = 560, drawer = false }: { drawer?: boolean; open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -536,6 +537,7 @@ export function Dialog({ open, onClose, title, children, footer, width = 560 }: 
         onClose()
       }}
       className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
+      data-drawer={drawer || undefined}
       style={{ maxWidth: width }}
     >
       <div className="flex max-h-[calc(100vh-48px)] flex-col">
@@ -670,7 +672,9 @@ export type Column<T> = {
   hideBelow?: 'md' | 'lg'
 }
 
-export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 25, onRowClick, initialSort, toolbar }: {
+export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filters, empty, pageSize = 25, onRowClick, initialSort, toolbar }: {
+  searchHint?: string
+  filters?: Record<string, (row: T) => string>
   rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string | number; search?: (row: T) => string; empty?: ReactNode; pageSize?: number
   onRowClick?: (row: T) => void; initialSort?: { key: string; dir: 1 | -1 }; toolbar?: ReactNode
 }) {
@@ -678,8 +682,15 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(initialSort ?? null)
   const [page, setPage] = useState(0)
   const [size, setSize] = useState(pageSize)
+  const [selected, setSelected] = useState<Record<string, string>>({})
+  const choices = Object.entries(filters ?? {})
+  const hasSelection = choices.some(([label]) => !!selected[label])
+  const reset = () => { setQ(''); setSelected({}); setPage(0) }
   const filtered = useMemo(() => {
     let out = rows
+    for (const [label, read] of Object.entries(filters ?? {})) {
+      if (selected[label]) out = out.filter(row => read(row) === selected[label])
+    }
     if (search && q.trim()) {
       const needle = q.trim().toLowerCase()
       out = out.filter((r) => search(r).toLowerCase().includes(needle))
@@ -696,21 +707,34 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
       }
     }
     return out
-  }, [rows, q, sort, columns, search])
+  }, [rows, q, sort, columns, search, filters, selected])
   const pages = Math.max(1, Math.ceil(filtered.length / size))
   const current = Math.min(page, pages - 1)
   const shown = filtered.slice(current * size, current * size + size)
   const hide = (c: Column<T>) => (c.hideBelow === 'md' ? 'hidden md:table-cell' : c.hideBelow === 'lg' ? 'hidden lg:table-cell' : '')
   return (
     <div>
-      {search || toolbar ? (
+      {(toolbar || ((search || choices.length) && (rows.length > 0 || q || hasSelection))) ? (
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          {search ? <SearchBox value={q} onChange={(v) => (setQ(v), setPage(0))} className="w-full max-w-xs" /> : null}
-          <div className="ml-auto flex flex-wrap items-center gap-2">{toolbar}</div>
+          {search && <SearchBox value={q} placeholder={searchHint} onChange={(v) => { setQ(v); setPage(0) }} className="w-full max-w-xs" />}
+          {choices.map(([label, read]) => {
+            const values = [...new Set(rows.map(read))].filter(Boolean).sort((a,b) => a.localeCompare(b, undefined, {numeric:true}))
+            const value = selected[label] ?? ''
+            if (!value && values.length < 2) return null
+            if (value && !values.includes(value)) values.push(value)
+            return <Select key={label} small label={label} value={value}
+              options={[{value: '', label}, ...values.map(v => ({ value: v, label: v }))]}
+              onChange={v => { setSelected(old => ({...old, [label]: v})); setPage(0) }} />
+          })}
+          {(q || hasSelection) && <button type="button" onClick={reset} className="px-2 text-[13px] font-medium text-primary-ink hover:underline">Reset</button>}
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {toolbar}
+            {(search || choices.length > 0) && <span className="text-[12px] text-muted tnum" role="status">{filtered.length === rows.length ? filtered.length + (rows.length === 1 ? ' result' : ' results') : filtered.length + ' of ' + rows.length}</span>}
+          </div>
         </div>
       ) : null}
       {filtered.length === 0 ? (
-        (q ? <div className="p-8 text-center text-muted">Nothing matches “{q}”.</div> : empty) ?? <div className="p-8 text-center text-muted">Nothing here yet.</div>
+        (q || hasSelection ? <div className="p-8 text-center text-muted">No matching results. <button className="font-medium text-primary-ink" type="button" onClick={reset}>Clear search and filters</button></div> : empty) ?? <div className="p-8 text-center text-muted">Nothing here yet.</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -719,7 +743,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
                 {columns.map((c) => (
                   <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-5 py-2 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     {c.sort ? (
-                      <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 })}>
+                      <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => { setPage(0); setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }) }}>
                         {c.header}
                         {sort?.key === c.key ? sort.dir === 1 ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
                       </button>
@@ -732,7 +756,9 @@ export function DataTable<T>({ rows, columns, rowKey, search, empty, pageSize = 
             </thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={rowKey(r)} className={cls('border-b border-line/60 transition-colors duration-100 last:border-0 hover:bg-raised/40', onRowClick && 'cursor-pointer')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
+                <tr key={rowKey(r)} tabIndex={onRowClick ? 0 : undefined}
+                  onKeyDown={onRowClick ? e => { if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(r) } : undefined}
+                  className={cls('border-b border-line/60 transition-colors duration-100 last:border-0 hover:bg-raised/40', onRowClick && 'cursor-pointer')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
                   {columns.map((c) => (
                     <td key={c.key} className={cls('px-5 py-3 align-middle', c.align === 'right' && 'text-right tnum', hide(c))}>
                       {c.cell(r)}

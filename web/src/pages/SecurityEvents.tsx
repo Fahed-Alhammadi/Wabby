@@ -71,6 +71,8 @@ export default function SecurityEvents() {
           <Select label="Website" value={f.site} onChange={(v) => setF({ site: v })} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
           <Select label="Period" value={f.hours} onChange={(v) => setF({ hours: v })} options={[{ value: '1', label: 'Last hour' }, { value: '24', label: 'Last 24 hours' }, { value: '168', label: 'Last 7 days' }, { value: '720', label: 'Last 30 days' }]} />
           <Select label="Scope" value={f.all} onChange={(v) => setF({ all: v, type: '' })} options={[{ value: '', label: 'Security only' }, { value: '1', label: 'Include system events' }]} />
+          {(Object.entries(f).some(([key,v]) => key === 'hours' ? v !== '24' : !!v)) &&
+            <Button small onClick={() => { setParams({}, {replace: true}); setLimit(200) }}>Reset filters</Button>}
           {f.ip || f.rule ? <Button small onClick={() => setF({ ip: '', rule: '' })}>Clear {f.ip ? `address ${f.ip}` : `rule ${f.rule}`}</Button> : null}
         </div>
         <Load q={q}>
@@ -97,7 +99,7 @@ export default function SecurityEvents() {
         </Load>
       </Card>
 
-      <Dialog open={!!detail && !exclude} onClose={() => setDetail(null)} title="Security event" width={680} footer={
+      <Dialog drawer open={!!detail && !exclude} onClose={() => setDetail(null)} title="Security event" width={680} footer={
         <>
           {canWrite && detail?.clientIp ? <Button icon={Ban} onClick={() => block(detail)} className="mr-auto">Block this address for 7 days</Button> : null}
           {canWrite && detail?.type === 'waf' && Number(detail.ruleId) > 0 && p ? <Button icon={ShieldOff} onClick={() => setExclude({ e: detail, path: detail.path || '/', reason: '' })}>This was a false alarm</Button> : null}

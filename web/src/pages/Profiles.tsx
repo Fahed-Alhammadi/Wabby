@@ -8,7 +8,7 @@ import { clone } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
 import { SubNav } from '../shell'
 import {
-  Badge, Button, Card, Choice, CountryField, DataTable, EmptyState, FormErrors, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SaveError, SelectField,
+  Badge, Button, Card, Segmented, CountryField, DataTable, EmptyState, FormErrors, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SaveError, SelectField,
   Tabs, TextField, Toggle, errText, useToast,
 } from '../ui'
 
@@ -63,9 +63,12 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
   if (section === 'waf') {
     return (
       <div className="space-y-4">
-        <Choice label="Web application firewall (OWASP Core Rule Set)" value={p.waf.mode as 'off' | 'detect' | 'block'} onChange={(v) => waf({ mode: v })} columns={3} options={[
-          { value: 'off', title: 'Off' }, { value: 'detect', title: 'Monitor', text: 'Records what it would block. Nothing is refused.' }, { value: 'block', title: 'Block', text: 'Refuses requests that look like attacks.' },
-        ]} />
+        <div>
+          <h3 className="mb-2 font-semibold">Web application firewall (OWASP Core Rule Set)</h3>
+          <Segmented label="Web application firewall (OWASP Core Rule Set)" value={p.waf.mode as 'off' | 'detect' | 'block'} onChange={(mode) => waf({ mode })}
+            options={[{value:'off',label:'Off'}, {value:'detect',label:'Monitor'}, {value:'block',label:'Block'}]} />
+          <p className="mt-2 text-[13px] text-muted">{p.waf.mode === 'block' ? 'Refuse matching requests.' : p.waf.mode === 'detect' ? 'Log matches without blocking requests.' : 'Rules are inactive.'}</p>
+        </div>
         {p.waf.mode !== 'off' ? (
           <>
             {p.waf.mode === 'block' ? <Notice tone="info">Run a new app in Monitor for a few days first. Events that are false alarms can be excluded from the Security events screen.</Notice> : null}
@@ -114,7 +117,12 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
   if (section === 'bots') {
     return (
       <div className="space-y-4">
-        <Choice label="Bot rules" value={p.bots.mode as 'off' | 'detect' | 'block'} onChange={(v) => bots({ mode: v })} columns={3} options={[{ value: 'off', title: 'Off' }, { value: 'detect', title: 'Monitor', text: 'Records matches only.' }, { value: 'block', title: 'Block', text: 'Refuses matching clients.' }]} />
+        <div>
+          <h3 className="mb-2 font-semibold">Bot rules</h3>
+          <Segmented label="Bot rules" value={p.bots.mode as 'off' | 'detect' | 'block'} onChange={(mode) => bots({ mode })}
+            options={[{value:'off',label:'Off'}, {value:'detect',label:'Monitor'}, {value:'block',label:'Block'}]} />
+          <p className="mt-2 text-[13px] text-muted">{p.bots.mode === 'block' ? 'Refuse matching requests.' : p.bots.mode === 'detect' ? 'Log matches without blocking requests.' : 'Rules are inactive.'}</p>
+        </div>
         {p.bots.mode !== 'off' ? (
           <>
             <Toggle label="AI crawlers" hint="GPTBot, ClaudeBot, CCBot, Bytespider and similar crawlers that collect pages for AI training." checked={p.bots.blockAiCrawlers} onChange={(v) => bots({ blockAiCrawlers: v })} />
@@ -133,7 +141,8 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
   if (section === 'geo') {
     return (
       <div className="space-y-4">
-        <Choice label="Country rule" value={p.geo.mode as 'off' | 'allow' | 'deny'} onChange={(v) => geo({ mode: v })} columns={3} options={[{ value: 'off', title: 'Off' }, { value: 'deny', title: 'Block listed countries' }, { value: 'allow', title: 'Allow only listed countries' }]} />
+        <SelectField label="Country rule" value={p.geo.mode} onChange={mode => geo({mode})}
+          options={[{ value: 'off', label: 'Off' }, { value: 'deny', label: 'Block listed countries' }, { value: 'allow', label: 'Allow only listed countries' }]} />
         {p.geo.mode !== 'off' ? (
           <>
             <CountryField label="Countries" hint="Type a name to find a country. The country of a visitor is looked up from the IP address." value={p.geo.countries} onChange={(v) => geo({ countries: v })} />
@@ -279,16 +288,19 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
           {(rows) => (
             <DataTable<Res<Profile>>
               rows={rows}
+              searchHint="Search security profiles"
+              search={r => r.name}
+              filters={{ 'All firewall modes': r => r.data.waf.mode === 'block' ? 'Blocking' : r.data.waf.mode === 'detect' ? 'Monitoring' : 'Off', 'All usage': r => usedBy(r.id) ? 'Assigned' : 'Unused' }}
               rowKey={(r) => r.id}
               onRowClick={canWrite ? (r) => (setTab('waf'), setEdit(r)) : undefined}
               empty={<EmptyState icon={SlidersHorizontal} title="No security profiles" />}
               columns={[
-                { key: 'name', header: 'Profile', cell: (r) => <span className="font-medium">{r.name}</span> },
+                { key: 'name', header: 'Profile', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'waf', header: 'Firewall', cell: (r) => <span className="flex items-center gap-2">{modeBadge(r.data.waf.mode)}{r.data.waf.mode !== 'off' ? <span className="text-[12px] text-muted">level {r.data.waf.paranoiaLevel}</span> : null}</span> },
                 { key: 'rates', header: 'Rate limits', cell: (r) => r.data.rateLimits?.length || <span className="text-muted">None</span>, hideBelow: 'md' },
                 { key: 'bots', header: 'Bots', cell: (r) => modeBadge(r.data.bots.mode), hideBelow: 'md' },
                 { key: 'geo', header: 'Countries', cell: (r) => (r.data.geo.mode === 'off' ? <span className="text-muted">Off</span> : `${r.data.geo.mode === 'allow' ? 'Only' : 'Block'} ${r.data.geo.countries?.length ?? 0}`), hideBelow: 'lg' },
-                { key: 'used', header: 'Used by', cell: (r) => { const n = usedBy(r.id); return n ? `${n} website${n === 1 ? '' : 's'}` : <span className="text-muted">Not used</span> } },
+                { key: 'used', header: 'Used by', sort: r => usedBy(r.id), cell: (r) => { const n = usedBy(r.id); return n ? `${n} website${n === 1 ? '' : 's'}` : <span className="text-muted">Not used</span> } },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (r) => canWrite ? <RowMenu items={[

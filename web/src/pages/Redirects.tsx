@@ -21,6 +21,8 @@ export default function Redirects() {
           {(rows) => (
             <DataTable<Res<Redirect>>
               rows={rows}
+              searchHint="Search name, domain or destination"
+              filters={{ 'All codes': r => String(r.data.code), 'All states': r => r.data.enabled ? 'Enabled' : 'Disabled', 'All connections': r => r.data.tls ? 'HTTPS' : 'HTTP only' }}
               rowKey={(r) => r.id}
               search={(r) => r.name + ' ' + r.data.domains.join(' ') + ' ' + r.data.to}
               onRowClick={canWrite ? setEdit : undefined}
@@ -28,7 +30,7 @@ export default function Redirects() {
               columns={[
                 { key: 'from', header: 'From', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains.join(', ')}</span> },
                 { key: 'to', header: 'To', cell: (r) => <span className="font-mono text-[13px]">{r.data.to}</span> },
-                { key: 'code', header: 'Kind', cell: (r) => redirectCodes.find((c) => c.value === String(r.data.code))?.label ?? r.data.code, hideBelow: 'md' },
+                { key: 'code', header: 'Kind', sort: r => r.data.code, cell: (r) => redirectCodes.find((c) => c.value === String(r.data.code))?.label ?? r.data.code, hideBelow: 'md' },
                 { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls ? <Badge tone="ok">On</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
                 { key: 'state', header: 'State', cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
@@ -46,9 +48,9 @@ export default function Redirects() {
             <SelectField label="Kind" value={String(v.code)} onChange={(x) => set({ code: Number(x) })} options={redirectCodes} hint="Permanent redirects are remembered by browsers; use temporary while testing." />
             <Toggle label="Keep the path" hint="/about on the old domain goes to /about on the new one." checked={v.preservePath} onChange={(x) => set({ preservePath: x })} />
             <Toggle label="Keep the query string" checked={v.preserveQuery} onChange={(x) => set({ preserveQuery: x })} />
-            <p className="rounded-card border border-line bg-bg p-3 text-[13px]">
-              <span className="text-muted">Example: </span><Code>http{v.tls ? 's' : ''}://{v.domains[0] || 'old.example.com'}/page?x=1</Code> <span className="text-muted">goes to</span> <Code>{(v.to || 'https://www.example.com').replace(/\/$/, '')}{v.preservePath ? '/page' : ''}{v.preserveQuery ? '?x=1' : ''}</Code>
-            </p>
+            <div className="grid gap-2 rounded-input border border-line bg-bg p-4 text-[13px] break-all">
+              <b className="text-muted">Redirect preview · {v.code}</b><Code>http{v.tls ? 's' : ''}://{v.domains[0] || 'old.example.com'}/page?x=1</Code> <span className="text-primary-ink">↓ Destination</span> <Code>{(v.to || 'https://www.example.com').replace(/\/$/, '')}{v.preservePath ? '/page' : ''}{v.preserveQuery ? '?x=1' : ''}</Code>
+            </div>
             <Toggle label="Also answer over HTTPS" hint="Needed when visitors may type https:// for the old domain. Wabby then needs a certificate for it." checked={v.tls} onChange={(x) => set({ tls: x })} />
             {v.tls ? <CertFields certMode={v.certMode} acmeChallenge={v.acmeChallenge} dnsProviderId={v.dnsProviderId} keyType={v.keyType} domains={v.domains} onChange={(p) => set(p)} /> : null}
             <Toggle label="Enabled" checked={v.enabled} onChange={(x) => set({ enabled: x })} />

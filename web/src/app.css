@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -28,57 +28,48 @@
   --shadow-pop: var(--w-shadow-pop);
 }
 
-/* A navy menu, roomy panels with soft shadows, colour-coded figures. */
+/* Shared surface, interaction and status colors. */
 :root {
-  --w-font: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --w-r1: 10px;
-  --w-r2: 16px;
-  --w-r3: 20px;
-  --w-bg: #f2f5fb;
-  --w-side: #ffffff;
+  --w-font: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --w-r1: 7px;
+  --w-r2: 10px;
+  --w-r3: 14px;
+  --w-bg: #f5f6f8;
+  --w-side: #fafbfc;
   --w-surface: #ffffff;
-  --w-raised: #eef2f9;
-  --w-line: #e1e7f1;
-  --w-ink: #0c1530;
-  --w-muted: #56637f;
-  --w-primary: #2563eb;
-  --w-primary-ink: #1d4ed8;
-  --w-accent: #0284c7;
-  --w-ok: #15803d;
-  --w-warn: #b45309;
-  --w-bad: #b91c1c;
-  --w-shadow-card: 0 1px 2px rgb(12 21 48 / 0.04), 0 8px 24px -12px rgb(12 21 48 / 0.12);
+  --w-raised: #eff0f3;
+  --w-line: #dfe2e7;
+  --w-ink: #191c22;
+  --w-muted: #535d6c;
+  --w-primary: #245bd6;
+  --w-primary-ink: #194fbd;
+  --w-accent: #245bd6;
+  --w-ok: #06734b;
+  --w-warn: #8a5204;
+  --w-bad: #b62232;
+  --w-selected: #e5eeff;
+  --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
   --w-shadow-pop: 0 18px 48px -12px rgb(12 21 48 / 0.28), 0 4px 12px rgb(12 21 48 / 0.08);
   color-scheme: light;
 }
 [data-theme='dark'] {
-  --w-bg: #0a1022;
-  --w-side: #0d1530;
-  --w-surface: #111a36;
-  --w-raised: #1a2548;
-  --w-line: #223058;
-  --w-ink: #eef2fb;
-  --w-muted: #9fadcc;
-  --w-primary: #2f6bf0;
-  --w-primary-ink: #8fb6ff;
-  --w-accent: #38bdf8;
-  --w-ok: #4ade80;
-  --w-warn: #fbbf24;
-  --w-bad: #f87171;
-  --w-shadow-card: 0 8px 24px -12px rgb(0 0 0 / 0.5);
+  --w-bg: #101216;
+  --w-side: #14161b;
+  --w-surface: #191c22;
+  --w-raised: #242831;
+  --w-line: #30343d;
+  --w-ink: #f4f5f7;
+  --w-muted: #adb4bf;
+  --w-primary: #245bd6;
+  --w-primary-ink: #90b7ff;
+  --w-accent: #90b7ff;
+  --w-ok: #67d8a4;
+  --w-warn: #f8c66c;
+  --w-bad: #ff8888;
+  --w-selected: #203352;
+  --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
   --w-shadow-pop: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
   color-scheme: dark;
-}
-/* The menu is navy in both themes. The colours are set where they are used, on the menu itself. */
-aside {
-  --color-side: #0b1430;
-  --color-ink: #ffffff;
-  --color-muted: #a3b1d1;
-  --color-raised: rgb(255 255 255 / 0.08);
-  --color-line: rgb(255 255 255 / 0.1);
-  --color-primary-ink: #ffffff;
-  border-color: transparent;
-  color: #ffffff;
 }
 html {
   font-size: 14px;
@@ -147,7 +138,7 @@ input,
 select,
 textarea,
 button {
-  font: inherit;
+  font-family: inherit;
 }
 ::selection {
   background: color-mix(in srgb, var(--w-primary) 35%, transparent);
@@ -193,3 +184,112 @@ button {
 .toast-in {
   animation: w-in 0.16s ease-out;
 }
+
+/* Category colours for icons: a solid tile (--tone-x) and an icon colour for each theme (--tone-x-ink). */
+:root {
+  --tone-blue: #2862d6;
+  --tone-blue-ink: #2356b8;
+  --tone-green: #148345;
+  --tone-green-ink: #13733c;
+  --tone-red: #cd343d;
+  --tone-red-ink: #b72838;
+  --tone-cyan: #047e9b;
+  --tone-cyan-ink: #006e89;
+  --tone-purple: #7745d6;
+  --tone-purple-ink: #6635bd;
+  --tone-orange: #c45012;
+  --tone-orange-ink: #aa430b;
+  --tone-amber: #b56308;
+  --tone-amber-ink: #94520a;
+  --tone-teal: #087e76;
+  --tone-teal-ink: #066f67;
+  --tone-indigo: #544bd2;
+  --tone-indigo-ink: #4c43bd;
+  --tone-slate: #606e82;
+  --tone-slate-ink: #535d6c;
+}
+[data-theme='dark'] {
+  --tone-blue-ink: #83adff;
+  --tone-green-ink: #68d49a;
+  --tone-red-ink: #ff888e;
+  --tone-cyan-ink: #59cce8;
+  --tone-purple-ink: #b698ff;
+  --tone-orange-ink: #ff9a66;
+  --tone-amber-ink: #f3b658;
+  --tone-teal-ink: #55d2c2;
+  --tone-indigo-ink: #a6a1ff;
+  --tone-slate-ink: #adb4bf;
+}
+
+/* Shared desktop controls */
+.w-pop [role=option][aria-selected=true], [role=radiogroup] [role=radio][aria-checked=true] {
+  color: var(--w-primary-ink);
+  background: var(--w-selected);
+}
+.w-pop [role=option][data-active=true] { box-shadow: inset 3px 0 var(--w-primary-ink); }
+.w-pop [role=option] { min-height: 36px; overflow-wrap: anywhere; }
+main table th { color: var(--w-muted); letter-spacing: .015em; }
+main table tbody td { padding-block: 12px; }
+main details > summary { cursor: pointer; color: var(--w-primary-ink); font-weight: 600; }
+main details[open] > summary { margin-bottom: 12px; }
+main [role=combobox], main input:not([type=radio],[type=checkbox]), main textarea { border-color: color-mix(in srgb,var(--w-muted) 45%,var(--w-line)); }
+main [aria-invalid=true] { border-color: var(--w-bad) !important; }
+.w-hero { background: #191b1f; color: white; }
+.w-grid { background-image: radial-gradient(#ffffff28 1px,transparent 1px); background-size: 17px 17px; }
+
+@media (min-width: 960px) {
+  dialog[data-drawer] {
+    margin: 0 0 0 auto;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+  }
+  dialog[data-drawer][open] { animation: slide-editor .18s ease-out; }
+  dialog[data-drawer] > div { height: 100%; max-height: 100%; }
+  dialog[data-drawer]::backdrop { background: rgb(4 8 18 / .38); backdrop-filter: none; }
+}
+@keyframes slide-editor { from { transform: translateX(24px); opacity: .5; } }
+
+main tbody tr[tabindex]:focus-visible { outline-offset: -2px; background: var(--w-raised); }
+main table td { overflow-wrap: break-word; }
+main table td .font-mono { word-break: normal; }
+main table th button:hover { color: var(--w-primary-ink); }
+main table th button:not(:has(svg))::after { content: '↕'; opacity: .5; font-size: 11px; }
+main table thead { background-color: color-mix(in srgb, var(--w-raised) 60%,var(--w-surface)); }
+
+.settings-list .no-settings:not(:only-child) { display: none; }
+
+progress { appearance: none; border-radius: 999px; background: #ffffff29; overflow: hidden; }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: #67d8a4; border-radius: 999px; }
+progress::-moz-progress-bar { background: #67d8a4; }
+
+aside a[aria-current="page"] {
+  background: var(--w-selected);
+  color: var(--w-primary-ink);
+  box-shadow: inset 3px 0 var(--w-primary-ink);
+}
+main tbody tr:not([aria-selected=true]):hover { background-color: color-mix(in srgb, var(--w-raised) 65%, transparent); }
+:where(main, dialog) :is(input, textarea, select, [role=combobox]):focus-visible {
+  outline: 2px solid var(--w-accent);
+  outline-offset: 2px;
+}
+
+.nav-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--nav-ink);
+  transition: background-color .14s, filter .14s;
+}
+.nav-icon.nav {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+aside :is(a, button):hover .nav-icon.nav {
+  background-color: color-mix(in srgb, currentColor 19%, transparent);
+}
+[data-theme='dark'] aside :is(a, button):hover .nav-icon { filter: brightness(1.15); }

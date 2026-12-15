@@ -59,6 +59,15 @@ export default function Backups() {
           <Button variant="primary" icon={Plus} onClick={() => (doCreate.reset(), setCreate(true))}>Back up now</Button>
         </>}
       />
+      {!!list.data?.length && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-card border border-line bg-surface px-5 py-4">
+          <div><div className="text-[12px] text-muted">Available backups</div><b>{list.data.filter(b => !b.missing).length}</b></div>
+          <div><div className="text-[12px] text-muted">Storage used</div><b>{fmtBytes(list.data.reduce((sum,b) => b.missing ? sum : sum + b.size, 0))}</b></div>
+          <div><div className="text-[12px] text-muted">Awaiting verification</div><b>{list.data.filter(b => !b.verifiedAt && !b.missing).length}</b></div>
+          {list.data.some(b => b.missing) && <Badge tone="bad">{list.data.filter(b => b.missing).length} missing</Badge>}
+          <Link className="ml-auto text-primary-ink" to="/settings/backups">Backup schedule →</Link>
+        </div>
+      )}
       {restarting ? <div className="mb-4"><Notice tone="ok" title="Restore prepared">{restarting}</Notice></div> : null}
       {settings.data && !settings.data.backup.enabled ? <div className="mb-4"><Notice tone="info" title="Scheduled backups are off" actions={<Link to="/settings/backups" className="text-[13px] font-medium text-primary-ink hover:underline">Set up</Link>}>Turn on a daily backup under Settings, Backups. Copy backups to another machine as well: a backup on the same disk does not survive that disk.</Notice></div> : null}
       <Card pad={false}>
@@ -66,13 +75,16 @@ export default function Backups() {
           {(rows) => (
             <DataTable<Backup>
               rows={rows}
+              searchHint="Search notes or contents"
+              search={b => [b.note,b.includes,kindLabel[b.kind]].join(' ')}
+              filters={{ 'All kinds': b => kindLabel[b.kind] ?? b.kind, 'All checks': b => b.missing ? 'File missing' : b.verifiedAt ? 'Verified' : 'Not verified' }}
               rowKey={(b) => b.id}
               empty={<EmptyState icon={Archive} title="No backups yet" action={<Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>Back up now</Button>}>Make one before larger changes and before every update.</EmptyState>}
               columns={[
-                { key: 'when', header: 'Made', cell: (b) => <span title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span> },
+                { key: 'when', header: 'Made', sort: b => b.createdAt, cell: (b) => <span title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span> },
                 { key: 'kind', header: 'Kind', cell: (b) => kindLabel[b.kind] ?? b.kind, hideBelow: 'md' },
                 { key: 'inc', header: 'Contains', cell: (b) => <span>{b.includes}{b.note ? <span className="block text-[12px] text-muted">{b.note}</span> : null}</span> },
-                { key: 'size', header: 'Size', align: 'right', cell: (b) => fmtBytes(b.size) },
+                { key: 'size', header: 'Size', align: 'right', sort: b => b.size, cell: (b) => fmtBytes(b.size) },
                 { key: 'ver', header: 'Checked', cell: (b) => (b.missing ? <Badge tone="bad">File missing</Badge> : b.verifiedAt ? <Badge tone="ok" title={utc(b.verifiedAt)}>Verified</Badge> : <Badge tone="muted">Not yet</Badge>) },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',

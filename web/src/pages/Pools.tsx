@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { Pencil, Plus, Server, Trash2 } from 'lucide-react'
 import type { Pool, Res } from '../api'
@@ -36,6 +37,8 @@ export default function Pools() {
           {(rows) => (
             <DataTable<Res<Pool>>
               rows={rows}
+              searchHint="Search pool or server address"
+              filters={{ 'All checks': r => r.data.health ? 'Custom checks' : r.data.noCheck ? 'Checks off' : 'Default checks', 'All sizes': r => r.data.upstreams.length > 1 ? 'Multiple servers' : 'Single server' }}
               rowKey={(r) => r.id}
               search={(r) => r.name + ' ' + r.data.upstreams.map((u) => u.url).join(' ')}
               onRowClick={canWrite ? setEdit : undefined}
@@ -43,9 +46,9 @@ export default function Pools() {
               columns={[
                 { key: 'name', header: 'Pool', sort: (r) => r.name.toLowerCase(), cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'servers', header: 'Servers', cell: (r) => <span className="font-mono text-[13px]">{r.data.upstreams.map((u) => u.url).join(', ')}</span> },
-                { key: 'strategy', header: 'Spread', cell: (r) => (r.data.upstreams.length < 2 ? '—' : ({ round_robin: 'In turn', weighted: 'By weight', least_conn: 'Least busy', ip_hash: 'By visitor' } as Record<string, string>)[r.data.strategy]), hideBelow: 'lg' },
+                { key: 'strategy', header: 'Load balancing', cell: (r) => (r.data.upstreams.length < 2 ? '—' : ({ round_robin: 'In turn', weighted: 'By weight', least_conn: 'Least busy', ip_hash: 'By visitor' } as Record<string, string>)[r.data.strategy]), hideBelow: 'lg' },
                 { key: 'check', header: 'Checks', cell: (r) => (r.data.health ? `Every ${r.data.health.intervalSec} s on ${r.data.health.path}` : r.data.noCheck ? 'None' : 'Connection, every 10 s'), hideBelow: 'lg' },
-                { key: 'state', header: 'Health', cell: state },
+                { key: 'state', header: 'Health', cell: r => <Link title="View server checks" to={'/health?pool=' + encodeURIComponent(r.id)}>{state(r)}</Link> },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />

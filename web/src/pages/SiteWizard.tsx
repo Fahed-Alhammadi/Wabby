@@ -8,10 +8,10 @@ import { invalidateConfig, managedRoot } from '../data'
 import { clone, cls, siteAddress } from '../lib'
 import { CertFields } from '../certs'
 import { RootField, blankPool, blankSite, describeRoute, useLookups } from '../parts'
-import { Button, Card, Choice, DefList, FormErrors, ListField, Notice, PageHeader, SaveError, SelectField, TextField } from '../ui'
+import { Button, Card, Choice, DefList, FormErrors, ListField, Notice, PageHeader, SaveError, Segmented, SelectField, TextField } from '../ui'
 
 type Kind = 'static' | 'spa' | 'proxy' | 'php'
-const steps = ['Kind', 'Address', 'Content', 'HTTPS', 'Protection', 'Review'] as const
+const steps = ['Website', 'HTTPS & access', 'Review'] as const
 
 // What is left of a pasted address: "https://Example.com:443/shop" becomes "example.com".
 const hostOnly = (v: string) => v.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase()
@@ -22,7 +22,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const qc = useQueryClient()
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const look = useLookups()
-  const [step, setStep] = useState(preset ? 1 : 0)
+  const [step, setStep] = useState(0)
+  const [nameEdited, setNameEdited] = useState(false)
   const [kind, setKind] = useState<Kind>(preset ?? 'static')
   const [site, setSite] = useState<Site>(() => ({ ...clone(blankSite), type: preset ?? 'static' }))
   const [root, setRoot] = useState(managedRoot)
@@ -48,27 +49,33 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
       case 'php': return [{ match: at, action: { type: 'fastcgi', fastcgi: { address: php.address, scriptRoot: php.scriptRoot, root, index: 'index.php' } } }]
     }
   }
-  const check = (): string | null => {
-    if (step === 1) {
+  const check = (stage: number): string | null => {
+    if (stage === 0) {
       if (!site.name.trim()) return 'Give the website a name.'
       if (site.domains.length === 0) return 'Enter at least one domain.'
       const bad = site.domains.find((d) => !domainLike.test(d))
       if (bad) return `"${bad}" is not a domain. Write only the name, for example example.com, without http:// and without a path.`
-    }
-    if (step === 2) {
+
       if (kind === 'proxy' && poolMode === 'new' && upstreams.length === 0) return 'Enter the address of the app, for example http://192.168.1.20:3000.'
       if (kind === 'proxy' && poolMode === 'new' && upstreams.some((u) => !/^https?:\/\//.test(u))) return 'Each address must start with http:// or https://.'
       if (kind === 'proxy' && poolMode === 'existing' && !poolId) return 'Choose a pool.'
       if (kind !== 'proxy' && !root.startsWith(managedRoot) && root.replace(/\/+$/, '') === '/mounts') return 'Choose a folder below /mounts.'
     }
-    if (step === 3 && https === 'on' && site.certMode === 'auto' && site.acmeChallenge === 'dns-01' && !site.dnsProviderId) return 'Choose a DNS provider, or another way to check the domain.'
+    if (stage === 1 && https === 'on' && site.certMode === 'auto' && site.acmeChallenge === 'dns-01' && !site.dnsProviderId) return 'Choose a DNS provider, or another way to check the domain.'
     return null
   }
-  const next = () => {
-    const problem = check()
+  const go = (target: number) => {
+    if (busy) return
+    const problem = target > step ? check(step) : null
     setLocal(problem)
-    if (!problem) setStep(step + 1)
+    if (problem) return
+    setError(null)
+    setStep(target)
+    document.getElementById('main')?.scrollTo(0, 0)
   }
+  useEffect(() => {
+    if (local || error) document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
+  }, [local, error])
   const finalSite = (pool: string): Site => ({
     ...site,
     type: kind === 'spa' ? 'static' : kind,
@@ -97,117 +104,151 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
       invalidateConfig(qc)
       setError(e)
       const f = (e as ApiError).fields?.[0]?.field ?? ''
-      if (f.startsWith('domains') || f === 'name') setStep(1)
+      if (f.startsWith('domains') || f.startsWith('routes') || f === 'name') setStep(0)
+      else if (f.startsWith('tls') || f.startsWith('dnsProvider') || f === 'profileId') setStep(1)
     } finally {
       setBusy(false)
     }
   }
   const firstDomain = site.domains[0] ?? 'example.com'
+  const destination = kind === 'proxy'
+    ? poolMode === 'existing' ? look.poolName(poolId) : upstreams.join(', ')
+    : (root === managedRoot ? 'Managed by Wabby' : root) + (kind === 'php' ? ' · ' + php.address : '')
+  const certificate = https === 'off' ? 'HTTP only' : ({ auto: "Let’s Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[site.certMode]
+  const policy = look.policies.find(p => p.id === site.accessPolicyId)?.name ?? 'Public access'
+  const summary = [
+    ['Name', site.name], ['Domains', site.domains.join(', ')],
+    ['Type', { static: 'Static files', spa: 'Single-page app', proxy: 'Reverse proxy', php: 'PHP' }[kind]],
+    ['Destination', destination], ['Connection', certificate],
+    ['Security profile', site.profileId ? look.profileName(site.profileId) : 'None'], ['Sign-in', policy],
+  ]
 
   return (
     <>
-      <PageHeader title={preset ? 'New reverse proxy' : 'New website'} crumbs={[{ label: preset ? 'Reverse proxies' : 'Websites', to: preset ? '/routes' : '/sites' }, { label: 'New' }]} description="Nothing goes live until you publish at the end." />
-      <p className="mb-4 text-[13px] font-medium sm:hidden">Step {step + 1} of {steps.length} <span className="text-muted">· {steps[step]}</span></p>
-      <ol className="mb-4 hidden flex-wrap gap-x-1 gap-y-2 sm:flex" aria-label="Steps">
-        {steps.map((s, i) => (
-          <li key={s} aria-current={i === step ? 'step' : undefined} className={cls('flex items-center gap-2 rounded-full border px-3 py-1 text-[13px] font-medium', i === step ? 'border-primary bg-primary/10 text-ink' : i < step ? 'border-line text-ink' : 'border-line text-muted')}>
-            <span className={cls('flex h-5 w-5 items-center justify-center rounded-full text-[11px]', i < step ? 'bg-ok/20 text-ok' : i === step ? 'bg-primary text-white' : 'bg-raised')}>{i < step ? <Check size={12} aria-hidden /> : i + 1}</span>
-            {s}
-          </li>
-        ))}
-      </ol>
-      <Card className="max-w-[860px]">
-        <FormErrors error={error}>
-          <div className="space-y-5">
-            {step === 0 ? (
-              <Choice
-                label="What should this website do?"
-                value={kind}
-                onChange={(v) => (setKind(v), patch({ type: v === 'spa' ? 'static' : v }))}
-                options={[
-                  { value: 'static', icon: FileText, title: 'Serve files', text: 'HTML, images, downloads: a folder served as it is.' },
-                  { value: 'spa', icon: Layers, title: 'Single-page app', text: 'A built React, Vue or similar app; unknown paths go to index.html.' },
-                  { value: 'proxy', icon: Waypoints, title: 'Reverse proxy', text: 'Pass requests on to an app running on this server or another one.' },
-                  { value: 'php', icon: Code2, title: 'PHP', text: 'Run PHP through a separate PHP-FPM container.' },
-                ]}
-              />
-            ) : null}
-            {step === 1 ? (
-              <>
-                <TextField label="Name" name="name" hint="Only for you, shown in lists." value={site.name} onChange={(v) => patch({ name: v })} placeholder="My blog" autoFocus />
-                <ListField label="Domains" name="domains" hint="Press Enter or a comma after each one. A pasted address such as https://example.com/shop becomes example.com. A wildcard such as *.example.com covers every subdomain." value={site.domains} onChange={(v) => patch({ domains: v.map(hostOnly).filter((d, i, all) => d && all.indexOf(d) === i) })} placeholder="example.com" />
-                <Notice tone="info">Point each domain to this server (an A or AAAA record with your DNS provider, or your router's local DNS for names used at home).</Notice>
-              </>
-            ) : null}
-            {step === 2 && kind === 'proxy' ? (
-              <>
-                {look.pools.length > 0 ? <Choice label="Where is the app?" value={poolMode} onChange={setPoolMode} options={[{ value: 'new', title: 'Enter its address' }, { value: 'existing', title: 'Use an existing upstream pool' }]} /> : null}
-                {poolMode === 'existing' ? (
-                  <SelectField label="Upstream pool" value={poolId} onChange={setPoolId} options={look.poolOptions} />
-                ) : (
-                  <>
-                    <ListField label="Address of the app" hint="One per line. More than one spreads the load between them. Use the container name when the app runs in the same Docker network." value={upstreams} onChange={setUpstreams} placeholder="http://192.168.1.20:3000" />
-                    <TextField label="Health check path (optional)" hint="A page that answers quickly when the app is well, for example /health. Leave empty to skip regular checks." value={healthPath} onChange={setHealthPath} mono />
-                    {upstreams.some((u) => u.startsWith('https://')) ? <Notice tone="info">Wabby checks the app's certificate. If it uses a private one, add its CA to the pool under Upstreams after this wizard.</Notice> : null}
-                  </>
-                )}
-              </>
-            ) : null}
-            {step === 2 && kind !== 'proxy' ? (
-              <>
-                <RootField value={root} onChange={setRoot} label="Where are the files?" />
-                {kind === 'php' ? (
-                  <>
-                    <Notice tone="info">PHP itself runs in its own container, for example the official php:fpm image. That container must see the same files.</Notice>
-                    <TextField label="Address of PHP-FPM" hint="host:port" value={php.address} onChange={(v) => setPhp({ ...php, address: v })} mono />
-                    <TextField label="The same folder, as the PHP container sees it" value={php.scriptRoot} onChange={(v) => setPhp({ ...php, scriptRoot: v })} mono />
-                  </>
-                ) : root.startsWith(managedRoot) ? <p className="text-[13px] text-muted">The site starts with a simple placeholder page. Upload your files after this wizard.</p> : null}
-              </>
-            ) : null}
-            {step === 3 ? (
-              <>
-                <Choice label="HTTPS" value={https} onChange={setHttps} options={[{ value: 'on', title: 'Use HTTPS', text: 'Recommended for anything reachable from the internet.' }, { value: 'off', title: 'HTTP only', text: 'For a first test, or when another proxy in front already does HTTPS.' }]} />
-                {https === 'on' ? (
-                  <>
-                    <CertFields certMode={site.certMode} acmeChallenge={site.acmeChallenge} dnsProviderId={site.dnsProviderId} keyType={site.keyType} domains={site.domains} suggest onChange={(p) => patch(p as Partial<Site>)} />
-                    {site.certMode === 'auto' ? <Notice tone="info">Until the certificate arrives, visitors see a certificate warning.</Notice> : null}
-                  </>
-                ) : null}
-              </>
-            ) : null}
-            {step === 4 ? (
-              <>
-                <SelectField label="Security profile" hint="Monitor only records what it would block. Start there for an app you do not know well, then switch to Balanced." value={site.profileId} onChange={(v) => patch({ profileId: v })} options={look.profileOptions('None')} />
-                <SelectField label="Sign-in protection" hint="Asks for a password before anything of this website is shown. Create policies under Protect, Sign-in protection." value={site.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />
-              </>
-            ) : null}
-            {step === 5 ? (
-              <>
-                <DefList
-                  items={[
-                    ['Name', site.name],
-                    ['Domains', <span className="font-mono text-[13px]">{site.domains.join(', ')}</span>],
-                    ['Does', describeRoute(buildRoutes(poolMode === 'existing' ? poolId : '')[0], (id) => (id ? look.poolName(id) : upstreams.join(', ')))],
-                    ['HTTPS', https === 'on' ? `${({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[site.certMode]}` : 'Off'],
-                    ['Security profile', site.profileId ? look.profileName(site.profileId) : 'None'],
-                    ['Address', <span className="font-mono text-[13px]">{siteAddress(firstDomain, https === 'on', about.data)}</span>],
+      <PageHeader title={preset ? 'New reverse proxy' : 'New website'} crumbs={[{ label: preset ? 'Reverse proxies' : 'Websites', to: preset ? '/routes' : '/sites' }, { label: 'New' }]} description="Save a draft here, then review and publish it separately." />
+      <div className="grid max-w-[1190px] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_295px]">
+        <Card className="min-w-0 !overflow-visible">
+          <ol className="mb-5 flex gap-6 border-b border-line" aria-label="Steps">
+            {steps.map((label, i) => (
+              <li key={label}>
+                <button type="button" aria-current={i === step ? 'step' : undefined} disabled={busy || i > step} onClick={() => go(i)}
+                  className={cls('flex items-center gap-2 border-b-2 pb-3 text-[13px] font-semibold disabled:cursor-default', i === step ? 'border-primary text-primary-ink' : 'border-transparent text-muted enabled:hover:text-ink')}>
+                  <span className={cls('grid h-6 w-6 place-items-center rounded-full text-xs', i === step ? 'bg-primary text-white' : 'bg-raised')}>{i < step ? <Check size={13}/> : i+1}</span>{label}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <FormErrors error={error}>
+            <div className="space-y-4">
+              {step === 0 && !preset ? (
+                <Choice
+                  label="What should this website do?"
+                  value={kind}
+                  onChange={(v) => (setKind(v), patch({ type: v === 'spa' ? 'static' : v }))}
+                  options={[
+                    { value: 'static', icon: FileText, title: 'Serve files', text: 'HTML, images, downloads: a folder served as it is.' },
+                    { value: 'spa', icon: Layers, title: 'Single-page app', text: 'A built React, Vue or similar app; unknown paths go to index.html.' },
+                    { value: 'proxy', icon: Waypoints, title: 'Reverse proxy', text: 'Pass requests on to an app running on this server or another one.' },
+                    { value: 'php', icon: Code2, title: 'PHP', text: 'Run PHP through a separate PHP-FPM container.' },
                   ]}
                 />
-                <Notice tone="info">Creating saves the website to the draft. You then review and publish it; only that makes it live.</Notice>
-              </>
-            ) : null}
-            {local ? <Notice tone="warn">{local}</Notice> : null}
-            <SaveError error={error} />
-            <div className="flex gap-2 border-t border-line pt-4">
-              <Button icon={ArrowLeft} disabled={step === 0} onClick={() => (setLocal(null), setStep(step - 1))}>Back</Button>
-              <div className="flex-1" />
-              <Button onClick={() => navigate(-1)}>Cancel</Button>
-              {step < steps.length - 1 ? <Button variant="primary" onClick={next}>Next <ArrowRight size={16} aria-hidden /></Button> : <Button variant="primary" icon={Check} busy={busy} onClick={create}>Create website</Button>}
+              ) : null}
+              {step === 0 ? (
+                <>
+                  <div className="grid items-start gap-4 xl:grid-cols-2">
+                    <ListField label="Domains" name="domains" hint="Press Enter or comma to add another domain." value={site.domains} normalize={hostOnly} onChange={(domains) => {
+                      const suggested = domains[0]?.replace(/^\*\./, '').split('.')[0] ?? ''
+                      patch({ domains, ...(!nameEdited && { name: suggested.charAt(0).toUpperCase() + suggested.slice(1) }) })
+                    }} placeholder="example.com" />
+                    <TextField label="Name" name="name" hint="Shown in the console only." value={site.name} onChange={(v) => { setNameEdited(true); patch({ name: v }) }} placeholder="My blog" />
+                  </div>
+                </>
+              ) : null}
+              {step === 0 && kind === 'proxy' ? (
+                <>
+                  {look.pools.length > 0 ? <Segmented label="Where is the app?" value={poolMode} onChange={setPoolMode} options={[{ value: 'new', label: 'Enter an address' }, { value: 'existing', label: 'Use an upstream pool' }]} /> : null}
+                  {poolMode === 'existing' ? (
+                    <SelectField label="Upstream pool" value={poolId} onChange={setPoolId} options={look.poolOptions} />
+                  ) : (
+                    <>
+                      <ListField label="Address of the app" hint="One per line. More than one spreads the load between them. Use the container name when the app runs in the same Docker network." value={upstreams} onChange={setUpstreams} placeholder="http://192.168.1.20:3000" />
+                      <details><summary>Health check {healthPath && "· " + healthPath}</summary><TextField label="Health check path (optional)" hint="A page that answers quickly when the app is well, for example /health. Leave empty to skip regular checks." value={healthPath} onChange={setHealthPath} mono /></details>
+                      {upstreams.some((u) => u.startsWith('https://')) ? <Notice tone="info">Wabby checks the app's certificate. If it uses a private one, add its CA to the pool under Upstreams after this wizard.</Notice> : null}
+                    </>
+                  )}
+                </>
+              ) : null}
+              {step === 0 && kind !== 'proxy' ? (
+                <>
+                  <RootField value={root} onChange={setRoot} label="Where are the files?" />
+                  {kind === 'php' ? (
+                    <>
+                      <Notice tone="info">PHP itself runs in its own container, for example the official php:fpm image. That container must see the same files.</Notice>
+                      <TextField label="Address of PHP-FPM" hint="host:port" value={php.address} onChange={(v) => setPhp({ ...php, address: v })} mono />
+                      <TextField label="The same folder, as the PHP container sees it" value={php.scriptRoot} onChange={(v) => setPhp({ ...php, scriptRoot: v })} mono />
+                    </>
+                  ) : root.startsWith(managedRoot) ? <p className="text-[13px] text-muted">The site starts with a simple placeholder page. Upload your files after this wizard.</p> : null}
+                </>
+              ) : null}
+              {step === 1 ? (
+                <>
+                  <div>
+                    <h2 className="mb-3 text-lg font-semibold">Connection</h2>
+                    <Segmented label="HTTPS" value={https} onChange={setHttps} options={[{ value: 'on', label: 'HTTPS' }, { value: 'off', label: 'HTTP only' }]} />
+                    {https === 'off' && <p className="mt-2 text-[13px] text-muted">Choose HTTPS for public websites. Use HTTP for testing or behind a proxy that handles HTTPS.</p>}
+                  </div>
+                  {https === 'on' ? (
+                    <>
+                      <CertFields certMode={site.certMode} acmeChallenge={site.acmeChallenge} dnsProviderId={site.dnsProviderId} keyType={site.keyType} domains={site.domains} suggest onChange={(p) => patch(p as Partial<Site>)} />
+                      {site.certMode === 'auto' ? <Notice tone="info">Until the certificate arrives, visitors see a certificate warning.</Notice> : null}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {step === 1 ? (
+                <>
+                  <h2 className="border-t border-line pt-4 text-lg font-semibold">Access and protection</h2>
+                  <SelectField label="Security profile" hint="Monitor only records what it would block. Start there for an app you do not know well, then switch to Balanced." value={site.profileId} onChange={(v) => patch({ profileId: v })} options={look.profileOptions('None')} />
+                  <SelectField label="Sign-in protection" hint="Asks for a password before anything of this website is shown. Create policies under Security → Sign-in protection." value={site.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />
+                </>
+              ) : null}
+              {step === 2 ? (
+                <>
+                  <DefList
+                    items={[
+                      ['Name', site.name],
+                      ['Domains', <span className="font-mono text-[13px]">{site.domains.join(', ')}</span>],
+                      ['Destination', describeRoute(buildRoutes(poolMode === 'existing' ? poolId : '')[0], (id) => (id ? look.poolName(id) : upstreams.join(', ')))],
+                      ['HTTPS', https === 'on' ? `${({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[site.certMode]}` : 'Off'],
+                      ['Security profile', site.profileId ? look.profileName(site.profileId) : 'None'],
+                      ['Sign-in', policy],
+                      ['Address', <span className="font-mono text-[13px]">{siteAddress(firstDomain, https === 'on', about.data)}</span>],
+                    ]}
+                  />
+                  <div className="flex gap-2"><Button small onClick={() => go(0)}>Edit website</Button><Button small onClick={() => go(1)}>Edit HTTPS &amp; access</Button></div>
+                  <Notice tone="info">Creating saves the website to the draft. You then review and publish it; only that makes it live.</Notice>
+                </>
+              ) : null}
+              {!!(local || error) && <div id="wizard-problem" role="alert">
+                {local && <Notice tone="warn">{local}</Notice>}
+                <SaveError error={error} />
+              </div>}
+              <div className="sticky bottom-0 z-10 flex gap-2 border-t border-line bg-surface py-3">
+                <Button icon={ArrowLeft} disabled={step === 0 || busy} onClick={() => go(step - 1)}>Back</Button>
+                <div className="flex-1" />
+                <Button disabled={busy} onClick={() => navigate(-1)}>Cancel</Button>
+                {step < steps.length - 1 ? <Button variant="primary" onClick={() => go(step + 1)}>{step === 0 ? 'Continue' : 'Review website'} <ArrowRight size={16} aria-hidden /></Button> : <Button variant="primary" icon={Check} busy={busy} onClick={create}>Save as draft</Button>}
+              </div>
             </div>
-          </div>
-        </FormErrors>
-      </Card>
+          </FormErrors>
+        </Card>
+        <Card className="min-w-0 lg:sticky lg:top-5" title="Website summary">
+          <dl className="space-y-3">
+            {summary.map(([k,v]) => <div key={k}><dt className="text-[12px] text-muted">{k}</dt><dd className="mt-0.5 font-medium [overflow-wrap:anywhere]">{v || '—'}</dd></div>)}
+          </dl>
+          <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">Point your DNS records to this server before opening the website.</p>
+        </Card>
+      </div>
     </>
   )
 }

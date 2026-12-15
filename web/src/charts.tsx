@@ -13,7 +13,7 @@ function css(name: string) {
 }
 
 // One colour means one thing on every chart: blue is traffic, red is blocked, amber is trouble.
-export const hues = { primary: '#3b82f6', accent: '#22b8f0', ok: '#22c55e', warn: '#f59e0b', bad: '#ef4444', violet: '#a78bfa', muted: '#8492b4' } as const
+export const hues = { primary: '#528afa', accent: '#239fae', ok: '#23a479', warn: '#d79229', bad: '#e45b64', violet: '#a78bfa', muted: '#858994' } as const
 export type Hue = keyof typeof hues
 
 export function palette() {

@@ -15,7 +15,8 @@ export default function InternalCA() {
             {(d) => (
               <div className="space-y-4">
                 <DefList items={[['Valid until', fmtDate(d.notAfter)], ['Fingerprint (SHA-256)', <Code>{d.fingerprint}</Code>], ['Leaf certificates', 'Valid 90 days, renewed automatically before they expire']]} />
-                <Code block>{d.pem.trim()}</Code>
+                <div className="flex flex-wrap gap-3"><CopyButton text={d.fingerprint} label="Copy fingerprint" /></div>
+                <details><summary>View PEM certificate</summary><Code block>{d.pem.trim()}</Code></details>
                 <CopyButton text={d.pem} label="Copy certificate" />
               </div>
             )}

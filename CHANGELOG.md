@@ -12,7 +12,16 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-**A calmer console.** Nothing to do before updating.
+## 0.9.0 (2026-12-15)
+
+**A calmer console, and a header per CDN.** Nothing to do before updating.
+
+- New, Settings, Engine and network: "CDNs with a header of their own". When websites on one server sit behind
+  different CDNs, add each CDN with its address ranges and the header it gives the visitor's address in, for
+  example `CF-Connecting-IP` for Cloudflare and `CDN-SRC-IP` for CDNetworks. Wabby reads each request with the
+  header of the CDN it comes from, and removes the other CDNs' headers before the request reaches your app.
+  Your trusted proxy addresses and header keep working as before. Asked for in
+  [#7](https://github.com/Fahed-Alhammadi/Wabby/issues/7). Not yet run behind a real CDN.
 
 - Changed, look: the console has a neutral Graphite (dark) and Light theme with the Inter typeface. Your
   Appearance choice (Same as this device, Graphite or Light) is kept.

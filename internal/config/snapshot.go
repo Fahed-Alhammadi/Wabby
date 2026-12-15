@@ -42,23 +42,38 @@ type Snapshot struct {
 	Streams        []Stream          `json:"streams"`
 }
 
+// ProxyGroup is one CDN or proxy in front of Wabby: the addresses it connects from and the
+// header in which it gives the visitor's address. An empty Header means X-Forwarded-For.
+type ProxyGroup struct {
+	Name   string   `json:"name,omitempty"`
+	Ranges []string `json:"ranges"`
+	Header string   `json:"header,omitempty"`
+}
+
+// MaxProxyGroups is how many CDNs or proxies with a header of their own can be configured.
+const MaxProxyGroups = 32
+
 // Global holds settings that apply to every listener and site.
 type Global struct {
 	TrustedProxies []string `json:"trustedProxies"`
 	// ClientIPHeader names the header in which a trusted proxy gives the visitor's address, for
 	// example CF-Connecting-IP. Empty means X-Forwarded-For.
-	ClientIPHeader       string    `json:"clientIPHeader,omitempty"`
-	HTTP3                bool      `json:"http3"`
-	MaxHeaderBytes       int       `json:"maxHeaderBytes"`
-	ReadHeaderTimeoutSec int       `json:"readHeaderTimeoutSec"`
-	IdleTimeoutSec       int       `json:"idleTimeoutSec"`
-	MaxConnections       int       `json:"maxConnections"`
-	DefaultMaxBodyBytes  int64     `json:"defaultMaxBodyBytes"`
-	CacheBytes           int64     `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
-	AccessLog            AccessLog `json:"accessLog"`
-	BotLists             BotLists  `json:"botLists"`
-	GeoIPFile            string    `json:"geoipFile,omitempty"`
-	CrowdSec             *CrowdSec `json:"crowdsec,omitempty"`
+	ClientIPHeader string `json:"clientIPHeader,omitempty"`
+	// Proxies are CDNs or other proxies that give the visitor's address in a header of their
+	// own. Their ranges are trusted like TrustedProxies, and a request that comes from one of them
+	// is read with that group's header. TrustedProxies and ClientIPHeader cover every other proxy.
+	Proxies              []ProxyGroup `json:"proxies,omitempty"`
+	HTTP3                bool         `json:"http3"`
+	MaxHeaderBytes       int          `json:"maxHeaderBytes"`
+	ReadHeaderTimeoutSec int          `json:"readHeaderTimeoutSec"`
+	IdleTimeoutSec       int          `json:"idleTimeoutSec"`
+	MaxConnections       int          `json:"maxConnections"`
+	DefaultMaxBodyBytes  int64        `json:"defaultMaxBodyBytes"`
+	CacheBytes           int64        `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
+	AccessLog            AccessLog    `json:"accessLog"`
+	BotLists             BotLists     `json:"botLists"`
+	GeoIPFile            string       `json:"geoipFile,omitempty"`
+	CrowdSec             *CrowdSec    `json:"crowdsec,omitempty"`
 	// ErrorPage is used for requests that belong to no site (an unknown host name).
 	ErrorPage *ErrorPage `json:"errorPage,omitempty"`
 }

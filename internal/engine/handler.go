@@ -27,11 +27,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	info := &reqInfo{HTTPS: r.TLS != nil}
-	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted, rt.clientHeader)
-	// From anyone else the header is a claim of the visitor. It is not passed on to the app,
-	// which may believe it.
-	if rt.clientHeader != "" && !info.PeerTrusted {
-		r.Header.Del(rt.clientHeader)
+	header := rt.headerFor(peerAddr(r.RemoteAddr))
+	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted, header)
+	// Only the header of the proxy that sent the request is passed on. From anyone else, and
+	// the headers of other CDNs, it is a claim of the visitor that the app may believe.
+	for _, h := range rt.headers {
+		if !info.PeerTrusted || h != header {
+			r.Header.Del(h)
+		}
 	}
 	if id := r.Header.Get("X-Request-ID"); info.PeerTrusted && validRequestID(id) {
 		info.ID = id

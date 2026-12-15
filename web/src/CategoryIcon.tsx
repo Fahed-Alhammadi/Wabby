@@ -2,6 +2,9 @@ import {
   Activity, Archive, ArchiveRestore, BarChart3, Bell, BellRing, BookOpen, Cpu, Database,
   Fingerprint, GitBranch, Globe, Globe2, HeartPulse, Info, KeyRound, LayoutDashboard,
   Lock, LogIn, Radio, ScrollText, Send, Server, ShieldAlert, ShieldCheck, Smartphone, Users,
+  AppWindow, Ban, Bot, Cable, ChartPie, CodeXml, FileText, Gauge, History, Layers, Link2, ListChecks,
+  ListOrdered, MemoryStick, MonitorSmartphone, Network, Plug, ServerCrash, ShieldX, Timer, Trash2,
+  UserRound, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -17,6 +20,14 @@ const tones = new Map<LucideIcon, Tone>([
   [Database, 'teal'], [ScrollText, 'teal'], [Activity, 'teal'], [Fingerprint, 'teal'],
   [Archive, 'indigo'], [ArchiveRestore, 'indigo'], [Info, 'indigo'], [GitBranch, 'indigo'],
   [Smartphone, 'blue'], [Radio, 'blue'],
+  // Figures and cards on Insights, Shield, Health and a website's page. The same meaning keeps
+  // the same icon and colour everywhere (Blocked is always ShieldX, Data sent always Send).
+  [ShieldX, 'red'], [Ban, 'red'], [ServerCrash, 'red'], [Trash2, 'red'],
+  [Timer, 'amber'], [Gauge, 'amber'], [Bot, 'orange'],
+  [ListChecks, 'blue'], [ChartPie, 'blue'], [ListOrdered, 'indigo'], [Layers, 'indigo'],
+  [Network, 'cyan'], [Link2, 'cyan'], [Waypoints, 'cyan'], [FileText, 'teal'], [AppWindow, 'purple'],
+  [Cable, 'purple'], [Plug, 'purple'], [MemoryStick, 'blue'], [History, 'indigo'],
+  [MonitorSmartphone, 'green'], [CodeXml, 'slate'], [UserRound, 'purple'],
 ])
 
 export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: LucideIcon; tone?: Tone; variant?: 'tile' | 'metric' | 'glyph' | 'nav' | 'subnav' }) {

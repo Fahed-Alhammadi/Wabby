@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Ban, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react'
+import { ArrowRight, Ban, FileText, Globe2, Layers, ListOrdered, Network, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react'
 import { get } from '../api'
 import type { Profile, Site } from '../api'
 import { SecurityChart } from '../charts'
@@ -39,16 +39,16 @@ export default function Security() {
         <Card title="Events over time" icon={ShieldAlert} actions={<Link to={"/security/events?hours=" + hours} className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">All events <ArrowRight size={14} aria-hidden /></Link>}>
           <Load q={q}>{(d) => (d.total === 0 ? <p className="py-10 text-center text-muted">No security events in this period.</p> : <SecurityChart series={d.series} step={d.step} />)}</Load>
         </Card>
-        <Card title="By kind"><Load q={q}>{(d) => <TopList items={d.types} total={d.total} label={(k) => eventTypeLabel[k] ?? k} format={fmtNum} />}</Load></Card>
+        <Card title="By kind" icon={Layers}><Load q={q}>{(d) => <TopList items={d.types} total={d.total} label={(k) => eventTypeLabel[k] ?? k} format={fmtNum} />}</Load></Card>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Card title="Rules that matched most"><Load q={q}>{(d) => <TopList items={d.rules} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?hours=${hours}&rule=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
-        <Card title="Addresses"><Load q={q}>{(d) => <TopList items={d.clients} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?hours=${hours}&ip=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
-        <Card title="Paths"><Load q={q}>{(d) => <TopList items={d.paths} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
-        <Card title="Countries"><Load q={q}>{(d) => <TopList items={d.countries} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data. Install a country database under Security profiles, Countries." />}</Load></Card>
+        <Card title="Rules that matched most" icon={ListOrdered}><Load q={q}>{(d) => <TopList items={d.rules} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?hours=${hours}&rule=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
+        <Card title="Addresses" icon={Network}><Load q={q}>{(d) => <TopList items={d.clients} format={fmtNum} label={(k) => <Link className="font-mono text-[13px] hover:underline" to={`/security/events?hours=${hours}&ip=${encodeURIComponent(k)}`}>{k}</Link>} />}</Load></Card>
+        <Card title="Paths" icon={FileText}><Load q={q}>{(d) => <TopList items={d.paths} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
+        <Card title="Countries" icon={Globe2}><Load q={q}>{(d) => <TopList items={d.countries} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data. Install a country database under Security profiles, Countries." />}</Load></Card>
       </div>
       </>}
-      <Card title="Protection per website" pad={false} className="mt-4">
+      <Card title="Protection per website" icon={ShieldCheck} pad={false} className="mt-4">
         <Load q={sites}>
           {(rows) => (
             <DataTable

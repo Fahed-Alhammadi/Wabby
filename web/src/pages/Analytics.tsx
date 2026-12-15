@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { AppWindow, BarChart3, ChartPie, Download, FileText, Globe, Globe2, Link2, ListChecks, Network, Send, ServerCrash, ShieldX, Timer, Users, Waypoints } from 'lucide-react'
 import { get, qs } from '../api'
 import type { Site, Summary } from '../api'
 import { BandwidthChart, Donut, LatencyChart, Sparkline, StatusChart, TrafficChart } from '../charts'
@@ -47,28 +47,28 @@ export default function Analytics() {
         </>}
       />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Metric label="Requests" value={t ? fmtNum(t.requests) : '—'} hint={q.data ? <Trend now={t!.requests} before={q.data.previous.requests} /> : undefined} chart={shape('requests')} />
-        <Metric label="Visitors (estimate)" value={t ? fmtNum(t.visitors) : '—'} hint="Distinct addresses" />
-        <Metric label="Data sent" value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} chart={shape('bytesOut')} />
-        <Metric label="Server errors" value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} chart={shape('s5')} />
-        <Metric label="Typical response" value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} chart={shape('p50Ms')} />
-        <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} chart={shape('blocked')} />
+        <Metric label="Requests" icon={BarChart3} value={t ? fmtNum(t.requests) : '—'} hint={q.data ? <Trend now={t!.requests} before={q.data.previous.requests} /> : undefined} chart={shape('requests')} />
+        <Metric label="Visitors (estimate)" icon={Users} value={t ? fmtNum(t.visitors) : '—'} hint="Distinct addresses" />
+        <Metric label="Data sent" icon={Send} value={t ? fmtBytes(t.bytesOut) : '—'} hint={q.data ? <Trend now={t!.bytesOut} before={q.data.previous.bytesOut} /> : undefined} chart={shape('bytesOut')} />
+        <Metric label="Server errors" icon={ServerCrash} value={t ? fmtPct(t.errorRate) : '—'} tone={t && t.errorRate > 5 ? 'bad' : undefined} hint={t ? `${fmtNum(t.status['5xx'])} responses` : undefined} chart={shape('s5')} />
+        <Metric label="Typical response" icon={Timer} value={t ? fmtMs(t.p50Ms) : '—'} hint={t ? `95% under ${fmtMs(t.p95Ms)}` : undefined} chart={shape('p50Ms')} />
+        <Metric label="Blocked" icon={ShieldX} value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} chart={shape('blocked')} />
       </div>
       <Load q={q}>
         {(d) => d.total.requests === 0 ? <Card className="mt-4"><div className="flex items-center justify-between gap-4 py-3"><span className="text-muted">No requests in this period.</span>{logsLink}</div></Card> : (
           <>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
-              <Card title="Requests" actions={logsLink}><TrafficChart series={d.series} step={d.step} /></Card>
-              <Card title="Responses by status"><StatusChart series={d.series} step={d.step} /></Card>
-              <Card title="Data transferred"><BandwidthChart series={d.series} step={d.step} /></Card>
-              <Card title="Response time"><LatencyChart series={d.series} step={d.step} /></Card>
+              <Card title="Requests" icon={BarChart3} actions={logsLink}><TrafficChart series={d.series} step={d.step} /></Card>
+              <Card title="Responses by status" icon={ListChecks}><StatusChart series={d.series} step={d.step} /></Card>
+              <Card title="Data transferred" icon={Send}><BandwidthChart series={d.series} step={d.step} /></Card>
+              <Card title="Response time" icon={Timer}><LatencyChart series={d.series} step={d.step} /></Card>
             </div>
             <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-              <Card title="Status classes">
+              <Card title="Status classes" icon={ChartPie}>
                 <Donut label="succeeded" center={fmtPct(d.total.requests ? (d.total.status['2xx'] / d.total.requests) * 100 : 0, 0)} parts={[{ name: '2xx Success', value: d.total.status['2xx'], color: 'ok' }, { name: '3xx Redirect', value: d.total.status['3xx'], color: 'accent' }, { name: '4xx Client error', value: d.total.status['4xx'], color: 'warn' }, { name: '5xx Server error', value: d.total.status['5xx'], color: 'bad' }]} />
               </Card>
               {site ? (
-                <Card title="Routes of this website" pad={false} actions={<Link to={`/sites/${site}#routes`} className="text-primary-ink">View routes →</Link>}>
+                <Card title="Routes of this website" icon={Waypoints} pad={false} actions={<Link to={`/sites/${site}#routes`} className="text-primary-ink">View routes →</Link>}>
                   <Load q={routes}>
                     {(rows) => <DataTable rows={rows} search={rows.length > 5 ? r => routeLabel(r.id) : undefined} searchHint="Search routes" rowKey={(r) => r.id} empty={<p className="p-8 text-center text-muted">No data.</p>} columns={[
                       { key: 'r', header: 'Route', cell: (r) => routeLabel(r.id) },
@@ -80,7 +80,7 @@ export default function Analytics() {
                   </Load>
                 </Card>
               ) : (
-                <Card title="Websites" pad={false}>
+                <Card title="Websites" icon={Globe} pad={false}>
                   <DataTable rows={d.sites} search={d.sites.length > 5 ? r => r.name : undefined} searchHint="Search websites" rowKey={(r) => r.id || 'unknown'} columns={[
                     { key: 's', header: 'Website', cell: (r) => (r.id ? <button type="button" className="font-medium hover:underline" onClick={() => setSite(r.id)}>{r.name}</button> : <span className="text-muted">{r.name}</span>) },
                     { key: 'n', header: 'Requests', align: 'right', sort: (r) => r.requests, cell: (r) => fmtNum(r.requests) },
@@ -99,11 +99,11 @@ export default function Analytics() {
       <p className="mb-3 text-[13px] text-muted">{recent.data ? `Breakdown of the last ${fmtNum(recent.data.sample)} requests the engine still holds in memory. These details are not kept long term.` : 'A breakdown of the latest requests held in the engine’s memory.'}</p>
       {recent.error ? <Card><p className="py-6 text-center text-muted">The engine is not reachable, so there is no recent sample.</p></Card> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Card title="Pages"><Load q={recent}>{(r) => <TopList items={r.paths} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
-          <Card title="Clients"><Load q={recent}>{(r) => <TopList items={r.clients} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
-          <Card title="Browsers and tools"><Load q={recent}>{(r) => <TopList items={r.userAgents} format={fmtNum} />}</Load></Card>
-          <Card title="Countries"><Load q={recent}>{(r) => <TopList items={r.countries} total={r.sample} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data yet. Country lookup is set under Security profiles, Countries." />}</Load></Card>
-          <Card title="Referrers" className="md:col-span-2 xl:col-span-4"><Load q={recent}>{(r) => <TopList items={r.referers} format={fmtNum} empty="No referrers. Browsers send one only when a visitor follows a link from another site." />}</Load></Card>
+          <Card title="Pages" icon={FileText}><Load q={recent}>{(r) => <TopList items={r.paths} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
+          <Card title="Clients" icon={Network}><Load q={recent}>{(r) => <TopList items={r.clients} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
+          <Card title="Browsers and tools" icon={AppWindow}><Load q={recent}>{(r) => <TopList items={r.userAgents} format={fmtNum} />}</Load></Card>
+          <Card title="Countries" icon={Globe2}><Load q={recent}>{(r) => <TopList items={r.countries} total={r.sample} format={fmtNum} label={(k) => <Country code={k} />} empty="No country data yet. Country lookup is set under Security profiles, Countries." />}</Load></Card>
+          <Card title="Referrers" icon={Link2} className="md:col-span-2 xl:col-span-4"><Load q={recent}>{(r) => <TopList items={r.referers} format={fmtNum} empty="No referrers. Browsers send one only when a visitor follows a link from another site." />}</Load></Card>
         </div>
       )}
     </>

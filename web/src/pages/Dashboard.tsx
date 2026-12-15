@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Activity, AlertTriangle, ArrowRight, BarChart3, ChevronRight, Cpu, Globe, Globe2, Lock, Plus, Send, Server, ShieldCheck, Waypoints } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowRight, BarChart3, ChevronRight, Cpu, Globe, Globe2, Lock, Plus, Send, Server, ShieldCheck, ShieldX, Waypoints } from 'lucide-react'
 import { get } from '../api'
 import type { Certificate, SecEvent, Site, Summary } from '../api'
 import { Donut, Sparkline, TrafficChart } from '../charts'
@@ -177,7 +177,7 @@ export default function Dashboard() {
         stages={[
           { to: '/analytics', icon: BarChart3, title: 'Requests', value: t ? fmtCompact(t.requests) : '—', hint: overview.data ? <Trend now={t!.requests} before={overview.data.previous.requests} /> : undefined, spark: lastHours('requests'), hue: 'primary' },
           { to: '/certificates', icon: Lock, title: 'Certificates', value: certs.data ? certs.data.length : '—', tone: certProblems ? 'warn' : certs.data?.length ? 'ok' : undefined, hint: certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined },
-          { to: '/security', icon: ShieldCheck, title: 'Blocked', value: t ? fmtCompact(t.blocked) : '—', hint: overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined, spark: lastHours('blocked'), hue: 'bad' },
+          { to: '/security', icon: ShieldX, title: 'Blocked', value: t ? fmtCompact(t.blocked) : '—', hint: overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined, spark: lastHours('blocked'), hue: 'bad' },
           { to: '/sites', icon: Globe, title: 'Websites', value: sites.data ? sites.data.length : '—', hint: sites.data ? `${enabled.length} enabled · ${enabled.filter(s => s.data.maintenance?.enabled).length} maintenance` : undefined },
           { to: '/health', icon: Server, title: 'Upstreams', value: st ? `${healthy} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length && healthy === ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : healthy === ups.length ? 'All reachable' : 'Unchecked or draining') : 'Engine offline' },
           { to: '/analytics', icon: Send, title: 'Data sent', value: t ? fmtBytes(t.bytesOut) : '—', hint: t ? `${fmtCompact(t.visitors)} visitor${t.visitors === 1 ? '' : 's'} (estimate)` : undefined, spark: lastHours('bytesOut'), hue: 'accent' },

@@ -12,6 +12,14 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+### Changed
+
+- Every page now uses the same figure tiles and card headings as the Dashboard. Shield overview,
+  Insights, Health checks and a website's Overview had tiles with a small grey icon or none; they now
+  have the coloured icon tile. Every card with a title has an icon too.
+- One meaning, one icon: "Blocked" is the same crossed shield everywhere, and "Data sent" the same
+  paper plane.
+
 ### Fixed
 
 - Turning off the checks of a server that was down no longer leaves it down. For 30 seconds after a

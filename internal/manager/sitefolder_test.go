@@ -2,6 +2,7 @@ package manager
 
 import (
 	"bytes"
+	"context"
 	"mime/multipart"
 	"os"
 	"path/filepath"
@@ -114,10 +115,11 @@ func TestSiteFolders(t *testing.T) {
 		t.Errorf("renaming moved the files: %v", dirNames(sites))
 	}
 
-	// Deleting with its files removes the folder and frees the name.
+	// Deleting with its files removes the folder once that is published, and frees the name.
 	if code, raw, _ := r.do("DELETE", "/sites/"+blog+"?deleteFiles=1", nil); code/100 != 2 {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
+	r.publish()
 	if exists("my-blog") {
 		t.Errorf("the folder is still there after deleting the website with its files")
 	}
@@ -165,4 +167,81 @@ func dirNames(dir string) []string {
 		out = append(out, e.Name())
 	}
 	return out
+}
+
+// A published website deleted with its files keeps its folder until the deletion is published,
+// since the running configuration still serves it. Kept files stay after publishing.
+func TestDeletedSiteFolderGoesOnPublish(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(r.opt.SitesDir, name))
+		return err == nil
+	}
+	gone := r.create("sites", staticSite("Gone", "gone.test"))
+	kept := r.create("sites", staticSite("Kept", "kept.test"))
+	r.publish()
+	if !exists("gone") || !exists("kept") {
+		t.Fatalf("folders missing after publishing")
+	}
+
+	r.call("DELETE", "/sites/"+gone+"?deleteFiles=1", nil, nil)
+	r.call("DELETE", "/sites/"+kept, nil, nil)
+	if !exists("gone") {
+		t.Errorf("the folder went before the deletion was published, while the website still runs")
+	}
+	// Housekeeping before publishing leaves it too.
+	r.m.removeDeletedSiteFolders(context.Background())
+	if !exists("gone") {
+		t.Errorf("housekeeping removed the folder of a website that still runs")
+	}
+
+	r.publish()
+	if exists("gone") {
+		t.Errorf("the folder is still there after publishing the deletion")
+	}
+	if !exists("kept") {
+		t.Errorf("files the person chose to keep were removed")
+	}
+	var n int
+	r.m.db.QueryRow("SELECT COUNT(*) FROM releases WHERE site_id = ?", gone).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d versions of the deleted website are still listed", n)
+	}
+
+	// Deleted with files, then the draft discarded: the website is back, and so are its files.
+	back := r.create("sites", staticSite("Back", "back.test"))
+	r.publish()
+	r.call("DELETE", "/sites/"+back+"?deleteFiles=1", nil, nil)
+	r.call("POST", "/config/discard", nil, nil)
+	r.publish()
+	r.m.removeDeletedSiteFolders(context.Background())
+	if !exists("back") {
+		t.Errorf("a discarded deletion still removed the folder")
+	}
+}
+
+// An edited starter page is the owner's content: the first upload then becomes version 2 and
+// waits, as every later one does.
+func TestEditedStarterPageStays(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	id := r.create("sites", staticSite("Mine", "mine.test"))
+	r.publish()
+	base := "/sites/" + id
+	if code, raw, _ := r.do("PUT", base+"/files/content?path=index.html", []byte("<h1>my own page</h1>")); code != 204 {
+		t.Fatalf("edit: %d %s", code, raw)
+	}
+	var rel struct {
+		Number          int
+		Active          bool
+		ReplacedStarter bool
+	}
+	r.call("POST", base+"/releases", zipOf(map[string]string{"index.html": "<h1>new</h1>"}), &rel)
+	if rel.Number != 2 || rel.Active || rel.ReplacedStarter {
+		t.Errorf("upload after an edit: %+v", rel)
+	}
+	if _, body := r.edge("GET", "http://mine.test/"); body != "<h1>my own page</h1>" {
+		t.Errorf("the edited page was replaced: %q", body)
+	}
 }

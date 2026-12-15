@@ -833,7 +833,7 @@ export function Releases({ siteId }: { siteId: string }) {
     setProgress(0)
     try {
       const r = await upload('POST', base + qs({ note: note || f.name }), f, setProgress)
-      toast(`Version ${r.number} uploaded. Make it live when you are ready.`)
+      toast(r.replacedStarter ? `Version 1 uploaded in place of the starter page. It is live.` : r.active ? `Version ${r.number} uploaded and live.` : `Version ${r.number} uploaded. Make it live when you are ready.`)
       setNote('')
       refresh()
     } catch (e) {

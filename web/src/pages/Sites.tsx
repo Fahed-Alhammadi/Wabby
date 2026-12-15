@@ -28,7 +28,7 @@ export default function Sites() {
   const [status, setStatus] = useState('')
   const stateOf = (site: Site) => !site.enabled ? 'Disabled' : site.maintenance?.enabled ? 'Maintenance' : 'Enabled'
   const [remove, setRemove] = useState<Res<Site> | null>(null)
-  const [withFiles, setWithFiles] = useState(false)
+  const [withFiles, setWithFiles] = useState(true)
   const req = new Map(overview.data?.sites.map((s) => [s.id, s.requests]))
   const profileName = (id: string | undefined) => (id ? (profiles.data?.find((p) => p.id === id)?.name ?? id) : '')
   const profileOptions = [{ value: '', label: 'None', hint: 'No firewall, rate limits or bot rules' }, ...(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name }))]
@@ -77,7 +77,7 @@ export default function Sites() {
                       { label: 'Insights', icon: BarChart3, onClick: () => navigate('/analytics?site=' + encodeURIComponent(r.id)) },
                       { label: 'Access logs', icon: ScrollText, onClick: () => navigate('/logs?site=' + encodeURIComponent(r.id)) },
                       { label: r.data.enabled ? 'Disable' : 'Enable', icon: Power, onClick: () => save.mutate({ id: r.id, version: r.version, data: { ...r.data, enabled: !r.data.enabled } }, { onSuccess: () => toast(`${r.name} will be ${r.data.enabled ? 'disabled' : 'enabled'} when you publish.`), onError: (e) => toast(errText(e), 'bad') }) },
-                      { label: 'Delete', icon: Trash2, danger: true, onClick: () => (setWithFiles(false), setRemove(r)) },
+                      { label: 'Delete', icon: Trash2, danger: true, onClick: () => (setWithFiles(true), setRemove(r)) },
                     ]} />
                   ) : null,
                 },
@@ -89,7 +89,7 @@ export default function Sites() {
       <DeleteDialog kind="sites" item={remove} noun="website" onClose={() => setRemove(null)} query={withFiles ? '?deleteFiles=1' : ''}>
         <div className="space-y-3">
           <p>The website stops answering for {remove?.data.domains.join(', ')} once you publish. Its certificates stay under Certificates until you delete them there.</p>
-          <Toggle label="Also delete the site's files and releases" hint="Files in the folder Wabby keeps for this site are removed at once and cannot be brought back." checked={withFiles} onChange={setWithFiles} />
+          <Toggle label="Also delete its files and versions" hint="Its folder in the sites folder is removed when you publish the deletion, with every version in it. It cannot be brought back. Off: the folder stays." checked={withFiles} onChange={setWithFiles} />
         </div>
       </DeleteDialog>
     </>

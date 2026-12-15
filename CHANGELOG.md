@@ -12,6 +12,17 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **Fixed: a deleted website's folder stayed in the sites folder.** Deleting a website now deletes
+  its files and versions too (a switch, on by default, in both places you can delete a website; the
+  website's own page never offered it before). The folder goes when you publish the deletion, not
+  at once, because the published website still serves it until then. A website that was never
+  published loses it at once. Folders left behind by earlier versions are not touched: remove them
+  by hand.
+- **The first upload is version 1.** A new website starts with Wabby's starter page. The first
+  ZIP you upload or the first Git deploy now takes its place as version 1 and goes live at once,
+  instead of becoming version 2 next to it. If you edited the starter page, your edit stays version 1
+  and the upload becomes version 2, as before.
+
 ## 1.0.0 (2026-12-15)
 
 **Wabby 1.0: data that survives restarts, a cache on disk, a firewall that also checks app answers,

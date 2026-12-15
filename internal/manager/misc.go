@@ -289,6 +289,7 @@ func (m *Manager) housekeeping(ctx context.Context) {
 	m.trimTopLists(ctx)
 	m.scheduledBackup(ctx, st)
 	m.removeUnusedSiteFolders(ctx)
+	m.removeDeletedSiteFolders(ctx)
 }
 
 // openAPI describes every registered endpoint.

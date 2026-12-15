@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -965,12 +964,14 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 			}
 		}
 		m.rulesDirty.Store(true)
-		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
 		if deleteFiles && validID(id) {
-			os.RemoveAll(m.siteDir(id))
-		}
-		// Without its files the folder name is free again; with files kept, so is the link to them.
-		if deleteFiles {
+			// The folder is removed once the deletion is published: until then the running
+			// website still serves it. A website that was never published loses it at once.
+			m.db.ExecContext(ctx, "INSERT INTO site_folders (site_id, folder, remove) VALUES (?, ?, 1) ON CONFLICT (site_id) DO UPDATE SET remove = 1", id, m.siteFolder(id))
+			m.removeDeletedSiteFolders(ctx)
+		} else {
+			// Files kept: the folder stays as it is and its name is free for a new website.
+			m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
 			m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", id)
 		}
 	}

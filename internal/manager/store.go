@@ -108,6 +108,9 @@ var migrations = []string{
 	UPDATE users SET
 		first_name = CASE WHEN instr(name, ' ') > 0 THEN substr(name, 1, instr(name, ' ') - 1) ELSE name END,
 		last_name = CASE WHEN instr(name, ' ') > 0 THEN trim(substr(name, instr(name, ' ') + 1)) ELSE '' END;`,
+	// remove = 1: the website was deleted with its files. Its folder goes once the website is
+	// in neither the draft nor the running configuration. Folders kept until now stay.
+	`ALTER TABLE site_folders ADD COLUMN remove INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

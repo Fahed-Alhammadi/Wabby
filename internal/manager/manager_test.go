@@ -412,6 +412,28 @@ func TestSiteFilesAndReleases(t *testing.T) {
 	r.publish()
 	base := "/sites/" + id
 
+	// The first upload takes the place of the untouched starter page: version 1, live at once.
+	var first struct {
+		Number          int
+		Active          bool
+		ReplacedStarter bool
+	}
+	r.call("POST", base+"/releases?note=v1", zipOf(map[string]string{"index.html": "<h1>version one</h1>"}), &first)
+	if first.Number != 1 || !first.Active || !first.ReplacedStarter {
+		t.Fatalf("first upload: %+v", first)
+	}
+	if _, body := r.edge("GET", "http://shop.test/"); body != "<h1>version one</h1>" {
+		t.Fatalf("the first upload is not live: %q", body)
+	}
+	var list []struct{ Number int }
+	r.call("GET", base+"/releases", nil, &list)
+	if len(list) != 1 {
+		t.Errorf("the starter page is still listed as a version: %+v", list)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(r.m.siteDir(id), "releases")); len(entries) != 1 {
+		t.Errorf("replacing the starter page left %d folders", len(entries))
+	}
+
 	// Upload a ZIP whose content sits in one top folder, as most archives do.
 	z := zipOf(map[string]string{"dist/index.html": "<h1>version two</h1>", "dist/css/site.css": "body{}", "dist/.DS_Store": "x"})
 	var rel struct{ Number int }
@@ -420,7 +442,7 @@ func TestSiteFilesAndReleases(t *testing.T) {
 		t.Fatalf("release number: %d", rel.Number)
 	}
 	// Not live until activated.
-	if _, body := r.edge("GET", "http://shop.test/"); !strings.Contains(body, "Shop is online") {
+	if _, body := r.edge("GET", "http://shop.test/"); body != "<h1>version one</h1>" {
 		t.Errorf("new release went live by itself: %q", body)
 	}
 	r.call("POST", base+"/releases/2/activate", nil, nil)
@@ -432,7 +454,7 @@ func TestSiteFilesAndReleases(t *testing.T) {
 	}
 	// Going back is the same step.
 	r.call("POST", base+"/releases/1/activate", nil, nil)
-	if _, body := r.edge("GET", "http://shop.test/"); !strings.Contains(body, "Shop is online") {
+	if _, body := r.edge("GET", "http://shop.test/"); body != "<h1>version one</h1>" {
 		t.Errorf("after going back: %q", body)
 	}
 	r.fail(409, "DELETE", base+"/releases/1", nil)

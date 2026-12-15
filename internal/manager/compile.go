@@ -417,6 +417,7 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		m.certificateTick(m.ctx)
 	}()
 	m.hub.publish("config", map[string]any{"revision": id})
+	m.removeDeletedSiteFolders(ctx)
 	rev, _ := scanRevision(m.db.QueryRowContext(ctx, "SELECT "+revCols+" FROM revisions WHERE id = ?", id))
 	if rev != nil {
 		rev.Active = true

@@ -39,6 +39,7 @@ function Inner({ site }: { site: Res<Site> }) {
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const [remove, setRemove] = useState(false)
+  const [withFiles, setWithFiles] = useState(true)
   const dirty = JSON.stringify(draft) !== JSON.stringify(site.data)
   const patch = (p: Partial<Site>) => setDraft((d) => ({ ...d, ...p }))
   const store = (data: Site = draft, msg = 'Saved to the draft. Publish to make it live.') => save.mutate({ id: site.id, version: site.version, data }, { onSuccess: () => toast(msg) })
@@ -71,7 +72,7 @@ function Inner({ site }: { site: Res<Site> }) {
             {canWrite && <RowMenu label="Website actions" items={[
               {label: site.data.enabled ? 'Disable' : 'Enable', icon: Power, disabled: dirty || save.isPending, onClick: () => store({ ...site.data, enabled: !site.data.enabled }, 'Change saved to the draft.')},
               ...(cached ? [{label: 'Clear cache', icon: Eraser, disabled: clearCache.isPending, onClick: () => clearCache.mutate()}] : []),
-              {label: 'Delete website', icon: Trash2, danger: true, onClick: () => setRemove(true)},
+              {label: 'Delete website', icon: Trash2, danger: true, onClick: () => (setWithFiles(true), setRemove(true))},
             ]} />}
           </>
         }
@@ -144,8 +145,11 @@ function Inner({ site }: { site: Res<Site> }) {
           </Card>
         </FormErrors>
       ) : null}
-      <DeleteDialog kind="sites" item={remove ? site : null} noun="website" onClose={() => setRemove(false)} onDeleted={() => navigate('/sites')}>
-        The website stops answering for {site.data.domains.join(', ')} once you publish. Its files are kept; delete them from the Websites list if you want them gone too.
+      <DeleteDialog kind="sites" item={remove ? site : null} noun="website" onClose={() => setRemove(false)} onDeleted={() => navigate('/sites')} query={withFiles ? '?deleteFiles=1' : ''}>
+        <div className="space-y-3">
+          <p>The website stops answering for {site.data.domains.join(', ')} once you publish. Its certificates stay under Certificates until you delete them there.</p>
+          {usesFiles || site.data.deploy ? <Toggle label="Also delete its files and versions" hint="Its folder in the sites folder is removed when you publish the deletion, with every version in it. It cannot be brought back. Off: the folder stays." checked={withFiles} onChange={setWithFiles} /> : null}
+        </div>
       </DeleteDialog>
     </>
   )

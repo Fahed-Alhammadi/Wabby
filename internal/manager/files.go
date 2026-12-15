@@ -120,6 +120,50 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 	}
 }
 
+// removeDeletedSiteFolders removes the folders of websites deleted with their files, once the
+// website is in neither the draft nor the running configuration, so nothing still serves them.
+// A rollback to a revision that has the website again finds its folder gone.
+func (m *Manager) removeDeletedSiteFolders(ctx context.Context) {
+	rows, err := m.db.QueryContext(ctx, "SELECT site_id FROM site_folders WHERE remove = 1")
+	if err != nil {
+		return
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return
+	}
+	live := map[string]bool{}
+	if rev, err := m.activeRevision(ctx); err == nil && rev != nil {
+		d, err := rev.load()
+		if err != nil {
+			return // unsure what runs: keep everything for now
+		}
+		for _, r := range d.Resources[kindSite] {
+			live[r.ID] = true
+		}
+	}
+	for _, id := range ids {
+		if _, err := m.getResource(ctx, m.db, kindSite, id); err == nil || live[id] || !validID(id) {
+			continue // back in the draft (a discarded draft), or still running
+		}
+		dir := m.siteDir(id)
+		if err := os.RemoveAll(dir); err != nil {
+			m.log.Warn("cannot remove the folder of a deleted website", "site", id, "error", err.Error())
+			continue
+		}
+		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
+		m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", id)
+		m.log.Info("removed the folder of a deleted website", "site", id, "folder", filepath.Base(dir))
+	}
+}
+
 // starterPageRE matches the starter page of any website name, as initSiteFiles wrote it.
 var starterPageRE = regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(starterPage), "%s", "[^<]*") + "$")
 
@@ -620,9 +664,10 @@ func (m *Manager) fileRoutes() {
 		}
 		note, activate := truncate(c.query("note"), 200), c.query("activate") == "1"
 		var n int
+		var replaced bool
 		var err error
 		if c.query("copy") == "1" {
-			n, err = m.newRelease(rctx, id, c.actor(), note, "copy", func(dst string) error {
+			n, replaced, err = m.newRelease(rctx, id, c.actor(), note, "copy", func(dst string) error {
 				src := filepath.Join(m.siteDir(id), "releases", strconv.Itoa(activeRelease(m.siteDir(id))))
 				return copyTree(src, dst)
 			})
@@ -638,7 +683,7 @@ func (m *Manager) fileRoutes() {
 			if cerr != nil {
 				return cerr
 			}
-			n, err = m.newRelease(rctx, id, c.actor(), note, "zip", func(dst string) error {
+			n, replaced, err = m.newRelease(rctx, id, c.actor(), note, "zip", func(dst string) error {
 				return extractZip(tmp, size, dst, limit*10)
 			})
 		}
@@ -650,13 +695,16 @@ func (m *Manager) fileRoutes() {
 			return errBad("The release could not be created: %v", err)
 		}
 		c.audit("release.create", kindSite, id, fmt.Sprintf("version %d", n), "Version created. "+note)
+		if replaced {
+			activate = true // it took the place of the starter page, which was live
+		}
 		if activate {
 			if err := m.activateRelease(rctx, id, n); err != nil {
 				return errUnavailable("Version %d was created but could not be made live: %v", n, err)
 			}
 			c.audit("release.activate", kindSite, id, fmt.Sprintf("version %d", n), "Version made live")
 		}
-		return c.json(201, map[string]any{"number": n, "active": activate})
+		return c.json(201, map[string]any{"number": n, "active": activate, "replacedStarter": replaced})
 	})
 	m.route("POST", "/sites/{id}/releases/{n}/activate", roleOperator, "Releases", "Make a release live", func(c *ctx) error {
 		id := c.param("id")
@@ -802,12 +850,24 @@ func writeFileAtomic(root *os.Root, rel string, src io.Reader, limit int64) erro
 }
 
 // newRelease creates the next numbered folder and fills it with fill.
-func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source string, fill func(dst string) error) (int, error) {
+// newRelease makes a new version from fill. While the website still holds only Wabby's untouched
+// starter page, the first real version (an upload or a deploy, not a copy) takes its place as
+// version 1; replaced says so, and the caller makes it live, since the starter page was.
+func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source string, fill func(dst string) error) (n int, replaced bool, err error) {
 	dir := m.siteDir(siteID)
 	if err := os.MkdirAll(filepath.Join(dir, "releases"), 0o755); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	var n int
+	if source != "copy" && onlyStarterPage(dir) {
+		var others int
+		m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM releases WHERE site_id = ? AND NOT (number = 1 AND source = 'system')", siteID).Scan(&others)
+		if others == 0 {
+			if err := m.replaceStarter(ctx, dir, siteID, author, note, source, fill); err != nil {
+				return 0, false, err
+			}
+			return 1, true, nil
+		}
+	}
 	m.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(number), 0) FROM releases WHERE site_id = ?", siteID).Scan(&n)
 	for {
 		n++
@@ -817,20 +877,57 @@ func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source s
 	}
 	staging := filepath.Join(dir, "releases", fmt.Sprintf(".staging-%d-%s", n, randomToken(4)))
 	if err := os.MkdirAll(staging, 0o755); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := fill(staging); err != nil {
 		os.RemoveAll(staging)
-		return 0, err
+		return 0, false, err
 	}
 	final := filepath.Join(dir, "releases", strconv.Itoa(n))
 	if err := os.Rename(staging, final); err != nil {
 		os.RemoveAll(staging)
-		return 0, err
+		return 0, false, err
 	}
-	var size int64
-	files := 0
-	filepath.WalkDir(final, func(_ string, d fs.DirEntry, err error) error {
+	size, files := treeSize(final)
+	_, err = m.db.ExecContext(ctx, `INSERT INTO releases (id, site_id, number, created_at, author, note, size, files, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newID(), siteID, n, now(), author, note, size, files, source)
+	return n, false, err
+}
+
+// replaceStarter fills a new folder, then puts it where the starter page was (version 1, which
+// "current" already points to). Visitors see the starter page or the new site, at most a
+// missing page for the moment between the two renames.
+func (m *Manager) replaceStarter(ctx context.Context, dir, siteID, author, note, source string, fill func(dst string) error) error {
+	tag := randomToken(4)
+	staging := filepath.Join(dir, "releases", ".staging-1-"+tag)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return err
+	}
+	if err := fill(staging); err != nil {
+		os.RemoveAll(staging)
+		return err
+	}
+	one := filepath.Join(dir, "releases", "1")
+	old := filepath.Join(dir, "releases", ".starter-"+tag)
+	if err := os.Rename(one, old); err != nil {
+		os.RemoveAll(staging)
+		return err
+	}
+	if err := os.Rename(staging, one); err != nil {
+		os.Rename(old, one)
+		os.RemoveAll(staging)
+		return err
+	}
+	os.RemoveAll(old)
+	size, files := treeSize(one)
+	m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", siteID)
+	_, err := m.db.ExecContext(ctx, `INSERT INTO releases (id, site_id, number, created_at, author, note, size, files, source) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+		newID(), siteID, now(), author, note, size, files, source)
+	return err
+}
+
+func treeSize(root string) (size int64, files int) {
+	filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			if fi, err := d.Info(); err == nil {
 				size += fi.Size()
@@ -839,9 +936,7 @@ func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source s
 		}
 		return nil
 	})
-	_, err := m.db.ExecContext(ctx, `INSERT INTO releases (id, site_id, number, created_at, author, note, size, files, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newID(), siteID, n, now(), author, note, size, files, source)
-	return n, err
+	return size, files
 }
 
 func (m *Manager) activateRelease(ctx context.Context, siteID string, n int) error {
@@ -1068,12 +1163,16 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 			return fmt.Errorf("the folder %q does not exist in the repository", dep.Subdir)
 		}
 		j.progress(60, "Creating the release")
-		n, err := m.newRelease(ctx, siteID, author, "Commit "+commit, "git", func(dst string) error { return copyTree(src, dst) })
+		n, replaced, err := m.newRelease(ctx, siteID, author, "Commit "+commit, "git", func(dst string) error { return copyTree(src, dst) })
 		if err != nil {
 			return err
 		}
-		j.logf("Version %d created from commit %s", n, commit)
-		if dep.AutoActivate {
+		if replaced {
+			j.logf("Version 1 created from commit %s, in place of the starter page", commit)
+		} else {
+			j.logf("Version %d created from commit %s", n, commit)
+		}
+		if dep.AutoActivate || replaced {
 			j.progress(90, "Making the release live")
 			if err := m.activateRelease(ctx, siteID, n); err != nil {
 				return fmt.Errorf("version %d was created but could not be made live: %v", n, err)

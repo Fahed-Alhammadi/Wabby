@@ -12,6 +12,12 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.9.1 (2026-12-15)
+
+**The same icon tiles on every page, and a server that was down comes back after its checks change.**
+
 ### Changed
 
 - Every page now uses the same figure tiles and card headings as the Dashboard. Shield overview,

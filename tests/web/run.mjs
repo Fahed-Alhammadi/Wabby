@@ -56,7 +56,7 @@ step('sign in', async () => {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
-  await page.getByText('Engine online').waitFor()
+  await page.getByText('Engine online', { exact: true }).waitFor()
 })
 
 step('the sidebar remembers pins and settings search opens the right section', async () => {
@@ -69,6 +69,17 @@ step('the sidebar remembers pins and settings search opens the right section', a
   await page.getByPlaceholder('Find a setting').fill('webhook')
   await page.getByRole('link', { name: /Notification channels/ }).click()
   await page.getByRole('tab', { name: 'Channels', selected: true }).waitFor()
+})
+
+step('a folded group shows the open page and stays folded after leaving it', async () => {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await open('/certificates')
+  const https = nav.getByRole('button', { name: 'HTTPS', exact: true })
+  await nav.getByRole('link', { name: 'Certificates', exact: true }).waitFor()
+  check(await https.getAttribute('aria-expanded') === 'false', 'visiting a page unfolded its group')
+  check(!(await nav.getByRole('link', { name: 'DNS providers', exact: true }).isVisible()), 'a folded group showed all its pages')
+  await menu('Dashboard')
+  await nav.getByRole('link', { name: 'Certificates', exact: true }).waitFor({ state: 'hidden' })
 })
 
 step('create a website with the wizard', async () => {

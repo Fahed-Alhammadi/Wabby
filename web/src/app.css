@@ -185,6 +185,42 @@ button {
   animation: w-in 0.16s ease-out;
 }
 
+/* Category colours for icons: a solid tile (--tone-x) and an icon colour for each theme (--tone-x-ink). */
+:root {
+  --tone-blue: #2862d6;
+  --tone-blue-ink: #2356b8;
+  --tone-green: #148345;
+  --tone-green-ink: #13733c;
+  --tone-red: #cd343d;
+  --tone-red-ink: #b72838;
+  --tone-cyan: #047e9b;
+  --tone-cyan-ink: #006e89;
+  --tone-purple: #7745d6;
+  --tone-purple-ink: #6635bd;
+  --tone-orange: #c45012;
+  --tone-orange-ink: #aa430b;
+  --tone-amber: #b56308;
+  --tone-amber-ink: #94520a;
+  --tone-teal: #087e76;
+  --tone-teal-ink: #066f67;
+  --tone-indigo: #544bd2;
+  --tone-indigo-ink: #4c43bd;
+  --tone-slate: #606e82;
+  --tone-slate-ink: #535d6c;
+}
+[data-theme='dark'] {
+  --tone-blue-ink: #83adff;
+  --tone-green-ink: #68d49a;
+  --tone-red-ink: #ff888e;
+  --tone-cyan-ink: #59cce8;
+  --tone-purple-ink: #b698ff;
+  --tone-orange-ink: #ff9a66;
+  --tone-amber-ink: #f3b658;
+  --tone-teal-ink: #55d2c2;
+  --tone-indigo-ink: #a6a1ff;
+  --tone-slate-ink: #adb4bf;
+}
+
 /* Shared desktop controls */
 .w-pop [role=option][aria-selected=true], [role=radiogroup] [role=radio][aria-checked=true] {
   color: var(--w-primary-ink);
@@ -244,10 +280,9 @@ main tbody tr:not([aria-selected=true]):hover { background-color: color-mix(in s
   display: inline-grid;
   flex: none;
   place-items: center;
-  color: var(--nav-light);
+  color: var(--nav-ink);
   transition: background-color .14s, filter .14s;
 }
-[data-theme='dark'] .nav-icon { color: var(--nav-dark); }
 .nav-icon.nav {
   width: 26px;
   height: 26px;

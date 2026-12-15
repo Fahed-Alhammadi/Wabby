@@ -1,4 +1,4 @@
-﻿import {
+import {
   Activity, Archive, ArchiveRestore, BarChart3, Bell, BellRing, BookOpen, Cpu, Database,
   Fingerprint, GitBranch, Globe, Globe2, HeartPulse, Info, KeyRound, LayoutDashboard,
   Lock, LogIn, Radio, ScrollText, Send, Server, ShieldAlert, ShieldCheck, Smartphone, Users,
@@ -6,19 +6,9 @@
 import type { LucideIcon } from 'lucide-react'
 
 // Use a solid tile for a destination and a quieter glyph in dense navigation.
-const colors = {
-  blue:   ['#2862d6', '#2356b8', '#83adff'],
-  green:  ['#148345', '#13733c', '#68d49a'],
-  red:    ['#cd343d', '#b72838', '#ff888e'],
-  cyan:   ['#047e9b', '#006e89', '#59cce8'],
-  purple: ['#7745d6', '#6635bd', '#b698ff'],
-  orange: ['#c45012', '#aa430b', '#ff9a66'],
-  amber:  ['#b56308', '#94520a', '#f3b658'],
-  teal:   ['#087e76', '#066f67', '#55d2c2'],
-  indigo: ['#544bd2', '#4c43bd', '#a6a1ff'],
-  slate:  ['#606e82', '#535d6c', '#adb4bf'],
-}
-export type Tone = keyof typeof colors
+// The colours are tokens in app.css: --tone-<name> (tile) and --tone-<name>-ink (icon, per theme).
+const toneNames = ['blue', 'green', 'red', 'cyan', 'purple', 'orange', 'amber', 'teal', 'indigo', 'slate'] as const
+export type Tone = (typeof toneNames)[number]
 const tones = new Map<LucideIcon, Tone>([
   [BarChart3, 'blue'], [LayoutDashboard, 'blue'], [Cpu, 'blue'], [BookOpen, 'blue'],
   [Lock, 'green'], [HeartPulse, 'green'], [ShieldCheck, 'red'], [ShieldAlert, 'red'],
@@ -30,16 +20,18 @@ const tones = new Map<LucideIcon, Tone>([
 ])
 
 export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: LucideIcon; tone?: Tone; variant?: 'tile' | 'metric' | 'glyph' | 'nav' | 'subnav' }) {
-  const [base, light, dark] = colors[tone ?? tones.get(Icon) ?? 'slate']
+  const t = tone ?? tones.get(Icon) ?? 'slate'
+  const base = `var(--tone-${t})`
+  const ink = `var(--tone-${t}-ink)`
   if (variant === 'nav' || variant === 'subnav') {
     return (
-      <span aria-hidden className={'nav-icon ' + variant} style={{ '--nav-light': light, '--nav-dark': dark } as React.CSSProperties}>
+      <span aria-hidden className={'nav-icon ' + variant} style={{ '--nav-ink': ink } as React.CSSProperties}>
         <Icon size={variant === 'nav' ? 17 : 16} />
       </span>
     )
   }
   if (variant === 'glyph') {
-    return <Icon size={17} aria-hidden className="shrink-0 text-[var(--glyph-light)] dark:text-[var(--glyph-dark)]" style={{ '--glyph-light': light, '--glyph-dark': dark } as React.CSSProperties} />
+    return <Icon size={17} aria-hidden className="shrink-0" style={{ color: ink }} />
   }
   const metric = variant === 'metric'
   return (

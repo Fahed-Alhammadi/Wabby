@@ -112,12 +112,10 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
   const pinned = nav.slice(1).flatMap(group => group.items).filter(item => pins.includes(item.to) && !item.hidden && (!item.admin || isAdmin))
   const sidebar = useRef<HTMLElement>(null)
 
-  // A group can be folded away. The choice is kept in this browser; the group of the page
-  // that is open always shows.
+  // A group can be folded away. The choice is kept in this browser. A folded group still
+  // shows the page that is open, so moving around never unfolds groups for good.
   const [closed, setClosed] = useState<string[]>(storedClosed)
   useEffect(() => {
-    const active = nav.find(g => g.title && g.items.some(here))
-    if (active) setClosed(old => old.filter(title => title !== active.title))
     const frame = requestAnimationFrame(() => sidebar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }))
     return () => cancelAnimationFrame(frame)
   }, [loc.pathname])
@@ -157,7 +155,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
               <ul className={cls("space-y-1", gi > 0 && !collapsed && "ml-6 border-l border-line pl-1")}>
                 {shown.map((it) => (
                   <li key={it.to} className={cls("group/item relative", it === pinned[0] && "mt-2 border-t border-line pt-2")}>
-                    {!collapsed && it === pinned[0] && <div className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted">PINNED</div>}
+                    {!collapsed && it === pinned[0] && <div className="mb-1 px-3 text-[12px] font-medium text-muted">Pinned</div>}
                     <div className="relative">
                     <NavLink
                       to={it.to}

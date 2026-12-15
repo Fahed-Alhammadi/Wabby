@@ -12,6 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+**A calmer console.** Nothing to do before updating.
+
+- Changed, look: the console has a neutral Graphite (dark) and Light theme with the Inter typeface. Your
+  Appearance choice (Same as this device, Graphite or Light) is kept.
+- Changed, menu: Dashboard, Websites, Access logs and Settings are always at the top. The other pages are in
+  folding groups (Hosting, HTTPS, Security, Monitoring, Administration), and any page can be pinned to the top.
+  A folded group still shows the page you are on.
+- Changed, Settings: one searchable page with four groups. Users and Notification channels opened from Settings
+  show a way back to Settings.
+- Changed, websites: the page of a website has the tabs Overview, Configuration, Security, Deployment and Logs.
+  Editors open as a panel on the right on wide screens.
+
 ## 0.8.1 (2026-12-14)
 
 **Allow rules can let your own network past the firewall.** Nothing to do before updating. Afterwards,

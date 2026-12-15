@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { HeartPulse, Radio } from 'lucide-react'
+import { Cable, Cpu, HeartPulse, Info, MemoryStick, Plug } from 'lucide-react'
 import type { Pool, UpstreamStatus } from '../api'
 import { useEngine, useList } from '../data'
 import { ago, duration, fmtBytes, fmtDate, fmtMs, fmtNum, utc } from '../lib'
@@ -27,10 +27,10 @@ export default function Health() {
       <PageHeader title="Health checks" description="The engine's own state and what it knows about each upstream server, refreshed every few seconds." />
       {engine.data && !engine.data.online ? <div className="mb-4"><Notice tone="bad" title="The engine is not reachable">{engine.data.message}</Notice></div> : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="Engine" icon={Radio} value={st ? 'Online' : engine.isLoading ? '—' : 'Offline'} tone={st ? 'ok' : engine.isLoading ? undefined : 'bad'} hint={st ? `Running for ${duration((Date.now() - new Date(st.startedAt).getTime()) / 1000)}` : undefined} />
+        <Metric label="Engine" icon={Cpu} value={st ? 'Online' : engine.isLoading ? '—' : 'Offline'} tone={st ? 'ok' : engine.isLoading ? undefined : 'bad'} hint={st ? `Running for ${duration((Date.now() - new Date(st.startedAt).getTime()) / 1000)}` : undefined} />
         <Metric label="Healthy upstreams" icon={HeartPulse} value={st ? `${healthy} / ${ups.length}` : '—'} tone={down.length ? 'bad' : undefined} />
-        <Metric label="Open connections" value={st ? fmtNum(st.activeConns) : '—'} hint={st ? `${fmtNum(st.inFlight)} requests in progress` : undefined} />
-        <Metric label="Memory" value={st ? fmtBytes(st.memoryBytes) : '—'} hint={st ? `${fmtNum(st.goroutines)} tasks` : undefined} />
+        <Metric label="Open connections" icon={Cable} value={st ? fmtNum(st.activeConns) : '—'} hint={st ? `${fmtNum(st.inFlight)} requests in progress` : undefined} />
+        <Metric label="Memory" icon={MemoryStick} value={st ? fmtBytes(st.memoryBytes) : '—'} hint={st ? `${fmtNum(st.goroutines)} tasks` : undefined} />
       </div>
       <Card title="Upstream servers" icon={HeartPulse} actions={<div className="flex items-center gap-4">
         {filterPool || onlyDown ? <Button small onClick={() => setParams({})}>Clear {filterPool ? poolName(filterPool) : 'down servers'} filter</Button> :
@@ -63,7 +63,7 @@ export default function Health() {
       </Card>
       {st ? (
         <div className="mt-4 grid gap-4 xl:grid-cols-2">
-          <Card title="Listeners">
+          <Card title="Listeners" icon={Plug}>
             <ul className="space-y-2">
               {st.listeners.map((l) => (
                 <li key={l.name} className="flex flex-wrap items-center gap-2">
@@ -75,7 +75,7 @@ export default function Health() {
               ))}
             </ul>
           </Card>
-          <Card title="Engine details">
+          <Card title="Engine details" icon={Info}>
             <DefList items={[
               ['Version', st.version],
               ['Started', fmtDate(st.startedAt)],

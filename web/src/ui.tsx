@@ -74,7 +74,11 @@ export function LinkButton({ to, icon: Icon, children, variant = 'secondary', sm
 
 // ---- layout pieces ----
 
-export function Card({ title, icon: Icon, actions, children, className, pad = true }: { title?: ReactNode; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
+// A card with a title always carries an icon, so every page reads the same way.
+// The type makes the icon required: tsc names any card that leaves it out.
+type CardHead = { title: ReactNode; icon: LucideIcon } | { title?: undefined; icon?: undefined }
+
+export function Card({ title, icon: Icon, actions, children, className, pad = true }: CardHead & { actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean }) {
   return (
     <section className={cls('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {title ? (
@@ -213,14 +217,15 @@ export function Load<T>({ q, children, rows }: { q: { data: T | undefined; error
   return <>{children(q.data)}</>
 }
 
-export function Metric({ label, value, hint, icon: Icon, tone, chart }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone; chart?: ReactNode }) {
+/** A figure tile. Same head as the Dashboard tiles (`Figures`): a coloured icon tile, then the label. */
+export function Metric({ label, value, hint, icon, tone, chart }: { label: string; value: ReactNode; hint?: ReactNode; icon: LucideIcon; tone?: Tone; chart?: ReactNode }) {
   return (
-    <div className="relative overflow-hidden rounded-card border border-line bg-surface px-5 py-4 shadow-card">
-      <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
-        {Icon ? <Icon size={15} aria-hidden /> : null}
+    <div className="relative overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card">
+      <div className="flex items-center gap-2.5 text-[13px] font-medium text-muted">
+        <CategoryIcon icon={icon} variant="metric" />
         {label}
       </div>
-      <div className={cls('display mt-2 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
+      <div className={cls('display mt-3 text-[28px] leading-9 font-semibold tnum', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn', tone === 'ok' && 'text-ok')}>{value}</div>
       {/* The small graph sits beside the hint when the tile is wide enough for both, and in a
           row of its own when it is not. It never lies on top of the text. */}
       {hint || chart ? (

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, Copy, Gauge, Globe2, Pencil, Plus, Save, SlidersHorizontal, Trash2, Upload, X } from 'lucide-react'
+import { Bot, CodeXml, Copy, Gauge, Globe2, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Trash2, Upload, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { del, get, put, upload } from '../api'
 import type { GeoInfo, Profile, RateLimit, Res, Site } from '../api'
 import { invalidateConfig, useAuth, useEngine, useList, useSave } from '../data'
@@ -229,6 +230,8 @@ function GeoDatabase() {
   )
 }
 
+const sectionIcon: Record<Section, LucideIcon> = { waf: ShieldCheck, rates: Gauge, bots: Bot, geo: Globe2, headers: CodeXml }
+
 function SectionCard({ profile, section }: { profile: Res<Profile>; section: Section }) {
   const { canWrite } = useAuth()
   const toast = useToast()
@@ -236,7 +239,7 @@ function SectionCard({ profile, section }: { profile: Res<Profile>; section: Sec
   const [v, setV] = useState<Profile>(() => clone({ ...blankProfile, ...profile.data }))
   const dirty = JSON.stringify(v) !== JSON.stringify({ ...blankProfile, ...profile.data })
   return (
-    <Card title={profile.name} className="mb-4" actions={canWrite ? <Button small variant="primary" icon={Save} disabled={!dirty} busy={save.isPending} onClick={() => save.mutate({ id: profile.id, version: profile.version, data: v }, { onSuccess: () => toast('Saved to the draft. Publish to make it live.') })}>Save to draft</Button> : undefined}>
+    <Card title={profile.name} icon={sectionIcon[section]} className="mb-4" actions={canWrite ? <Button small variant="primary" icon={Save} disabled={!dirty} busy={save.isPending} onClick={() => save.mutate({ id: profile.id, version: profile.version, data: v }, { onSuccess: () => toast('Saved to the draft. Publish to make it live.') })}>Save to draft</Button> : undefined}>
       <FormErrors error={save.error}>
         <fieldset disabled={!canWrite} className="min-w-0 max-w-[860px] space-y-4">
           <ProfileSection section={section} value={v} set={(p) => setV((o) => ({ ...o, ...p }))} />

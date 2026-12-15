@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Download, KeyRound } from 'lucide-react'
+import { Download, KeyRound, MonitorSmartphone } from 'lucide-react'
 import { get } from '../api'
 import { fmtDate } from '../lib'
 import { Card, Code, CopyButton, DefList, Load, Notice, PageHeader } from '../ui'
@@ -22,7 +22,7 @@ export default function InternalCA() {
             )}
           </Load>
         </Card>
-        <Card title="Make your devices trust it">
+        <Card title="Make your devices trust it" icon={MonitorSmartphone}>
           <div className="space-y-3 text-[13px]">
             <p className="text-muted">Until a device trusts this authority, its browser shows a warning for websites that use it. Download the file above and install it once per device:</p>
             <ul className="list-disc space-y-2 pl-5">

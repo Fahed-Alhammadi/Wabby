@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Check, Code2, FileText, Layers, Waypoints } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Code2, FileText, Globe, Layers, Waypoints } from 'lucide-react'
 import { ApiError, del, get, post } from '../api'
 import type { Pool, Res, Route, Site } from '../api'
 import { invalidateConfig, managedRoot } from '../data'
@@ -242,7 +242,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
             </div>
           </FormErrors>
         </Card>
-        <Card className="min-w-0 lg:sticky lg:top-5" title="Website summary">
+        <Card className="min-w-0 lg:sticky lg:top-5" title="Website summary" icon={Globe}>
           <dl className="space-y-3">
             {summary.map(([k,v]) => <div key={k}><dt className="text-[12px] text-muted">{k}</dt><dd className="mt-0.5 font-medium [overflow-wrap:anywhere]">{v || '—'}</dd></div>)}
           </dl>

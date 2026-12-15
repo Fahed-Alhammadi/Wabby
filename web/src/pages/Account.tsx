@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
-import { Fingerprint, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react'
+import { Fingerprint, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { ApiError, api, del, get, post, put, upload } from '../api'
 import { Avatar, displayName, squarePicture } from '../avatar'
 import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
@@ -84,7 +84,7 @@ export default function Account() {
     <>
       <PageHeader title="Account" crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'Account' }]} />
       <div className="max-w-[860px] space-y-4">
-        <Card title="Details">
+        <Card title="Details" icon={UserRound}>
           <FormErrors error={saveProfile.error}>
             <div className="space-y-4">
               <DefList items={[['Username', user.username], ['Role', roleLabel[role] ?? role], ['Signs in with', [user.sso ? 'Single sign-on' : '', user.hasPassword ? 'Password' : '', passkeys.data?.length ? 'Passkey' : ''].filter(Boolean).join(', ') || 'Password'], ['Server', window.location.host]]} />
@@ -198,7 +198,7 @@ export default function Account() {
           </div>
         </Card>
 
-        <Card title="Delete account">
+        <Card title="Delete account" icon={Trash2}>
           <div className="space-y-3">
             <p className="text-muted">Removes your user, sessions and API tokens from this Wabby installation. Websites and their configuration stay. The last administrator cannot be deleted.</p>
             <Button variant="danger" icon={Trash2} onClick={() => (remove.reset(), setPassword(''), setGone(true))}>Delete my account</Button>

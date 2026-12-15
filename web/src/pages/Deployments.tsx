@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { GitBranch, Play } from 'lucide-react'
+import { GitBranch, History, Play } from 'lucide-react'
 import { get, post } from '../api'
 import type { Job, Site } from '../api'
 import { useAuth, useList } from '../data'
@@ -54,7 +54,7 @@ export default function Deployments() {
           )}
         </Load>
       </Card>
-      <Card pad={false} title="Recent deploys">
+      <Card pad={false} title="Recent deploys" icon={History}>
         <Load q={jobs}>
           {(rows) => (
             <DataTable<Job>

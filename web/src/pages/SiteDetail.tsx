@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, GitBranch, Pencil, Plus, Power, Save, Trash2 } from 'lucide-react'
+import { BarChart3, ExternalLink, GitBranch, Info, Pencil, Plus, Power, Save, ScrollText, Send, ServerCrash, Timer, Trash2, Waypoints } from 'lucide-react'
 import { get, post } from '../api'
 import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
@@ -165,16 +165,16 @@ function Overview({ site }: { site: Res<Site> }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="Requests (24 h)" value={q.data ? fmtNum(q.data.total.requests) : '—'} />
-        <Metric label="Data sent (24 h)" value={q.data ? fmtBytes(q.data.total.bytesOut) : '—'} />
-        <Metric label="Server errors" value={q.data ? fmtPct(q.data.total.errorRate) : '—'} tone={q.data && q.data.total.errorRate > 5 ? 'bad' : undefined} />
-        <Metric label="Slow responses (95%)" value={q.data ? fmtMs(q.data.total.p95Ms) : '—'} />
+        <Metric label="Requests (24 h)" icon={BarChart3} value={q.data ? fmtNum(q.data.total.requests) : '—'} />
+        <Metric label="Data sent (24 h)" icon={Send} value={q.data ? fmtBytes(q.data.total.bytesOut) : '—'} />
+        <Metric label="Server errors" icon={ServerCrash} value={q.data ? fmtPct(q.data.total.errorRate) : '—'} tone={q.data && q.data.total.errorRate > 5 ? 'bad' : undefined} />
+        <Metric label="Slow responses (95%)" icon={Timer} value={q.data ? fmtMs(q.data.total.p95Ms) : '—'} />
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card title="Traffic, last 24 hours">
+        <Card title="Traffic, last 24 hours" icon={BarChart3}>
           <Load q={q}>{(o) => (o.total.requests === 0 ? <p className="py-10 text-center text-muted">No requests yet. A website only gets traffic once it is published and its domain points here.</p> : <TrafficChart series={o.series} step={o.step} />)}</Load>
         </Card>
-        <Card title="Summary">
+        <Card title="Summary" icon={Info}>
           <DefList
             items={[
               ['Domains', <span className="font-mono text-[13px]">{d.domains.join(', ')}</span>],
@@ -200,7 +200,7 @@ function Routes({ site }: { site: Res<Site> }) {
   const routes = site.data.routes
   const put = (next: Route[], msg: string, done?: () => void) => save.mutate({ id: site.id, version: site.version, data: { ...site.data, routes: next } }, { onSuccess: () => (toast(msg), done?.()) })
   return (
-    <Card pad={false} title="Routes" actions={canWrite ? <Button small icon={Plus} onClick={() => (save.reset(), setEdit({ index: -1, route: blankRoute(site.data.type === 'static' ? 'static' : 'proxy') }))}>Add route</Button> : undefined}>
+    <Card pad={false} title="Routes" icon={Waypoints} actions={canWrite ? <Button small icon={Plus} onClick={() => (save.reset(), setEdit({ index: -1, route: blankRoute(site.data.type === 'static' ? 'static' : 'proxy') }))}>Add route</Button> : undefined}>
       <p className="border-b border-line px-4 py-2.5 text-[13px] text-muted">The most specific route wins: an exact path first, then a regular expression, then the longest matching prefix.</p>
       <DataTable
         rows={routes.map((r, i) => ({ r, i }))}
@@ -279,7 +279,7 @@ function Deploy({ site }: { site: Res<Site> }) {
 function SiteLogs({ siteId }: { siteId: string }) {
   const q = useQuery({ queryKey: ['logs', 'site', siteId], queryFn: () => get<{ entries: LogEntry[] }>(`/logs?limit=50&site=${siteId}`), refetchInterval: 5000 })
   return (
-    <Card pad={false} title="Latest requests" actions={<Link to={`/logs?site=${siteId}`} className="text-[13px] text-primary-ink hover:underline">Open in Access logs</Link>}>
+    <Card pad={false} title="Latest requests" icon={ScrollText} actions={<Link to={`/logs?site=${siteId}`} className="text-[13px] text-primary-ink hover:underline">Open in Access logs</Link>}>
       <Load q={q}>
         {(d) => (
           <DataTable

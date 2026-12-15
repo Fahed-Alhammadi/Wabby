@@ -12,16 +12,15 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  deploy:
+  # Two jobs, as in GitHub's own example: with upload and deploy in one job, the deploy step
+  # sometimes asked for the upload before GitHub had registered it ("No artifacts named
+  # github-pages were found") and the run failed until it was run again.
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # a stuck step ends here instead of holding a runner for six hours
+    timeout-minutes: 10 # a stuck step ends here instead of holding a runner for six hours
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read # configure-pages reads the Pages settings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,5 +29,16 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: Website
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

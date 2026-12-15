@@ -433,6 +433,20 @@ step('Cache: the disk is switched on, and an address and the whole cache are cle
   await page.getByText('Saved to the draft.').first().waitFor()
 })
 
+step('Data retention: access log files are kept for a number of days', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/retention'); dispatchEvent(new PopStateEvent('popstate')) })
+  const card = page.locator('section, div').filter({ has: page.getByRole('heading', { name: 'Access log files' }) }).last()
+  await page.getByLabel('Delete files older than').fill('14')
+  await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByText('Saved to the draft.').first().waitFor()
+  const saved = await page.evaluate(() => fetch('/api/v1/settings/engine').then((r) => r.json()))
+  check(saved.settings.accessLog.maxAgeDays === 14 && saved.settings.accessLog.maxFiles >= 1, 'access log retention not saved: ' + JSON.stringify(saved.settings.accessLog))
+  check(await card.count() > 0, 'no Access log files card')
+  await page.getByLabel('Delete files older than').fill('0')
+  await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByText('Saved to the draft.').first().waitFor()
+})
+
 step('Account: first and last name, and a profile picture', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.getByLabel('First name').fill('Ada')

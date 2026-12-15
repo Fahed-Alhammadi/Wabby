@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { Archive, BookOpen, Bell, BellRing, ChevronRight, Database, Eraser, Globe, HardDrive, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Archive, BookOpen, Bell, BellRing, ChevronRight, Database, Eraser, Globe, HardDrive, Info, KeyRound, LogIn, Plus, Radio, Save, ScrollText, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
@@ -70,7 +70,7 @@ function Index() {
           { to: '/notifications?tab=channels&from=settings', label: 'Notification channels', detail: 'Email, ntfy, webhook', icon: Bell, show: isAdmin },
         ]} />
         <Rows query={query} title="Storage and backups" rows={[
-          { to: '/settings/retention', label: 'Data retention', detail: 'Retention periods for statistics, events and audit logs', icon: Database, show: isAdmin },
+          { to: '/settings/retention', label: 'Data retention', detail: 'Retention periods for statistics, events, audit and access logs', icon: Database, show: isAdmin },
           { to: '/settings/backups', label: 'Scheduled backups', detail: 'Daily schedule and backup history', icon: Archive, show: isAdmin },
         ]} />
         {[
@@ -232,6 +232,7 @@ const Alerts = () => (
 )
 
 const Retention = () => (
+  <>
   <ConsoleForm title="Data retention" description="Older data is removed every night. Shorter periods keep the database small.">
     {(s, set) => {
       const r = (p: any) => set({ retention: { ...s.retention, ...p } })
@@ -244,12 +245,56 @@ const Retention = () => (
             <NumberField label="Audit log" suffix="days" min={30} max={3650} value={s.retention.auditDays} onChange={(v) => r({ auditDays: v })} />
             <NumberField label="Top lists" suffix="days" min={1} max={365} hint="Pages, visitors, countries, browsers and referrers, per hour. They hold IP addresses." value={s.retention.topDays ?? 30} onChange={(v) => r({ topDays: v })} />
           </div>
-          <p className="text-[13px] text-muted">The access log files of the engine are limited by size under Engine and network.</p>
         </FormSection>
       )
     }}
   </ConsoleForm>
+  <AccessLogFiles />
+  </>
 )
+
+type LogFiles = { enabled: boolean; maxSizeMB: number; maxFiles: number; maxAgeDays?: number; maskIPs: boolean }
+
+// The access log files belong to the engine, so they are part of the configuration and go to
+// the draft, unlike the rest of this page.
+function AccessLogFiles() {
+  const { canWrite } = useAuth()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: { accessLog: LogFiles } }>('/settings/engine') })
+  const [a, setA] = useState<LogFiles | null>(null)
+  useEffect(() => {
+    if (q.data) setA(clone(q.data.settings.accessLog))
+  }, [q.data])
+  const save = useMutation({ mutationFn: () => put('/settings/engine', { accessLog: a }), onSuccess: () => (invalidateConfig(qc), toast('Saved to the draft. Publish to make it live.')) })
+  const dirty = a && JSON.stringify(a) !== JSON.stringify(q.data?.settings.accessLog)
+  const set = (p: Partial<LogFiles>) => setA((o) => (o ? { ...o, ...p } : o))
+  return (
+    <Load q={q}>
+      {() => a ? (
+        <FormErrors error={save.error}>
+          <Card className="mt-4 max-w-[860px]" title="Access log files" icon={ScrollText}>
+            <p className="mb-4 text-[13px] text-muted">One line per request, in the log volume. Part of the configuration: a change goes to the draft and takes effect when you publish.</p>
+            <fieldset disabled={!canWrite} className="min-w-0">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <NumberField label="Delete files older than" suffix="days" min={0} max={3650} hint="0 keeps them until the number of files is reached. With a limit, a new file starts every day." value={a.maxAgeDays ?? 0} onChange={(v) => set({ maxAgeDays: v })} />
+                <NumberField label="Start a new file at" suffix="MB" min={1} max={10240} value={a.maxSizeMB} onChange={(v) => set({ maxSizeMB: v })} />
+                <NumberField label="Keep files" min={1} max={1000} hint="The oldest goes first." value={a.maxFiles} onChange={(v) => set({ maxFiles: v })} />
+              </div>
+            </fieldset>
+            {canWrite ? (
+              <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
+                <Button variant="primary" icon={Save} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save to draft</Button>
+                {dirty ? <Button onClick={() => setA(clone(q.data!.settings.accessLog))}>Undo changes</Button> : null}
+              </div>
+            ) : null}
+            <div className="mt-3"><SaveError error={save.error} /></div>
+          </Card>
+        </FormErrors>
+      ) : null}
+    </Load>
+  )
+}
 
 const BackupSchedule = () => (
   <ConsoleForm title="Scheduled backups" description="A daily backup into the backup folder of the console's data volume.">
@@ -330,10 +375,7 @@ function Engine() {
                 </FormSection>
                 <FormSection title="Access log" description="Written as JSON lines to the log volume. Query strings and secret headers are never recorded.">
                   <Toggle label="Write the access log to files" checked={s.accessLog.enabled} onChange={(v) => set({ accessLog: { ...s.accessLog, enabled: v } })} />
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <NumberField label="Start a new file at" suffix="MB" min={1} max={4096} value={s.accessLog.maxSizeMB} onChange={(v) => set({ accessLog: { ...s.accessLog, maxSizeMB: v } })} />
-                    <NumberField label="Keep files" min={1} max={1000} value={s.accessLog.maxFiles} onChange={(v) => set({ accessLog: { ...s.accessLog, maxFiles: v } })} />
-                  </div>
+                  <p className="text-[13px] text-muted">How long and how much is kept: <Link className="text-primary-ink hover:underline" to="/settings/retention">Settings, Data retention</Link>.</p>
                   <Toggle label="Shorten visitor addresses" hint="Stores 203.0.113.0 instead of 203.0.113.57. Security rules still see the full address." checked={s.accessLog.maskIPs} onChange={(v) => set({ accessLog: { ...s.accessLog, maskIPs: v } })} />
                 </FormSection>
                 <FormSection title="Country lookup" description={<>Needs a country database. Upload one under <Link className="text-primary-ink hover:underline" to="/security/geo">Security profiles, Countries</Link>.</>}>

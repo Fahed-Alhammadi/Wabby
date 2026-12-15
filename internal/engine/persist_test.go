@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -103,4 +104,48 @@ func waitUntil(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("timed out")
+}
+
+func TestAccessLogFilesOlderThanTheLimitAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
+	r := newRotatingFile(dir, "access.log", 50, 10)
+	r.now = func() time.Time { return clock }
+	r.setLimits(50, 10, 3)
+	base := filepath.Join(dir, "access.log")
+	write := func() {
+		if err := r.write([]byte("line\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One day after another: each day starts a new file.
+	for day := 0; day < 6; day++ {
+		write()
+		os.Chtimes(base, clock, clock)
+		clock = clock.Add(24 * time.Hour)
+	}
+	write()
+	r.close()
+	// Files from 2026-12-01 .. 12-06 are .6 .. .1; the clock is 12-07. Kept: newer than 12-04 10:00.
+	for i, want := range map[int]bool{1: true, 2: true, 3: true, 4: false, 5: false, 6: false} {
+		_, err := os.Stat(base + "." + strconv.Itoa(i))
+		if (err == nil) != want {
+			t.Errorf("access.log.%d kept=%v, want %v", i, err == nil, want)
+		}
+	}
+	if _, err := os.Stat(base); err != nil {
+		t.Errorf("the current file is gone: %v", err)
+	}
+
+	// Without an age limit the file is not split by day.
+	dir2 := t.TempDir()
+	r2 := newRotatingFile(dir2, "access.log", 50, 10)
+	r2.now = func() time.Time { return clock }
+	r2.write([]byte("a\n"))
+	clock = clock.Add(48 * time.Hour)
+	r2.write([]byte("b\n"))
+	r2.close()
+	if _, err := os.Stat(filepath.Join(dir2, "access.log.1")); err == nil {
+		t.Error("a new file was started without an age limit")
+	}
 }

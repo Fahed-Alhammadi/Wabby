@@ -43,6 +43,11 @@ Sections marked **Before you update** need an action from you. Each version also
   - Publishing no longer empties the whole cache: it drops only the answers of websites whose
     configuration (or upstream pool) changed.
   - The route switch is now called "Cache answers".
+- **Access log files can be kept for a number of days.** Settings, Data retention has a new
+  "Access log files" part: delete files older than a number of days (0, the default, keeps the
+  old behaviour), start a new file at a size, and how many files to keep. With a day limit a
+  new file starts every day, so old requests really go. The size and file count moved here from
+  Engine and network.
 
 ## 0.9.1 (2026-12-15)
 

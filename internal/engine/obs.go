@@ -15,26 +15,68 @@ import (
 )
 
 // rotatingFile appends lines to a file and rotates it by size, keeping a bounded number of
-// older files (name.1 is the newest of them).
+// older files (name.1 is the newest of them). With an age limit it also starts a new file
+// every day and removes the older files whose last line is older than the limit.
 type rotatingFile struct {
-	mu       sync.Mutex
-	dir      string
-	name     string
-	maxSize  int64
-	maxFiles int
-	f        *os.File
-	size     int64
+	mu        sync.Mutex
+	dir       string
+	name      string
+	maxSize   int64
+	maxFiles  int
+	maxAge    time.Duration
+	f         *os.File
+	size      int64
+	started   time.Time // when the current file was started, as near as known
+	lastPrune time.Time
+	now       func() time.Time
 }
 
 func newRotatingFile(dir, name string, maxSizeMB, maxFiles int) *rotatingFile {
-	return &rotatingFile{dir: dir, name: name, maxSize: int64(maxSizeMB) << 20, maxFiles: maxFiles}
+	return &rotatingFile{dir: dir, name: name, maxSize: int64(maxSizeMB) << 20, maxFiles: maxFiles, now: time.Now}
 }
 
-func (r *rotatingFile) setLimits(maxSizeMB, maxFiles int) {
+func (r *rotatingFile) setLimits(maxSizeMB, maxFiles, maxAgeDays int) {
 	r.mu.Lock()
 	r.maxSize = int64(maxSizeMB) << 20
 	r.maxFiles = maxFiles
+	r.maxAge = time.Duration(maxAgeDays) * 24 * time.Hour
+	r.prune()
 	r.mu.Unlock()
+}
+
+// prune removes the older files whose last line is older than the age limit. The oldest
+// files have the highest numbers, so the numbering stays without gaps.
+func (r *rotatingFile) prune() {
+	r.lastPrune = r.now()
+	if r.maxAge <= 0 || r.dir == "" {
+		return
+	}
+	cut := r.now().Add(-r.maxAge)
+	base := filepath.Join(r.dir, r.name)
+	for i := 1; i < 1000; i++ {
+		p := fmt.Sprintf("%s.%d", base, i)
+		st, err := os.Stat(p)
+		if err != nil {
+			return
+		}
+		if st.ModTime().Before(cut) {
+			for j := i; ; j++ {
+				if os.Remove(fmt.Sprintf("%s.%d", base, j)) != nil {
+					return
+				}
+			}
+		}
+	}
+}
+
+// newDay says whether the current file was started on an earlier day than now.
+func (r *rotatingFile) newDay() bool {
+	if r.maxAge <= 0 || r.started.IsZero() {
+		return false
+	}
+	y1, m1, d1 := r.started.Date()
+	y2, m2, d2 := r.now().Date()
+	return y1 != y2 || m1 != m2 || d1 != d2
 }
 
 func (r *rotatingFile) open() error {
@@ -54,6 +96,10 @@ func (r *rotatingFile) open() error {
 		return err
 	}
 	r.f, r.size = f, st.Size()
+	r.started = r.now()
+	if st.Size() > 0 {
+		r.started = st.ModTime() // older than that it cannot be
+	}
 	return nil
 }
 
@@ -65,8 +111,9 @@ func (r *rotatingFile) write(line []byte) error {
 			return err
 		}
 	}
-	if r.size+int64(len(line)) > r.maxSize && r.size > 0 {
+	if r.size > 0 && (r.size+int64(len(line)) > r.maxSize || r.newDay()) {
 		r.rotate()
+		r.prune()
 		if r.f == nil {
 			if err := r.open(); err != nil {
 				return err
@@ -75,6 +122,9 @@ func (r *rotatingFile) write(line []byte) error {
 	}
 	n, err := r.f.Write(line)
 	r.size += int64(n)
+	if r.maxAge > 0 && r.now().Sub(r.lastPrune) > time.Hour {
+		r.prune()
+	}
 	return err
 }
 

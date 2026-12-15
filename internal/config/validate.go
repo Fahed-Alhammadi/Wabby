@@ -281,6 +281,9 @@ func (v *validator) global(g *Global) {
 	if g.AccessLog.MaxSizeMB < 1 || g.AccessLog.MaxSizeMB > 10240 {
 		v.add("global.accessLog.maxSizeMB", "must be between 1 and 10240")
 	}
+	if g.AccessLog.MaxAgeDays < 0 || g.AccessLog.MaxAgeDays > 3650 {
+		v.add("global.accessLog.maxAgeDays", "must be between 0 and 3650")
+	}
 	if g.AccessLog.MaxFiles < 1 || g.AccessLog.MaxFiles > 1000 {
 		v.add("global.accessLog.maxFiles", "must be between 1 and 1000")
 	}

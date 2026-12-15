@@ -90,7 +90,9 @@ type AccessLog struct {
 	Enabled   bool `json:"enabled"`
 	MaxSizeMB int  `json:"maxSizeMB"`
 	MaxFiles  int  `json:"maxFiles"`
-	MaskIPs   bool `json:"maskIPs"`
+	// MaxAgeDays removes files whose newest line is older than this. 0: by size and count only.
+	MaxAgeDays int  `json:"maxAgeDays,omitempty"`
+	MaskIPs    bool `json:"maskIPs"`
 }
 
 // BotLists are the versioned User-Agent lists the bot policies refer to.

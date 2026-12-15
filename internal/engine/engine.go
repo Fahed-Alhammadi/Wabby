@@ -165,7 +165,7 @@ func (e *Engine) install(rt *runtime) {
 		maxTTL: time.Duration(g.CacheMaxTTLSec) * time.Second}, rt.gens)
 	e.logs.enabled.Store(g.AccessLog.Enabled)
 	e.logs.maskIPs.Store(g.AccessLog.MaskIPs)
-	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles)
+	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles, g.AccessLog.MaxAgeDays)
 	keys := map[string]bool{}
 	for _, p := range rt.pools {
 		for _, u := range p.ups {

@@ -10,9 +10,10 @@ import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
 import {
-  Badge, Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
+  Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
   SaveError, SecretField, SelectField, TextField, Toggle, useToast,
 } from '../ui'
+import { Status } from '../status'
 import { roleLabel } from './Users'
 import type { SiteDefaults } from '../api'
 import { DefaultTLSFields, ErrorPageFields } from '../parts'
@@ -395,7 +396,7 @@ function Tokens() {
                 { key: 'role', header: 'Role', cell: (t) => roleLabel[t.role] ?? t.role },
                 ...(isAdmin ? [{ key: 'owner', header: 'Owner', cell: (t: Token) => t.owner, hideBelow: 'md' as const }] : []),
                 { key: 'used', header: 'Last used', cell: (t) => (t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'), hideBelow: 'md' },
-                { key: 'exp', header: 'Expires', cell: (t) => (t.expiresAt ? (new Date(t.expiresAt) < new Date() ? <Badge tone="bad">Expired</Badge> : fmtDate(t.expiresAt)) : 'Never') },
+                { key: 'exp', header: 'Expires', cell: (t) => (t.expiresAt ? (new Date(t.expiresAt) < new Date() ? <Status of="expired" /> : fmtDate(t.expiresAt)) : 'Never') },
                 { key: 'act', header: '', align: 'right', cell: (t) => <Button small variant="danger" icon={Trash2} onClick={() => (revoke.reset(), setRemove(t))}>Revoke</Button> },
               ]}
             />

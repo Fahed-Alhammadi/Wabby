@@ -7,7 +7,8 @@ import { del, get, post, put } from '../api'
 import type { User } from '../api'
 import { useAuth } from '../data'
 import { ago, fmtDate, utc } from '../lib'
-import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 const roles = [
   {value: 'viewer', label: 'Viewer', hint: 'View the console without making changes.'},
@@ -48,10 +49,10 @@ export default function Users() {
               columns={[
                 { key: 'user', header: 'User', sort: (u) => u.username, cell: (u) => <span className="flex items-center gap-3"><Avatar user={u} size="md" /><span className="min-w-0"><span className="font-medium">{displayName(u)}</span>{u.id === me.id ? <span className="text-muted"> (you)</span> : null}<span className="block text-[12px] text-muted">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span> },
                 { key: 'role', header: 'Role', sort: u => u.role, cell: (u) => roleLabel[u.role] ?? u.role },
-                { key: '2fa', header: 'Two-factor', cell: (u) => (u.totpEnabled ? <Badge tone="ok">On</Badge> : <Badge tone="muted">Off</Badge>), hideBelow: 'md' },
+                { key: '2fa', header: 'Two-factor', cell: (u) => <Status of={u.totpEnabled ? 'on' : 'off'} />, hideBelow: 'md' },
                 { key: 'sso', header: 'Signs in with', cell: (u) => (u.sso ? 'Single sign-on' : 'Password'), hideBelow: 'lg' },
                 { key: 'last', header: 'Last sign-in', sort: u => u.lastLoginAt ?? '', cell: (u) => (u.lastLoginAt ? <span title={utc(u.lastLoginAt)}>{ago(u.lastLoginAt)}</span> : 'Never'), hideBelow: 'md' },
-                { key: 'state', header: 'State', cell: (u) => (u.disabled ? <Badge tone="bad">Disabled</Badge> : <Badge tone="ok">Active</Badge>) },
+                { key: 'state', header: 'State', cell: (u) => <Status of={u.disabled ? 'userDisabled' : 'userActive'} /> },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (u) => <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => (save.reset(), setForm({ ...blank, ...u, password: '', resetTOTP: false })) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => (doRemove.reset(), setRemove(u)), hidden: u.id === me.id }]} /> },
               ]}
             />

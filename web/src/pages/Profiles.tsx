@@ -12,6 +12,7 @@ import {
   Badge, Button, Card, Segmented, CountryField, DataTable, EmptyState, FormErrors, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SaveError, SelectField,
   Tabs, TextField, Toggle, errText, useToast,
 } from '../ui'
+import { Status } from '../status'
 
 export const blankProfile: Profile = {
   name: '',
@@ -24,7 +25,7 @@ export const blankProfile: Profile = {
 }
 
 type Section = 'waf' | 'rates' | 'bots' | 'geo' | 'headers'
-const modeBadge = (m: string) => (m === 'block' ? <Badge tone="ok">Blocking</Badge> : m === 'detect' ? <Badge tone="info">Monitoring</Badge> : <Badge tone="muted">Off</Badge>)
+const modeBadge = (m: string) => <Status of={m === 'block' ? 'protected' : m === 'detect' ? 'watching' : 'unprotected'} />
 
 function RateLimits({ value, onChange }: { value: RateLimit[]; onChange: (v: RateLimit[]) => void }) {
   const set = (i: number, p: Partial<RateLimit>) => onChange(value.map((r, j) => (j === i ? { ...r, ...p } : r)))

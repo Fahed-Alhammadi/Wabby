@@ -6,10 +6,11 @@ import { get, post, put, qs } from '../api'
 import type { Profile, Res, SecEvent, Site } from '../api'
 import { invalidateConfig, useAuth, useList } from '../data'
 import { countryName, download, eventTypeLabel, fmtDate, fmtTime, toCSV, utc } from '../lib'
-import { Badge, Button, Card, Code, Country, DataTable, DefList, Dialog, EmptyState, Flag, Load, Notice, PageHeader, SearchBox, Select, TextField, errText, useToast } from '../ui'
+import { Button, Card, Code, Country, DataTable, DefList, Dialog, EmptyState, Flag, Load, Notice, PageHeader, SearchBox, Select, TextField, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 export function actionBadge(e: { action: string; severity: string }) {
-  return e.action === 'block' ? <Badge tone="bad">Blocked</Badge> : e.action === 'detect' || e.action === 'log' ? <Badge tone="warn">Detected</Badge> : <Badge tone="muted">Info</Badge>
+  return <Status of={e.action === 'block' ? 'blocked' : e.action === 'detect' || e.action === 'log' ? 'detected' : 'info'} />
 }
 
 export default function SecurityEvents() {

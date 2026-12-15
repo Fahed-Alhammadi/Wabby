@@ -8,8 +8,9 @@ import { useAuth, useList } from '../data'
 import { fmtDate, until, utc } from '../lib'
 import { AccountSetupCard, RequestCertificateDialog } from '../certs'
 import { JobDialog, keyTypeName } from '../parts'
-import { Badge, Button, Card, Code, ConfirmDialog, DataTable, DefList, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, Segmented, TextArea, TextField, Toggle, errText, useToast } from '../ui'
-import { certLabel, certTone } from './Dashboard'
+import { Button, Card, Code, ConfirmDialog, DataTable, DefList, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, Segmented, TextArea, TextField, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
+import { certKey, certLabel, certTone } from './Dashboard'
 
 const sourceName = { acme: "Let's Encrypt", internal: 'Internal CA', imported: 'Imported' }
 
@@ -72,7 +73,7 @@ export default function Certificates() {
                 { key: 'site', header: 'Used by', cell: (c) => { const s = sites.data?.find((x) => x.id === c.siteId); return s ? <Link to={`/sites/${s.id}`} className="hover:underline">{s.name}</Link> : <span className="text-muted">By domain name</span> }, hideBelow: 'lg' },
                 { key: 'exp', header: 'Expires', sort: (c) => c.daysLeft ?? 99999, cell: (c) => (c.notAfter ? <span title={utc(c.notAfter)}>{fmtDate(c.notAfter).split(',').slice(0, 2).join(',')} <span className="text-muted">({c.daysLeft} days)</span></span> : '—') },
                 { key: 'renew', header: 'Renewal', cell: (c) => (c.source === 'imported' ? 'By hand' : c.autoRenew ? 'Automatic' : 'Off'), hideBelow: 'lg' },
-                { key: 'st', header: 'State', cell: (c) => <Badge tone={certTone(c)} title={c.lastError}>{certLabel(c)}</Badge> },
+                { key: 'st', header: 'State', cell: (c) => <Status of={certKey(c)} title={c.lastError}>{certLabel(c)}</Status> },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (c) => (
@@ -96,7 +97,7 @@ export default function Certificates() {
           <div className="space-y-4">
             {detail.lastError ? <Notice tone="bad" title="The last attempt failed">{detail.lastError}{detail.nextAttempt ? ` Next automatic attempt ${until(detail.nextAttempt)}.` : ''}</Notice> : null}
             <DefList items={[
-              ['State', <Badge tone={certTone(detail)}>{certLabel(detail)}</Badge>],
+              ['State', <Status of={certKey(detail)}>{certLabel(detail)}</Status>],
               ['Domains', <span className="font-mono text-[13px]">{detail.domains.join(', ')}</span>],
               ['From', sourceName[detail.source]],
               ['Issued by', detail.issuer || '—'],

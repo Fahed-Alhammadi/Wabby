@@ -3,8 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUp, CheckCircle2, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, XCircle,
-} from 'lucide-react'
+  ArrowUp, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
 import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream } from './api'
 import { managedRoot, useEngine, useAuth, useJob, useList, useRemove, useSave } from './data'
@@ -14,6 +13,7 @@ import {
   Badge, Button, Choice, Code, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
   RowMenu, SaveError, SecretField, SelectField, TextArea, TextField, Toggle, errText, useToast,
 } from './ui'
+import { Status } from './status'
 
 // ---- generic editing ----
 
@@ -142,7 +142,7 @@ export function JobView({ id, onDone }: { id: string; onDone?: (ok: boolean) => 
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
-        <Badge tone={tone} icon={j.status === 'done' ? CheckCircle2 : j.status === 'failed' ? XCircle : undefined}>{j.status === 'done' ? 'Finished' : j.status === 'failed' ? 'Failed' : j.status === 'queued' ? 'Waiting' : 'Running'}</Badge>
+        <Status of={tone === 'ok' ? 'done' : tone === 'bad' ? 'failed' : 'running'}>{j.status === 'done' ? 'Finished' : j.status === 'failed' ? 'Failed' : j.status === 'queued' ? 'Waiting' : 'Running'}</Status>
         <span className="min-w-0 flex-1">{j.message}</span>
         <span className="tnum text-muted">{j.progress}%</span>
       </div>

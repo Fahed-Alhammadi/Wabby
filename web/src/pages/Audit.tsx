@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ClipboardList, Download } from 'lucide-react'
 import { get, qs } from '../api'
 import { download, fmtDate, toCSV, utc } from '../lib'
-import { Badge, Button, Card, EmptyState, Load, PageHeader, SearchBox, Select } from '../ui'
+import { Button, Card, EmptyState, Load, PageHeader, SearchBox, Select } from '../ui'
+import { Status } from '../status'
 
 type Entry = { id: number; time: string; actor: string; ip: string; action: string; objectKind: string; objectId: string; objectName: string; result: string; detail: string }
 // Each area is a list of action groups, exactly as the server writes them (the part before the dot).
@@ -51,7 +52,7 @@ export default function Audit() {
                       <td className="px-4 py-2 whitespace-nowrap">{e.actor ? <button title="Filter by this user" className="font-medium text-primary-ink hover:underline" onClick={() => change({actor: e.actor})}>{e.actor}</button> : 'system'}{e.ip ? <span className="block font-mono text-[12px] text-muted">{e.ip}</span> : null}</td>
                       <td className="px-4 py-2 [overflow-wrap:anywhere]">{e.detail}{e.objectName && !e.detail.includes(e.objectName) ? <span className="text-muted"> ({e.objectName})</span> : null}</td>
                       <td className="hidden px-4 py-2 font-mono text-[12px] whitespace-nowrap text-muted lg:table-cell">{e.action}</td>
-                      <td className="px-4 py-2">{e.result === 'ok' || e.result === '' ? <Badge tone="ok">Done</Badge> : <Badge tone="bad">{e.result === 'denied' ? 'Refused' : 'Failed'}</Badge>}</td>
+                      <td className="px-4 py-2">{e.result === 'ok' || e.result === '' ? <Status of="done" /> : <Status of="failed">{e.result === 'denied' ? 'Refused' : 'Failed'}</Status>}</td>
                     </tr>
                   ))}
                 </tbody>

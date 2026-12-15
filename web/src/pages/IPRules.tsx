@@ -6,7 +6,8 @@ import type { IPRule, Res, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, until } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, IconButton, Load, PageHeader, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, DataTable, EmptyState, IconButton, Load, PageHeader, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 type Form = IPRule & { hours?: string }
 
@@ -37,9 +38,9 @@ export default function IPRules() {
               empty={<EmptyState icon={Ban} title="No IP rules" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />}
               columns={[
                 { key: 'cidr', header: 'Address or range', sort: (r) => r.data.cidr, cell: (r) => <span className="font-mono text-[13px]">{r.data.cidr}</span> },
-                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <Badge tone="bad">Block</Badge> : <span className="inline-flex flex-wrap gap-1.5"><Badge tone="ok">Allow</Badge>{r.data.skipFirewall ? <Badge tone="warn">No firewall</Badge> : null}</span>) },
+                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <Status of="blocked">Block</Status> : <span className="inline-flex flex-wrap items-center gap-3"><Status of="allowed" />{r.data.skipFirewall ? <Status of="unprotected">No firewall</Status> : null}</span>) },
                 { key: 'scope', header: 'Applies to', cell: (r) => (r.data.siteId ? siteName(r.data.siteId) : 'All websites'), hideBelow: 'md' },
-                { key: 'exp', header: 'Ends', cell: (r) => (r.data.expiresAt ? (new Date(r.data.expiresAt) < new Date() ? <Badge tone="muted">Ended</Badge> : <span title={fmtDate(r.data.expiresAt)}>{until(r.data.expiresAt)}</span>) : 'Never') },
+                { key: 'exp', header: 'Ends', cell: (r) => (r.data.expiresAt ? (new Date(r.data.expiresAt) < new Date() ? <Status of="ended" /> : <span title={fmtDate(r.data.expiresAt)}>{until(r.data.expiresAt)}</span>) : 'Never') },
                 { key: 'why', header: 'Reason', cell: (r) => r.data.reason || <span className="text-muted">—</span>, hideBelow: 'md' },
                 { key: 'by', header: 'Added by', cell: (r) => r.data.createdBy, hideBelow: 'lg' },
                 { key: 'act', header: '', align: 'right', cell: (r) => canWrite ? <span className="inline-flex gap-1"><IconButton icon={Pencil} label={`Edit rule ${r.data.cidr}`} onClick={() => setEdit(r)} /><IconButton icon={Trash2} label={`Delete rule ${r.data.cidr}`} onClick={() => setRemove(r)} /></span> : null },

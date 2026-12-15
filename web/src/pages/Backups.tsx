@@ -7,6 +7,7 @@ import type { Job } from '../api'
 import { fmtBytes, fmtDate, utc } from '../lib'
 import { JobDialog } from '../parts'
 import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, TextField, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 type Backup = { id: string; createdAt: string; file: string; size: number; checksum: string; kind: string; note: string; includes: string; version: string; verifiedAt: string; missing: boolean }
 const kindLabel: Record<string, string> = { manual: 'By hand', scheduled: 'Scheduled', uploaded: 'Uploaded', found: 'Found in the folder' }
@@ -85,7 +86,7 @@ export default function Backups() {
                 { key: 'kind', header: 'Kind', cell: (b) => kindLabel[b.kind] ?? b.kind, hideBelow: 'md' },
                 { key: 'inc', header: 'Contains', cell: (b) => <span>{b.includes}{b.note ? <span className="block text-[12px] text-muted">{b.note}</span> : null}</span> },
                 { key: 'size', header: 'Size', align: 'right', sort: b => b.size, cell: (b) => fmtBytes(b.size) },
-                { key: 'ver', header: 'Checked', cell: (b) => (b.missing ? <Badge tone="bad">File missing</Badge> : b.verifiedAt ? <Badge tone="ok" title={utc(b.verifiedAt)}>Verified</Badge> : <Badge tone="muted">Not yet</Badge>) },
+                { key: 'ver', header: 'Checked', cell: (b) => (b.missing ? <Status of="fileMissing" /> : b.verifiedAt ? <Status of="verified" title={utc(b.verifiedAt)} /> : <Status of="notVerified">Not yet</Status>) },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (b) => <RowMenu items={[

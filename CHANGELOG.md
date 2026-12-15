@@ -12,7 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+- **Statuses with icons.** Every status in the console (HTTPS, state, health, certificates, firewall,
+  backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
+  One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the
+  Internal CA, an arrow down is a server that is down. Problems also show their words in amber or red.
 
 ## 0.9.1 (2026-12-15)
 

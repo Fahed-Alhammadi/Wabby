@@ -7,12 +7,12 @@ import type { Channel, Res } from '../api'
 import { useAuth, useList } from '../data'
 import { ago, fmtDate, utc } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, Choice, SearchBox, Select, DataTable, EmptyState, ListField, Load, NumberField, PageHeader, RowMenu, SecretField, SelectField, Tabs, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, Choice, SearchBox, Select, DataTable, EmptyState, ListField, Load, NumberField, PageHeader, RowMenu, SecretField, SelectField, Tabs, TextField, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 type Note = { id: number; time: string; severity: string; kind: string; title: string; body: string; read: boolean }
 type Delivery = { id: number; time: string; channel: string; kind: string; title: string; severity: string; status: string; attempts: number; error: string }
 const kindsOf: Record<string, string> = { certificate: 'Certificates', upstream: 'Upstream servers', engine: 'Engine', security: 'Security', backup: 'Backups', config: 'Configuration', system: 'System', traffic: 'Traffic', deploy: 'Deployments' }
-const sevTone = (s: string) => (s === 'critical' ? 'bad' : s === 'warning' ? 'warn' : 'info') as 'bad' | 'warn' | 'info'
 const blank: Channel = { name: '', type: 'ntfy', enabled: true, minSeverity: 'warning', kinds: [], ntfy: { url: 'https://ntfy.sh', topic: '', token: '' }, smtp: null, webhook: null }
 
 export default function Notifications() {
@@ -56,7 +56,7 @@ export default function Notifications() {
                 {!notes.length && <li className="p-6 text-center text-muted">No matching notifications.</li>}
                 {notes.map((n) => (
                   <li key={n.id} className="flex items-start gap-3 px-4 py-3">
-                    <Badge tone={sevTone(n.severity)}>{n.severity === 'critical' ? 'Critical' : n.severity === 'warning' ? 'Warning' : 'Info'}</Badge>
+                    <Status of={n.severity === 'critical' ? 'critical' : n.severity === 'warning' ? 'warning' : 'info'} />
                     <div className="min-w-0 flex-1">
                       <div className={n.read ? '' : 'font-semibold'}>{n.title}{n.read ? null : <span className="sr-only"> (unread)</span>}</div>
                       {n.body ? <div className="mt-0.5 text-[13px] whitespace-pre-wrap text-muted">{n.body}</div> : null}
@@ -87,7 +87,7 @@ export default function Notifications() {
                   { key: 'type', header: 'Sends by', cell: (r) => ({ smtp: 'Email', ntfy: 'ntfy push', webhook: 'Webhook' })[r.data.type] },
                   { key: 'sev', header: 'From severity', cell: (r) => ({ info: 'Everything', warning: 'Warnings and critical', critical: 'Critical only' } as Record<string, string>)[r.data.minSeverity], hideBelow: 'md' },
                   { key: 'kinds', header: 'About', cell: (r) => (r.data.kinds?.length ? r.data.kinds.map((k) => kindsOf[k] ?? k).join(', ') : 'Everything'), hideBelow: 'md' },
-                  { key: 'state', header: 'State', cell: (r) => (r.data.enabled ? <Badge tone="ok">On</Badge> : <Badge tone="muted">Off</Badge>) },
+                  { key: 'state', header: 'State', cell: (r) => <Status of={r.data.enabled ? 'on' : 'off'} /> },
                   { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => <RowMenu items={[{ label: 'Send a test message', icon: Send, onClick: () => test.mutate(r.id) }, { label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> },
                 ]}
               />
@@ -110,7 +110,7 @@ export default function Notifications() {
                   { key: 't', header: 'Time', sort: r => r.time, cell: (r) => <span title={utc(r.time)}>{fmtDate(r.time)}</span> },
                   { key: 'c', header: 'Channel', cell: (r) => r.channel },
                   { key: 'm', header: 'Message', cell: (r) => r.title },
-                  { key: 's', header: 'State', cell: (r) => (r.status === 'sent' ? <Badge tone="ok">Sent</Badge> : r.status === 'failed' ? <Badge tone="bad" title={r.error}>Failed</Badge> : <Badge tone="info" title={r.error}>Retrying ({r.attempts})</Badge>) },
+                  { key: 's', header: 'State', cell: (r) => (r.status === 'sent' ? <Status of="done">Sent</Status> : r.status === 'failed' ? <Status of="failed" title={r.error} /> : <Status of="running" title={r.error}>Retrying ({r.attempts})</Status>) },
                   { key: 'e', header: 'Problem', cell: (r) => (r.error ? <span className="text-[13px] text-muted">{r.error}</span> : '—'), hideBelow: 'md' },
                 ]}
               />

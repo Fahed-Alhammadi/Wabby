@@ -4,7 +4,8 @@ import { Cable, Cpu, HeartPulse, Info, MemoryStick, Plug } from 'lucide-react'
 import type { Pool, UpstreamStatus } from '../api'
 import { useEngine, useList } from '../data'
 import { ago, duration, fmtBytes, fmtDate, fmtMs, fmtNum, utc } from '../lib'
-import { Badge, Card, DataTable, Dialog, Button, DefList, EmptyState, Load, Metric, Notice, PageHeader } from '../ui'
+import { Card, DataTable, Dialog, Button, DefList, EmptyState, Load, Metric, Notice, PageHeader } from '../ui'
+import { Status } from '../status'
 import { HealthDots } from './Pools'
 
 export default function Health() {
@@ -21,7 +22,7 @@ export default function Health() {
   const healthy = ups.filter(u => !u.draining && u.checked && u.healthy).length
   const visible = (onlyDown ? down : ups).filter(u => !filterPool || u.poolId === filterPool)
   const poolName = (id: string) => pools.data?.find((p) => p.id === id)?.name ?? id
-  const state = (u: UpstreamStatus) => u.draining ? <Badge tone="muted">Draining</Badge> : !u.checked ? <Badge tone="muted" title="Nothing checks this server, so Wabby does not know.">Not checked</Badge> : u.healthy ? <Badge tone="ok">Healthy</Badge> : <Badge tone="bad" title={u.lastError}>Down</Badge>
+  const state = (u: UpstreamStatus) => u.draining ? <Status of="draining" /> : !u.checked ? <Status of="notChecked" title="Nothing checks this server, so Wabby does not know." /> : u.healthy ? <Status of="up">Healthy</Status> : <Status of="down" title={u.lastError} />
   return (
     <>
       <PageHeader title="Health checks" description="The engine's own state and what it knows about each upstream server, refreshed every few seconds." />
@@ -67,7 +68,7 @@ export default function Health() {
             <ul className="space-y-2">
               {st.listeners.map((l) => (
                 <li key={l.name} className="flex flex-wrap items-center gap-2">
-                  {l.error ? <Badge tone="bad">Failed</Badge> : <Badge tone="ok">Listening</Badge>}
+                  {l.error ? <Status of="failed" title={l.error} /> : <Status of="listening" />}
                   <span className="font-medium">{l.name}</span>
                   <span className="font-mono text-[13px] text-muted">{l.address}</span>
                   {l.error ? <span className="text-[13px] text-bad">{l.error}</span> : null}

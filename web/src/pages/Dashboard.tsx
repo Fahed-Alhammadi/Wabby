@@ -12,6 +12,7 @@ import { useAuth, useConfigStatus, useEngine, useList } from '../data'
 import { ago, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
 import { cls } from '../lib'
 import { Badge, Card, Country, DataTable, DefList, EmptyState, Flag, LinkButton, Load, PageHeader, TopList, Trend } from '../ui'
+import { Status } from '../status'
 
 type Overview = { step: number; total: Summary; previous: { requests: number; blocked: number; bytesOut: number }; series: any[]; sites: (Summary & { id: string; name: string })[] }
 
@@ -19,6 +20,12 @@ export function certTone(c: Certificate) {
   if (c.status === 'failed' || c.status === 'expired') return 'bad' as const
   if (c.status !== 'valid') return 'info' as const
   return (c.daysLeft ?? 99) <= 14 ? ('warn' as const) : ('ok' as const)
+}
+export function certKey(c: Certificate) {
+  if (c.status === 'expired') return 'certExpired' as const
+  if (c.status === 'failed') return 'failed' as const
+  if (c.status !== 'valid') return 'certPending' as const
+  return (c.daysLeft ?? 99) <= 14 ? ('certExpiring' as const) : ('certValid' as const)
 }
 export function certLabel(c: Certificate) {
   if (c.status === 'valid') return (c.daysLeft ?? 99) <= 14 ? `Expires in ${c.daysLeft} days` : 'Valid'
@@ -154,7 +161,7 @@ export default function Dashboard() {
             </Link>
           ))}
         </div>
-        <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-4"><Cpu size={18} className="text-muted"/>Engine <Badge tone={engine.data?.online ? 'ok' : 'muted'}>{engine.data?.online ? 'Online' : engine.isLoading ? 'Checking' : 'Offline'}</Badge><Link className="ml-auto text-primary-ink" to="/health">Health checks →</Link></div>
+        <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-4"><Cpu size={18} className="text-muted"/>Engine <Status of={engine.data?.online ? 'up' : engine.isLoading ? 'checking' : 'down'}>{engine.data?.online ? 'Online' : engine.isLoading ? 'Checking' : 'Offline'}</Status><Link className="ml-auto text-primary-ink" to="/health">Health checks →</Link></div>
       </>
     )
   }
@@ -198,7 +205,7 @@ export default function Dashboard() {
                   { key: 'name', header: 'Website', sort: r => r.name, cell: (r) => <Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },
                   { key: 'domain', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span>, hideBelow: 'md' },
                   { key: 'req', header: 'Requests (24 h)', align: 'right', sort: r => perSite.get(r.id)?.requests ?? 0, cell: r => <Link className="text-primary-ink hover:underline" to={'/analytics?site=' + encodeURIComponent(r.id)}>{fmtNum(perSite.get(r.id)?.requests ?? 0)}</Link> },
-                  { key: 'status', header: 'State', cell: (r) => (r.data.enabled && r.data.maintenance?.enabled ? <Badge tone="warn">Maintenance</Badge> : r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
+                  { key: 'status', header: 'State', cell: (r) => <Status of={r.data.enabled && r.data.maintenance?.enabled ? 'maintenance' : r.data.enabled ? 'enabled' : 'disabled'} /> },
                 ]}
               />
             )}
@@ -232,7 +239,7 @@ export default function Dashboard() {
           {st ? (
             <DefList
               items={[
-                ['State', <Badge tone="ok">Online</Badge>],
+                ['State', <Status of="up">Online</Status>],
                 ['Configuration', <span>{st.revision || 'none'}{status.data?.pending ? <span className="text-muted"> · {status.data.changes} unpublished</span> : null}</span>],
                 ['Running for', duration((Date.now() - new Date(st.startedAt).getTime()) / 1000)],
                 ['Open connections', fmtNum(st.activeConns)],
@@ -244,7 +251,7 @@ export default function Dashboard() {
               ]}
             />
           ) : engine.isLoading ? <p className="text-muted">Loading…</p> : (
-            <div className="space-y-2"><Badge tone="bad">Offline</Badge><p className="text-muted">{engine.data?.message ?? 'The engine is not reachable.'}</p></div>
+            <div className="space-y-2"><Status of="down">Offline</Status><p className="text-muted">{engine.data?.message ?? 'The engine is not reachable.'}</p></div>
           )}
         </Card>
       </div>
@@ -272,7 +279,7 @@ export default function Dashboard() {
                 columns={[
                   { key: 'd', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.domains[0]}{r.domains.length > 1 ? <span className="text-muted"> +{r.domains.length - 1}</span> : null}</span> },
                                     { key: 'e', header: 'Expires', cell: (r) => (r.notAfter ? <span title={utc(r.notAfter)}>{r.daysLeft} days</span> : '—') },
-                  { key: 'st', header: 'State', cell: (r) => <Badge tone={certTone(r)} title={r.lastError}>{certLabel(r)}</Badge> },
+                  { key: 'st', header: 'State', cell: (r) => <Status of={certKey(r)} title={r.lastError}>{certLabel(r)}</Status> },
                 ]}
               />
             )}
@@ -284,7 +291,7 @@ export default function Dashboard() {
               <ul className="divide-y divide-line/60">
                 {rows.map((e) => (
                   <li key={e.id} className="flex items-start gap-3 px-4 py-2.5">
-                    <Badge tone={e.action === 'block' ? 'bad' : e.severity === 'warning' || e.severity === 'error' || e.severity === 'critical' ? 'warn' : 'muted'}>{e.action === 'block' ? 'Blocked' : e.action === 'detect' ? 'Detected' : 'Info'}</Badge>
+                    <Status of={e.action === 'block' ? 'blocked' : e.action === 'detect' ? 'detected' : 'info'} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate">{e.message}</div>
                       <div className="truncate text-[12px] text-muted"><span className="inline-flex items-center gap-1.5">{eventTypeLabel[e.type] ?? e.type}{e.siteName ? ` · ${e.siteName}` : ''}{e.clientIp ? <> · {e.country ? <Flag code={e.country} size={15} /> : null}<span className="font-mono">{e.clientIp}</span></> : null}</span></div>

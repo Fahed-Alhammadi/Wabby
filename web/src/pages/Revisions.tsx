@@ -8,6 +8,7 @@ import { invalidateConfig, useAuth, useConfigStatus } from '../data'
 import { download, fmtDate, utc } from '../lib'
 import { DiffList } from '../shell'
 import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, Load, Notice, PageHeader, RowMenu, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 export default function Revisions() {
   const { canWrite } = useAuth()
@@ -66,7 +67,7 @@ export default function Revisions() {
                 { key: 'when', header: 'Published', sort: r => r.createdAt, cell: (r) => <span title={utc(r.createdAt)}>{fmtDate(r.createdAt)}</span> },
                 { key: 'by', header: 'By', sort: r => r.author, cell: (r) => r.author, hideBelow: 'md' },
                 { key: 'comment', header: 'Comment', cell: (r) => r.comment || <span className="text-muted">—</span> },
-                { key: 'state', header: 'Result', cell: (r) => (r.status === 'applied' ? <Badge tone={r.warnings?.length ? 'warn' : 'ok'} title={r.warnings?.join('\n')}>{r.warnings?.length ? `Applied, ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : 'Applied'}</Badge> : r.status === 'failed' ? <Badge tone="bad" title={r.error}>Refused by the engine</Badge> : <Badge tone="info">Waiting for the engine</Badge>) },
+                { key: 'state', header: 'Result', cell: (r) => (r.status === 'applied' ? <Status of={r.warnings?.length ? 'warning' : 'done'} title={r.warnings?.join('\n')}>{r.warnings?.length ? `Applied, ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : 'Applied'}</Status> : r.status === 'failed' ? <Status of="failed" title={r.error}>Refused by the engine</Status> : <Status of="running">Waiting for the engine</Status>) },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (r) => <RowMenu items={[

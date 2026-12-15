@@ -7,10 +7,11 @@ import type { Job, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, utc } from '../lib'
 import { JobDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, Load, PageHeader, errText, useToast } from '../ui'
+import { Button, Card, DataTable, EmptyState, Load, PageHeader, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 export function jobBadge(j: Job) {
-  return j.status === 'done' ? <Badge tone="ok">Finished</Badge> : j.status === 'failed' ? <Badge tone="bad" title={j.message}>Failed</Badge> : <Badge tone="info">{j.status === 'queued' ? 'Waiting' : `Running ${j.progress}%`}</Badge>
+  return j.status === 'done' ? <Status of="done">Finished</Status> : j.status === 'failed' ? <Status of="failed" title={j.message} /> : <Status of="running">{j.status === 'queued' ? 'Waiting' : `Running ${j.progress}%`}</Status>
 }
 
 export default function Deployments() {

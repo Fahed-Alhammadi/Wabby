@@ -7,7 +7,8 @@ import type { Profile, Site } from '../api'
 import { SecurityChart } from '../charts'
 import { useEngine, useList } from '../data'
 import { eventTypeLabel, fmtNum } from '../lib'
-import { Badge, Card, Country, DataTable, Load, Metric, PageHeader, Segmented, TopList } from '../ui'
+import { Card, Country, DataTable, Load, Metric, PageHeader, Segmented, TopList } from '../ui'
+import { Status } from '../status'
 
 type Sec = { hours: number; total: number; step: number; series: { ts: number; blocked: number; detected: number }[]; types: KC[]; rules: KC[]; clients: KC[]; countries: KC[]; paths: KC[] }
 type KC = { key: string; count: number }
@@ -60,11 +61,11 @@ export default function Security() {
               empty={<p className="p-8 text-center text-muted">No websites yet.</p>}
               columns={[
                 { key: 'site', header: 'Website', cell: (s) => <Link to={`/sites/${s.id}#security`} className="font-medium hover:underline">{s.name}</Link> },
-                { key: 'profile', header: 'Profile', cell: (s) => (s.data.profileId ? (profile(s.data.profileId)?.name ?? s.data.profileId) : <Badge tone="warn">None</Badge>) },
-                { key: 'waf', header: 'Firewall', cell: (s) => { const m = profile(s.data.profileId)?.data.waf.mode; return m === 'block' ? <Badge tone="ok">Blocking</Badge> : m === 'detect' ? <Badge tone="info">Monitoring</Badge> : <Badge tone="muted">Off</Badge> } },
+                { key: 'profile', header: 'Profile', cell: (s) => (s.data.profileId ? (profile(s.data.profileId)?.name ?? s.data.profileId) : <Status of="noProfile" />) },
+                { key: 'waf', header: 'Firewall', cell: (s) => { const m = profile(s.data.profileId)?.data.waf.mode; return <Status of={m === 'block' ? 'protected' : m === 'detect' ? 'watching' : 'unprotected'} /> } },
                 { key: 'rates', header: 'Rate limits', cell: (s) => profile(s.data.profileId)?.data.rateLimits?.length ?? 0, hideBelow: 'md' },
                 { key: 'bots', header: 'Bots', cell: (s) => { const m = profile(s.data.profileId)?.data.bots.mode; return m === 'block' ? 'Blocking' : m === 'detect' ? 'Monitoring' : 'Off' }, hideBelow: 'md' },
-                { key: 'signin', header: 'Sign-in protection', cell: (s) => (s.data.accessPolicyId ? <Badge tone="ok">On</Badge> : <span className="text-muted">None</span>), hideBelow: 'lg' },
+                { key: 'signin', header: 'Sign-in protection', cell: (s) => <Status of={s.data.accessPolicyId ? 'on' : 'off'}>{s.data.accessPolicyId ? 'On' : 'None'}</Status>, hideBelow: 'lg' },
               ]}
             />
           )}

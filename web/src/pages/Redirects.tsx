@@ -4,7 +4,8 @@ import type { Redirect, Res } from '../api'
 import { useAuth, useList } from '../data'
 import { CertFields } from '../certs'
 import { DeleteDialog, EditDialog, redirectCodes } from '../parts'
-import { Badge, Button, Card, Code, DataTable, EmptyState, ListField, Load, PageHeader, RowMenu, SelectField, TextField, Toggle } from '../ui'
+import { Button, Card, Code, DataTable, EmptyState, ListField, Load, PageHeader, RowMenu, SelectField, TextField, Toggle } from '../ui'
+import { Status } from '../status'
 
 const blank: Redirect = { name: '', enabled: true, domains: [], to: '', code: 301, preservePath: true, preserveQuery: true, tls: false, certMode: 'auto', acmeChallenge: 'http-01', keyType: 'ec256', dnsProviderId: '' }
 
@@ -31,8 +32,8 @@ export default function Redirects() {
                 { key: 'from', header: 'From', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains.join(', ')}</span> },
                 { key: 'to', header: 'To', cell: (r) => <span className="font-mono text-[13px]">{r.data.to}</span> },
                 { key: 'code', header: 'Kind', sort: r => r.data.code, cell: (r) => redirectCodes.find((c) => c.value === String(r.data.code))?.label ?? r.data.code, hideBelow: 'md' },
-                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls ? <Badge tone="ok">On</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
-                { key: 'state', header: 'State', cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
+                { key: 'tls', header: 'HTTPS', cell: (r) => <Status of={r.data.tls ? 'https' : 'httpOnly'} />, hideBelow: 'md' },
+                { key: 'state', header: 'State', cell: (r) => <Status of={r.data.enabled ? 'enabled' : 'disabled'} /> },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />

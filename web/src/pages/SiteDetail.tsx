@@ -10,9 +10,10 @@ import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '..
 import { CertFields } from '../certs'
 import { FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
-  Badge, Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
+  Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
   Metric, Notice, PageHeader, RowMenu, Segmented, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
 } from '../ui'
+import { Status } from '../status'
 import { DeleteDialog } from '../parts'
 import { StatusCell } from './Logs'
 
@@ -53,7 +54,7 @@ function Inner({ site }: { site: Res<Site> }) {
   return (
     <>
       <PageHeader
-        title={<span className="flex flex-wrap items-center gap-3">{site.name}{site.data.enabled && site.data.maintenance?.enabled ? <Badge tone="warn">Maintenance</Badge> : site.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>}</span>}
+        title={<span className="flex flex-wrap items-center gap-3">{site.name}<span className="text-[13px] font-normal"><Status of={site.data.enabled && site.data.maintenance?.enabled ? 'maintenance' : site.data.enabled ? 'enabled' : 'disabled'} /></span></span>}
         crumbs={[{ label: 'Websites', to: '/sites' }, { label: site.name }]}
         description={<span className="font-mono text-[13px]">{site.data.domains.join(', ')}</span>}
         actions={

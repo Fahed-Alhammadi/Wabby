@@ -3,7 +3,8 @@ import { ArrowLeftRight, Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { Res, Stream } from '../api'
 import { useAuth, useEngine, useList } from '../data'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, Segmented, SelectField, TextField, Toggle } from '../ui'
+import { Button, Card, DataTable, EmptyState, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, Segmented, SelectField, TextField, Toggle } from '../ui'
+import { Status } from '../status'
 
 const blank: Stream = { name: '', enabled: true, protocol: 'tcp', listen: ':', upstreams: [], sniRoutes: [], proxyProtocol: '', idleTimeoutSec: 0, maxConnections: 0, allowCidrs: [] }
 
@@ -33,7 +34,7 @@ export default function Streams() {
                 { key: 'name', header: 'Stream', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'listen', header: 'Listens on', sort: r => r.data.listen, cell: (r) => <span className="font-mono text-[13px]">{r.data.protocol.toUpperCase()} {r.data.listen}</span> },
                 { key: 'to', header: 'Passes to', cell: (r) => <span className="font-mono text-[13px]">{r.data.upstreams.join(', ') || '—'}{r.data.sniRoutes?.length ? <span className="text-muted"> +{r.data.sniRoutes.length} by server name</span> : null}</span> },
-                { key: 'state', header: 'State', cell: (r) => { const l = listener(r.id); return !r.data.enabled ? <Badge tone="muted">Disabled</Badge> : l?.error ? <Badge tone="bad" title={l.error}>Cannot listen</Badge> : l ? <Badge tone="ok">Listening</Badge> : <Badge tone="muted">Not published</Badge> } },
+                { key: 'state', header: 'State', cell: (r) => { const l = listener(r.id); return <Status of={!r.data.enabled ? 'disabled' : l?.error ? 'failed' : l ? 'listening' : 'notPublished'} title={l?.error}>{!r.data.enabled ? undefined : l?.error ? 'Cannot listen' : undefined}</Status> } },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />

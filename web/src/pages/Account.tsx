@@ -8,6 +8,7 @@ import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { applyTheme, useAuth } from '../data'
 import { ago, download, fmtDate } from '../lib'
 import { Badge, Button, Card, Code, CopyButton, DefList, Dialog, FormErrors, Load, Notice, PageHeader, SaveError, SelectField, TextField, errText, useToast } from '../ui'
+import { Status } from '../status'
 import { roleLabel } from './Users'
 
 type Passkey = { id: string; name: string; rpId: string; synced: boolean; createdAt: string; lastUsedAt: string }
@@ -137,7 +138,7 @@ export default function Account() {
           </FormErrors>
         </Card>
 
-        <Card title="Two-factor sign-in" icon={ShieldCheck} actions={user.totpEnabled ? <Badge tone="ok">On</Badge> : <Badge tone="muted">Off</Badge>}>
+        <Card title="Two-factor sign-in" icon={ShieldCheck} actions={<Status of={user.totpEnabled ? 'on' : 'off'} />}>
           {user.totpEnabled ? (
             <div className="space-y-3">
               <p className="text-muted">After your password, Wabby asks for a code from your authenticator app.</p>

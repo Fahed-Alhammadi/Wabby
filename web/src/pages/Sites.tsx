@@ -9,6 +9,7 @@ import { fmtNum } from '../lib'
 import { DeleteDialog } from '../parts'
 import { Dropdown } from '../pick'
 import { Badge, Card, DataTable, EmptyState, LinkButton, Load, PageHeader, RowMenu, Select, Toggle, errText, useToast } from '../ui'
+import { Status } from '../status'
 
 export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reverse proxy', php: 'PHP', mixed: 'Mixed' }
 
@@ -54,7 +55,7 @@ export default function Sites() {
                 { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <div className="flex flex-wrap items-center gap-2"><Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link>{drafts.has(r.id) && <Badge tone="warn" icon={false}>Draft</Badge>}</div> },
                 { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span> },
                 { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 'md' },
-                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Badge tone="ok">{({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' } as Record<string, string>)[r.data.certMode] ?? 'On'}</Badge> : <Badge tone="muted">HTTP only</Badge>), hideBelow: 'md' },
+                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Status of={({ auto: 'letsEncrypt', internal: 'internalCA', manual: 'ownCert' } as const)[r.data.certMode as 'auto'] ?? 'https'} /> : <Status of="httpOnly" />), hideBelow: 'md' },
                 {
                   key: 'profile', header: 'Security profile', sort: (r) => profileName(r.data.profileId).toLowerCase(), hideBelow: 'md',
                   cell: (r) => canWrite ? (
@@ -63,10 +64,10 @@ export default function Sites() {
                       <Dropdown small label={`Security profile of ${r.name}`} className={r.data.profileId ? 'w-36' : 'w-36 text-warn'} minWidth={220} value={r.data.profileId ?? ''} options={profileOptions} disabled={save.isPending}
                         onChange={(v) => v !== (r.data.profileId ?? '') && save.mutate({ id: r.id, version: r.version, data: { ...r.data, profileId: v } }, { onSuccess: () => toast(`${r.name} gets ${v ? `the profile ${profileName(v)}` : 'no security profile'} when you publish.`), onError: (e) => toast(errText(e), 'bad') })} />
                     </span>
-                  ) : (r.data.profileId ? profileName(r.data.profileId) : <Badge tone="warn" title="No firewall, rate limits or bot rules apply to this website">None</Badge>),
+                  ) : (r.data.profileId ? profileName(r.data.profileId) : <Status of="noProfile" title="No firewall, rate limits or bot rules apply to this website" />),
                 },
                 { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 'lg' },
-                { key: 'state', header: 'State', sort: (r) => stateOf(r.data), cell: (r) => (stateOf(r.data) === 'Maintenance' ? <Badge tone="warn">Maintenance</Badge> : r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
+                { key: 'state', header: 'State', sort: (r) => stateOf(r.data), cell: (r) => <Status of={stateOf(r.data) === 'Maintenance' ? 'maintenance' : r.data.enabled ? 'enabled' : 'disabled'} /> },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (r) => canWrite ? (

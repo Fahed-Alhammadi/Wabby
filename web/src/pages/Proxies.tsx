@@ -2,7 +2,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Waypoints } from 'lucide-react'
 import type { Pool, Site } from '../api'
 import { useAuth, useEngine, useList } from '../data'
-import { Badge, Card, Code, DataTable, EmptyState, LinkButton, Load, PageHeader } from '../ui'
+import { Card, Code, DataTable, EmptyState, LinkButton, Load, PageHeader } from '../ui'
+import { Status } from '../status'
 
 export default function Proxies() {
   const { canWrite } = useAuth()
@@ -14,11 +15,11 @@ export default function Proxies() {
   const poolById = new Map(pools.data?.map(p => [p.id,p]))
   const health = (poolId: string) => {
     const ups = engine.data?.status?.upstreams.filter((u) => u.poolId === poolId) ?? []
-    if (!engine.data?.online) return <Badge tone="muted">Unknown</Badge>
-    if (ups.length === 0) return <Badge tone="muted">Not published</Badge>
-    if (ups.every((u) => !u.checked)) return <Badge tone="muted" title="Wabby has not checked this app (yet), so it does not know.">Not checked</Badge>
+    if (!engine.data?.online) return <Status of="unknown" />
+    if (ups.length === 0) return <Status of="notPublished" />
+    if (ups.every((u) => !u.checked)) return <Status of="notChecked" title="Wabby has not checked this app (yet), so it does not know." />
     const up = ups.filter((u) => u.healthy).length
-    return up === ups.length ? <Badge tone="ok">{ups.length > 1 ? `${up} of ${ups.length} up` : 'Reachable'}</Badge> : up === 0 ? <Badge tone="bad" title={ups[0]?.lastError}>Down</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>
+    return up === ups.length ? <Status of="up">{ups.length > 1 ? `${up} of ${ups.length} up` : 'Reachable'}</Status> : up === 0 ? <Status of="down" title={ups[0]?.lastError} /> : <Status of="partly">{up} of {ups.length} up</Status>
   }
   return (
     <>
@@ -39,7 +40,7 @@ export default function Proxies() {
                 { key: 'to', header: 'Destination pool', cell: (x) => { const p = poolById.get(x.r.action.proxy?.poolId ?? ''); return p ? <span>{p.name} <span className="block font-mono text-[12px] text-muted">{p.data.upstreams.map((u) => u.url).join(', ')}</span></span> : <Code>{x.r.action.proxy?.poolId}</Code> } },
                 { key: 'site', header: 'Website', sort: (x) => x.s.name, cell: (x) => <Link to={`/sites/${x.s.id}`} className="hover:underline">{x.s.name}</Link>, hideBelow: 'md' },
                 { key: 'health', header: 'Upstream', cell: x => <Link title="View server checks" to={'/health?pool=' + encodeURIComponent(x.r.action.proxy?.poolId ?? '')}>{health(x.r.action.proxy?.poolId ?? '')}</Link> },
-                { key: 'state', header: 'State', cell: (x) => (x.s.data.enabled && x.s.data.maintenance?.enabled ? <Badge tone="warn">Maintenance</Badge> : x.s.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>), hideBelow: 'md' },
+                { key: 'state', header: 'State', cell: (x) => <Status of={x.s.data.enabled && x.s.data.maintenance?.enabled ? 'maintenance' : x.s.data.enabled ? 'enabled' : 'disabled'} />, hideBelow: 'md' },
               ]}
             />
           )}

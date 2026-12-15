@@ -5,7 +5,8 @@ import { DnsProviderDialog, useProviderTypes } from '../certs'
 import { useAuth, useList } from '../data'
 import { fmtDate } from '../lib'
 import { DeleteDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, Load, PageHeader, RowMenu } from '../ui'
+import { Button, Card, DataTable, EmptyState, Load, PageHeader, RowMenu } from '../ui'
+import { Status } from '../status'
 
 // stored says whether every secret the type needs is saved for this provider.
 function stored(p: DNSProvider, t: DNSProviderType | undefined) {
@@ -37,7 +38,7 @@ export default function DNSProviders() {
               columns={[
                 { key: 'name', header: 'Name', sort: r => r.name, cell: (r) => <span className="flex items-center gap-2.5 font-medium"><CloudCog size={16} className="text-muted" aria-hidden />{r.name}</span> },
                 { key: 'type', header: 'Provider', cell: (r) => typeOf(r.data.type)?.label ?? r.data.type },
-                { key: 'token', header: 'Credentials', cell: (r) => (stored(r.data, typeOf(r.data.type)) ? <Badge tone="ok">Stored</Badge> : <Badge tone="warn">Missing</Badge>) },
+                { key: 'token', header: 'Credentials', cell: (r) => (stored(r.data, typeOf(r.data.type)) ? <Status of="stored" /> : <Status of="missing" />) },
                 { key: 'upd', header: 'Changed', sort: r => r.updatedAt, cell: (r) => fmtDate(r.updatedAt), hideBelow: 'md' },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit or replace credentials', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}

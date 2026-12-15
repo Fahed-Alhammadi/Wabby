@@ -4,7 +4,8 @@ import { Pencil, Plus, Server, Trash2 } from 'lucide-react'
 import type { Pool, Res } from '../api'
 import { useAuth, useEngine, useList } from '../data'
 import { DeleteDialog, EditDialog, PoolFields, blankPool } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, Load, PageHeader, RowMenu } from '../ui'
+import { Button, Card, DataTable, EmptyState, Load, PageHeader, RowMenu } from '../ui'
+import { Status } from '../status'
 
 export function HealthDots({ history }: { history?: boolean[] }) {
   if (!history?.length) return null
@@ -23,11 +24,11 @@ export default function Pools() {
   const [remove, setRemove] = useState<Res<Pool> | null>(null)
   const state = (p: Res<Pool>) => {
     const ups = engine.data?.status?.upstreams.filter((u) => u.poolId === p.id) ?? []
-    if (!engine.data?.online) return <Badge tone="muted">Unknown</Badge>
-    if (!ups.length) return <Badge tone="muted">Not published</Badge>
-    if (ups.every((u) => !u.checked)) return p.data.health || !p.data.noCheck ? <Badge tone="muted">Checking</Badge> : <Badge tone="muted" title="Checks are turned off for this pool, so Wabby does not know.">Not checked</Badge>
+    if (!engine.data?.online) return <Status of="unknown" />
+    if (!ups.length) return <Status of="notPublished" />
+    if (ups.every((u) => !u.checked)) return p.data.health || !p.data.noCheck ? <Status of="checking" /> : <Status of="notChecked" title="Checks are turned off for this pool, so Wabby does not know." />
     const up = ups.filter((u) => u.healthy).length
-    return <span className="flex items-center gap-2">{up === ups.length ? <Badge tone="ok">{ups.length > 1 ? 'All up' : 'Up'}</Badge> : up === 0 ? <Badge tone="bad" title={ups[0]?.lastError}>{ups.length > 1 ? 'All down' : 'Down'}</Badge> : <Badge tone="warn">{up} of {ups.length} up</Badge>}<HealthDots history={ups[0]?.history} /></span>
+    return <span className="flex items-center gap-2">{up === ups.length ? <Status of="up">{ups.length > 1 ? 'All up' : 'Up'}</Status> : up === 0 ? <Status of="down" title={ups[0]?.lastError}>{ups.length > 1 ? 'All down' : 'Down'}</Status> : <Status of="partly">{up} of {ups.length} up</Status>}<HealthDots history={ups[0]?.history} /></span>
   }
   return (
     <>

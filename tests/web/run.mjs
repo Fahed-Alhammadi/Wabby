@@ -257,6 +257,38 @@ step('a dropdown in an editor drawer closes when you click elsewhere', async () 
   await list.waitFor({ state: 'hidden' })
   check((await kind.innerText()).includes('302'), 'the choice was lost')
   await drawer.getByRole('button', { name: 'Cancel' }).click()
+  await drawer.waitFor({ state: 'hidden' })
+})
+
+step('a click on the dark area closes a panel, and asks first if something changed', async () => {
+  await menu('Redirects')
+  const create = page.getByRole('button', { name: 'New redirect' }).first()
+  const drawer = page.getByRole('dialog', { name: 'New redirect' })
+  const away = () => page.mouse.click(20, 400) // left of the drawer, on the dark area
+  // Nothing changed: it just closes.
+  await create.click()
+  await drawer.waitFor()
+  await away()
+  await drawer.waitFor({ state: 'hidden' })
+  // A list is open: the first click only closes the list.
+  await create.click()
+  await drawer.getByRole('combobox', { name: 'Kind' }).click()
+  await page.getByRole('listbox').waitFor()
+  await away()
+  await page.getByRole('listbox').waitFor({ state: 'hidden' })
+  check(await drawer.isVisible(), 'the panel closed together with the list')
+  // Something changed: it asks, and Keep editing keeps what was typed.
+  await drawer.getByLabel('Name').fill('Typed but not saved')
+  await away()
+  const ask = page.getByRole('dialog', { name: 'Discard changes?' })
+  await ask.getByRole('button', { name: 'Keep editing' }).click()
+  await ask.waitFor({ state: 'hidden' })
+  check((await drawer.getByLabel('Name').inputValue()) === 'Typed but not saved', 'the typed name was lost')
+  // Escape asks too; Discard closes the panel.
+  await page.keyboard.press('Escape')
+  await ask.getByRole('button', { name: 'Discard' }).click()
+  await drawer.waitFor({ state: 'hidden' })
+  check((await page.getByText('Typed but not saved').count()) === 0, 'the discarded redirect was saved')
 })
 
 step('a security profile is changed from the list of websites', async () => {

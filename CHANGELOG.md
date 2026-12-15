@@ -18,6 +18,11 @@ Sections marked **Before you update** need an action from you. Each version also
   Internal CA, an arrow down is a server that is down. Problems also show their words in amber or red.
 - **Fixed: a dropdown list in an editor panel stayed open** after a click elsewhere in the panel
   (for example Kind when editing a redirect). It now closes like it does on the pages.
+- **A click on the dark area closes a window or an editor panel.** If you changed something in an
+  editor panel and did not save it, it asks "Discard changes?" first (Escape and the close button
+  too). With a list open, the first click only closes the list.
+- **Fixed: a new form could open with values from the last one** you cancelled. Each editor panel
+  now starts fresh.
 
 ## 0.9.1 (2026-12-15)
 

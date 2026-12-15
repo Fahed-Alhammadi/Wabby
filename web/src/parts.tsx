@@ -22,25 +22,38 @@ export function useDraft<T>(initial: T): [T, (patch: Partial<T>) => void, (v: T)
   return [v, (patch) => setV((old) => ({ ...old, ...patch })), setV]
 }
 
-/** A dialog that edits one configuration object and saves it into the draft. */
-export function EditDialog<T>({ kind, item, blank, noun, onClose, children, width = 640, onSaved }: {
+type EditProps<T> = {
   kind: Kind; item: Res<T> | 'new' | null; blank: T; noun: string; onClose: () => void; width?: number
   children: (value: T, set: (patch: Partial<T>) => void, isNew: boolean) => ReactNode; onSaved?: (r: Res<T>) => void
-}) {
-  const [value, set, reset] = useDraft<T>(blank)
+}
+
+/**
+ * A dialog that edits one configuration object and saves it into the draft. Every opening is a
+ * fresh form that starts from the object (or from blank), so nothing from an earlier opening is
+ * left over, and "changed" is measured against exactly what the form started with.
+ */
+export function EditDialog<T>(props: EditProps<T>) {
+  const opening = useRef(0)
+  const last = useRef<EditProps<T>['item']>(null)
+  if (props.item !== last.current) {
+    last.current = props.item
+    if (props.item) opening.current++
+  }
+  return props.item ? <EditForm key={opening.current} {...props} item={props.item} /> : null
+}
+
+function EditForm<T>({ kind, item, blank, noun, onClose, children, width = 640, onSaved }: EditProps<T> & { item: Res<T> | 'new' }) {
+  const isNew = item === 'new'
+  const [first] = useState(() => (isNew ? clone(blank) : clone({ ...blank, ...item.data })))
+  const [start] = useState(() => JSON.stringify(first))
+  const [value, set] = useDraft<T>(first)
   const save = useSave<T>(kind)
   const toast = useToast()
-  const isNew = item === 'new'
-  useEffect(() => {
-    if (item) {
-      reset(isNew ? clone(blank) : clone({ ...blank, ...(item as Res<T>).data }))
-      save.reset()
-    }
-  }, [item]) // eslint-disable-line
   return (
     <Dialog drawer
-      open={!!item}
+      open
       onClose={onClose}
+      dirty={JSON.stringify(value) !== start}
       width={width}
       title={isNew ? `New ${noun}` : `Edit ${noun}`}
       footer={
@@ -50,7 +63,7 @@ export function EditDialog<T>({ kind, item, blank, noun, onClose, children, widt
             variant="primary"
             busy={save.isPending}
             onClick={() =>
-              save.mutate(isNew ? { data: value } : { id: (item as Res<T>).id, version: (item as Res<T>).version, data: value }, {
+              save.mutate(isNew ? { data: value } : { id: item.id, version: item.version, data: value }, {
                 onSuccess: (r) => {
                   toast(kind === 'ip-rules' || kind === 'dns-providers' || kind === 'channels' ? 'Saved.' : 'Saved to the draft. Publish to make it live.')
                   onSaved?.(r)

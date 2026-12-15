@@ -524,35 +524,81 @@ export function SearchBox({ value, onChange, placeholder = 'Search', className }
 
 // ---- dialogs ----
 
-export function Dialog({ open, onClose, title, children, footer, width = 560, drawer = false }: { drawer?: boolean; open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
+/**
+ * A modal window. Escape, the close button and a click on the dark area around it close it.
+ * With `dirty` (unsaved changes) those ask first; the footer's own Cancel button never asks.
+ */
+export function Dialog({ open, onClose, title, children, footer, width = 560, drawer = false, dirty = false }: { drawer?: boolean; open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; dirty?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const [asking, setAsking] = useState(false)
+  // A press that starts on the dark area (not a text selection dragged out of the window), and
+  // not while a list is open: that first press only closes the list.
+  const pressedOutside = useRef(false)
+  const listOpen = useRef(false)
   useEffect(() => {
     const d = ref.current
     if (!d) return
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
+    if (!open) setAsking(false)
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const note = () => (listOpen.current = !!document.querySelector(':popover-open'))
+    window.addEventListener('pointerdown', note, true)
+    return () => window.removeEventListener('pointerdown', note, true)
   }, [open])
   if (!open) return null
+  const dismiss = () => (dirty ? setAsking(true) : onClose())
+  const outside = (e: { clientX: number; clientY: number; target: EventTarget }) => {
+    const d = ref.current
+    if (!d || e.target !== d) return false
+    const r = d.getBoundingClientRect()
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  }
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // The "Discard changes?" window sits inside this one: its own events are not ours.
+      onClose={(e) => e.target === ref.current && onClose()}
       onCancel={(e) => {
+        if (e.target !== ref.current) return
         e.preventDefault()
-        onClose()
+        dismiss()
+      }}
+      onPointerDown={(e) => (pressedOutside.current = outside(e) && !listOpen.current)}
+      onClick={(e) => {
+        if (pressedOutside.current && outside(e)) dismiss()
+        pressedOutside.current = false
       }}
       className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
       data-drawer={drawer || undefined}
+      aria-labelledby={titleId}
       style={{ maxWidth: width }}
     >
       <div className="flex max-h-[calc(100vh-48px)] flex-col">
         <header className="flex items-center gap-3 border-b border-line px-6 py-4">
-          <h2 className="display flex-1 text-[18px] font-semibold">{title}</h2>
-          <IconButton icon={X} label="Close" onClick={onClose} />
+          <h2 id={titleId} className="display flex-1 text-[18px] font-semibold">{title}</h2>
+          <IconButton icon={X} label="Close" onClick={dismiss} />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-raised/40 px-6 py-3.5">{footer}</footer> : null}
       </div>
+      <Dialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title="Discard changes?"
+        width={440}
+        footer={
+          <>
+            <Button onClick={() => setAsking(false)}>Keep editing</Button>
+            <Button variant="danger" onClick={() => (setAsking(false), onClose())}>Discard</Button>
+          </>
+        }
+      >
+        <p className="text-muted">You changed this and did not save it. Your changes will be lost.</p>
+      </Dialog>
     </dialog>
   )
 }

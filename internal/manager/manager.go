@@ -41,15 +41,12 @@ type Options struct {
 	Logger                          *slog.Logger
 	// OnRestart is called when the console must start again (after a restore was prepared).
 	OnRestart func()
-	// GitTestCA is only set by tests that fetch from a local HTTPS server: a PEM file git trusts.
-	GitTestCA string
 	// ACMETestRoots is only set by tests that run against a local test CA.
 	ACMETestRoots []byte
 }
 
 // Manager is the running console.
 type Manager struct {
-	zipClient *http.Client // tests only: the client for ZIP downloads
 	opt       Options
 	log       *slog.Logger
 	db        *sql.DB

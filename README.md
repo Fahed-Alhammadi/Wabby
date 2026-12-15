@@ -69,8 +69,8 @@ to write.
 - Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
 - PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
-- Upload files or a ZIP in the browser; every upload can become a release you can switch back from
-- Deploy a website from a Git repository, by hand or with a webhook, or from a CI build: a ready GitHub Actions workflow uploads the built site with an API token, and Wabby can download a ZIP from an HTTPS address
+- Edit, upload and delete a website's files in the browser, live at once
+- Versions: upload a whole site as a ZIP, make it live in one step, and go back to an older version just as fast (also from a script, with an API token)
 
 **HTTPS**
 - Certificates from Let's Encrypt (or another ACME service), requested and renewed automatically
@@ -330,7 +330,7 @@ Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
 - **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator and with Chrome's built-in test authenticator, not yet with a phone or a security key.
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
-- **Wabby never runs a build** (no `npm install`, no `npm run build`): those would run inside the gateway. A site that needs one is built in CI; the Deployments page has a ready workflow, see [Deploy a site that needs a build](docs/guides/deploy-from-ci.md). The workflows have not been run on GitHub yet.
+- **Wabby never builds or fetches a website.** No `npm`, no Git: a site that needs a build is built elsewhere and uploaded as a ZIP. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
 - **One engine.** No clustering or shared state between several engines.
 - **The cache** is not shared between engines. Without the disk level it is empty after a restart.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.

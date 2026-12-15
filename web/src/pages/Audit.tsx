@@ -16,7 +16,7 @@ const areas = [
   ['pool', 'Upstreams'],
   ['certificate,dnsProvider', 'Certificates and DNS'],
   ['profile,accessPolicy,ipRule,ban', 'Protection'],
-  ['file,release,deploy', 'Files and deployments'],
+  ['file,release,deploy', 'Files and versions'],
   ['backup', 'Backups'],
   ['user,token', 'Users and API tokens'],
   ['settings,channel', 'Settings and notifications'],

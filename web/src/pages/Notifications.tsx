@@ -159,7 +159,7 @@ export default function Notifications() {
             <fieldset>
               <legend className="mb-1.5 text-[12px] font-medium text-muted">About (none ticked means everything)</legend>
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
-                {Object.entries(kindsOf).map(([k, label]) => (
+                {Object.entries(kindsOf).filter(([k]) => k !== 'deploy').map(([k, label]) => (
                   <label key={k} className="flex items-center gap-2">
                     <input type="checkbox" checked={v.kinds?.includes(k) ?? false} onChange={(e) => set({ kinds: e.target.checked ? [...(v.kinds ?? []), k] : (v.kinds ?? []).filter((x) => x !== k) })} />
                     {label}

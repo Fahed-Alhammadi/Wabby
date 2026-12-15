@@ -309,10 +309,17 @@ step('a security profile is changed from the list of websites', async () => {
 step('a website has file tabs, a reverse proxy does not', async () => {
   await menu('Websites')
   await page.getByRole('link', { name: 'Shop', exact: true }).first().click()
-  await page.getByRole('tab', { name: 'Deployment' }).click()
+  await page.getByRole('tab', { name: 'Files' }).click()
   await page.getByRole('button', { name: 'Upload folder' }).waitFor()
   // The folder on the server carries the website's name.
   await page.getByText('sites/shop', { exact: true }).waitFor()
+  // Versions sit under the files, in the same view; Git deploy is gone.
+  await page.getByRole('heading', { name: 'Versions' }).waitFor()
+  await page.getByRole('button', { name: 'Save a copy of the live site' }).click()
+  await page.getByText(/Version \d+ saved/).waitFor()
+  check(!(await page.getByRole('radio', { name: 'Git deploy' }).count()), 'Git deploy is still offered')
+  await page.goto(page.url().replace(/#.*$/, '') + '#deploy')
+  await page.getByRole('heading', { name: 'Versions' }).waitFor()
 
   await menu('Reverse proxies')
   await page.getByRole('link', { name: /New reverse proxy/ }).first().click()
@@ -333,7 +340,7 @@ step('a website has file tabs, a reverse proxy does not', async () => {
   await page.getByRole('heading', { name: /Notes app/ }).waitFor()
   await page.getByRole('tab', { name: 'Configuration' }).click()
   await page.getByRole('radio', { name: /Routes/ }).waitFor()
-  for (const name of ['Deployment', 'Files', 'Releases', 'Git deploy']) {
+  for (const name of ['Files', 'Versions']) {
     check(!(await page.getByRole('tab', { name }).count()), `a reverse proxy shows the ${name} tab`)
   }
 })
@@ -650,31 +657,11 @@ step('security profile: app answers are hidden and checked', async () => {
   check(r && r.hideServer && r.hideErrors && r.inspect === 'block' && r.inspectLimitBytes === 256 * 1024, 'saved: ' + JSON.stringify(r))
 })
 
-step('Built by CI: a workflow to copy, and a release downloaded from an address', async () => {
-  const go = (to) => page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')) }, to)
-  const sites = await page.evaluate(() => fetch('/api/v1/sites').then((r) => r.json()))
-  const site = sites.find((s) => s.data.routes.some((r) => r.action.static?.root?.startsWith('@managed')))
-  check(site, 'no website with managed files')
-  await go('/deployments')
-  const ci = page.locator('#ci')
-  await ci.getByRole('heading', { name: 'Built by CI' }).waitFor()
-  await ci.getByRole('combobox', { name: 'Website' }).click()
-  await page.getByRole('option', { name: site.name, exact: true }).click()
-  await ci.getByLabel('Folder with the built site').fill('build')
-  let yaml = await ci.locator('pre').textContent()
-  check(yaml.includes(`/api/v1/sites/${site.id}/releases?activate=1`) && yaml.includes('(cd build &&') && yaml.includes('contents: read'), 'upload workflow: ' + yaml)
-  await ci.getByRole('radio', { name: 'Push to a deploy branch' }).click()
-  yaml = await ci.locator('pre').textContent()
-  check(yaml.includes('HEAD:wabby-deploy') && yaml.includes('contents: write') && !yaml.includes('WABBY_TOKEN'), 'branch workflow: ' + yaml)
-  await ci.getByRole('link', { name: new RegExp(site.name + ', Git deploy') }).waitFor()
-
-  await go(`/sites/${site.id}#releases`)
-  await page.getByRole('button', { name: 'Download a ZIP' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Download a ZIP as a release' })
-  await dialog.getByLabel('Address').fill('http://example.com/site.zip')
-  await dialog.getByRole('button', { name: 'Download', exact: true }).click()
-  await dialog.getByText('Enter an https:// address').first().waitFor()
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
+step('the Deployments page is gone from the menu and sends old links to Files', async () => {
+  check(!(await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Deployments' }).count()), 'the menu still has Deployments')
+  await page.evaluate(() => { history.pushState({}, '', '/deployments'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.waitForURL((u) => u.pathname === '/files')
+  await page.getByRole('heading', { name: 'Versions' }).waitFor()
 })
 
 step('passkeys at an IP address: the console gets a secure address of its own', async () => {

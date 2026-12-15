@@ -43,8 +43,8 @@ RUN set -eu; apk add --no-cache curl >/dev/null; \
     echo "DB-IP IP to Country Lite $(cat /geoip-release), sha256 $(sha256sum /country.mmdb | cut -d' ' -f1)"
 
 FROM alpine:3.25
-# git is used by "Git deploy"; nothing else in Wabby starts other programs.
-RUN apk add --no-cache ca-certificates tzdata setpriv git
+# Wabby starts no other programs, so the image has no git, shell tools or package managers in use.
+RUN apk add --no-cache ca-certificates tzdata setpriv
 COPY --from=build /out/ /usr/local/libexec/
 COPY docker/entrypoint.sh /usr/local/bin/wabby-entrypoint
 COPY --from=geoip /country.mmdb /geoip-release /usr/local/share/wabby/

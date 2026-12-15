@@ -66,7 +66,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |
-| File manager, ZIP upload, releases | tested | `TestSiteFilesAndReleases` |
+| File manager, ZIP upload, versions (releases in the API) | tested | `TestSiteFilesAndReleases`, `TestReleaseUploadWithToken`; Git deploy removed, its settings deleted on update: `TestGitDeployRemoved` |
 | Certificates: internal CA, import, renewal logic, validation of requests | tested | `TestCertificates` |
 | Certificates: issuing from an ACME service | **works with Let's Encrypt and Cloudflare DNS-01** | On 13 December 2026 a running Wabby 0.2.2 issued a wildcard certificate (a domain and `*.` of it, ECDSA P-384) from the Let's Encrypt production service through DNS-01 at Cloudflare; it shows as valid for 89 days. HTTP-01, TLS-ALPN-01, the other 29 DNS services, renewal near expiry and other ACME services have not been run against the real thing. The request path is covered by tests up to the call into lego. |
 | DNS-01 through a DNS provider (30 types) | **not tested end to end** | `TestDNSProviderTypesBuild` builds every type from the fields the interface asks for (Azure DNS excepted: its setup contacts Azure). `TestDNSProviderFields` covers saving, sealing and hiding the credentials. No type has added a record at the real service. |
@@ -82,7 +82,6 @@ The engine and manager tests start real listeners and a real engine in the test 
 | API document, health | tested | `TestAPIDocumentAndHealth` |
 | Website folder named after the website, folder upload | tested | `TestSiteFolders`, `TestOldSiteFolderStays`, `TestFolderName`: name, duplicates, a name without Latin letters, rename, delete, an older website keeps its id folder, a reverse proxy gets none, an uploaded folder keeps its structure and cannot leave the release. Browser test for the tabs. Choosing a folder in a real browser dialog was not automated. |
 | Console behind its own engine | tested | `TestConsoleBehindItself`: with a blocking profile on that website, creating, changing and deleting through the proxy work, publishing warns, and the same profile still stops an attack on another app. Recognising the container by its Docker name was not run in Docker. |
-| Git deploy | tested | `TestGitDeploy` against a local HTTPS Git server: fetch with a token, release made live and served, links and files outside the chosen folder left out, token never in the log or the API, webhook signature and repeated delivery, refused addresses and branch names, missing folder. By hand on 13 December 2026 against a public repository. Not tried against a private repository on a real forge. |
 | Alerts | tested | `TestAlerts`: error rate, blocked-request spike, disk space, upstream down and back, engine offline and back, each reported once. Certificate expiry and repeated sign-in failures are covered by the certificate and sign-in tests. Delivery to a real mail server is not tested. |
 
 ## Web interface
@@ -120,7 +119,7 @@ Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
-Listed in the README under Known limitations: build steps in Git deploy, clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
+Listed in the README under Known limitations: no build or Git fetch (by design), clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
 
 ## CI and release
 

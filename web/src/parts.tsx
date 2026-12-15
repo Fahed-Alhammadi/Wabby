@@ -3,14 +3,14 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUp, CloudDownload, Copy, Download, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, } from 'lucide-react'
+  ArrowUp, Copy, Download, History, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
 import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream } from './api'
 import { managedRoot, useEngine, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
 import { ago, clone, cls, fmtBytes, fmtDate, utc } from './lib'
 import {
-  Badge, Button, Choice, Code, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
+  Badge, Button, Card, Choice, Code, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
   RowMenu, SaveError, SecretField, SelectField, TextArea, TextField, Toggle, errText, useToast,
 } from './ui'
 import { Status } from './status'
@@ -720,7 +720,7 @@ export function FileManager({ siteId }: { siteId: string }) {
             </span>
           ))}
         </nav>
-        {q.data ? <Badge tone="muted" icon={false}>Release {q.data.release}</Badge> : null}
+        {q.data ? <Badge tone="muted" icon={false}>Version {q.data.release}</Badge> : null}
         {q.data?.folder ? <span className="font-mono text-[12px] text-muted" title="The website's folder on the server, under the sites folder">sites/{q.data.folder}</span> : null}
         {canFiles ? (
           <>
@@ -804,6 +804,19 @@ export function FileManager({ siteId }: { siteId: string }) {
 
 type Release = { number: number; createdAt: string; author: string; note: string; size: number; files: number; source: string; active: boolean }
 
+/** The files of a website and, below them, its versions: one place for both. */
+export function SiteFiles({ siteId }: { siteId: string }) {
+  return (
+    <>
+      <Card pad={false} className="mb-4"><FileManager siteId={siteId} /></Card>
+      <Card pad={false} title="Versions" icon={History}>
+        <p className="border-b border-line px-5 py-3 text-[13px] text-muted">Changes to the files above are live at once. A version is a complete copy of the site: upload a new one as a ZIP, or save a copy before a big change. Making a version live switches the whole site in one step, and you can go back the same way.</p>
+        <Releases siteId={siteId} />
+      </Card>
+    </>
+  )
+}
+
 export function Releases({ siteId }: { siteId: string }) {
   const { canFiles } = useAuth()
   const qc = useQueryClient()
@@ -812,8 +825,6 @@ export function Releases({ siteId }: { siteId: string }) {
   const [note, setNote] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
   const [remove, setRemove] = useState<Release | null>(null)
-  const [fetching, setFetching] = useState(false)
-  const [job, setJob] = useState<string | null>(null)
   const base = `/sites/${siteId}/releases`
   const q = useQuery({ queryKey: ['releases', siteId], queryFn: () => get<Release[]>(base) })
   const refresh = () => (qc.invalidateQueries({ queryKey: ['releases', siteId] }), qc.invalidateQueries({ queryKey: ['files', siteId] }))
@@ -822,7 +833,7 @@ export function Releases({ siteId }: { siteId: string }) {
     setProgress(0)
     try {
       const r = await upload('POST', base + qs({ note: note || f.name }), f, setProgress)
-      toast(`Release ${r.number} created. Activate it to make it live.`)
+      toast(`Version ${r.number} uploaded. Make it live when you are ready.`)
       setNote('')
       refresh()
     } catch (e) {
@@ -836,11 +847,10 @@ export function Releases({ siteId }: { siteId: string }) {
     <div>
       {canFiles ? (
         <div className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <TextField label="Note for the next release" value={note} onChange={setNote} placeholder="What changed" className="min-w-48 flex-1" />
+          <TextField label="Note for the next version" value={note} onChange={setNote} placeholder="What changed" className="min-w-48 flex-1" />
           <input ref={input} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && uploadZip(e.target.files[0])} />
-          <Button icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload ZIP as a release'}</Button>
-          <Button icon={CloudDownload} onClick={() => setFetching(true)}>Download a ZIP</Button>
-          <Button icon={Copy} onClick={() => act.mutate(() => post(base + qs({ copy: 1, note: note || 'Copy of the live release' })), { onSuccess: (r: any) => (toast(`Release ${r.number} created as a copy.`), setNote('')) })}>Copy the live release</Button>
+          <Button icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload a new version (ZIP)'}</Button>
+          <Button icon={Copy} onClick={() => act.mutate(() => post(base + qs({ copy: 1, note: note || 'Saved copy of the live site' })), { onSuccess: (r: any) => (toast(`Version ${r.number} saved. You can go back to it at any time.`), setNote('')) })}>Save a copy of the live site</Button>
         </div>
       ) : null}
       <Load q={q}>
@@ -848,11 +858,11 @@ export function Releases({ siteId }: { siteId: string }) {
           <DataTable<Release>
             rows={rows}
             rowKey={(r) => r.number}
-            empty={<EmptyState icon={Rocket} title="No releases yet" />}
+            empty={<EmptyState icon={Rocket} title="No versions yet" />}
             columns={[
-              { key: 'n', header: 'Release', cell: (r) => <span className="flex items-center gap-2 font-medium tnum">#{r.number}{r.active ? <Badge tone="ok">Live</Badge> : null}</span>, width: '130px' },
+              { key: 'n', header: 'Version', cell: (r) => <span className="flex items-center gap-2 font-medium tnum">#{r.number}{r.active ? <Badge tone="ok">Live</Badge> : null}</span>, width: '130px' },
               { key: 'note', header: 'Note', cell: (r) => r.note || <span className="text-muted">—</span> },
-              { key: 'src', header: 'From', cell: (r) => ({ zip: 'ZIP upload', url: 'Download', copy: 'Copy', git: 'Git', initial: 'Starter page', starter: 'Starter page' } as Record<string, string>)[r.source] ?? r.source, hideBelow: 'md' },
+              { key: 'src', header: 'From', cell: (r) => ({ zip: 'ZIP upload', url: 'Download', copy: 'Saved copy', git: 'Git', initial: 'Starter page', starter: 'Starter page' } as Record<string, string>)[r.source] ?? r.source, hideBelow: 'md' },
               { key: 'size', header: 'Size', align: 'right', cell: (r) => `${r.files} files · ${fmtBytes(r.size)}`, hideBelow: 'md' },
               { key: 'when', header: 'Created', cell: (r) => <span title={utc(r.createdAt)}>{fmtDate(r.createdAt)} by {r.author}</span>, hideBelow: 'lg' },
               {
@@ -860,8 +870,8 @@ export function Releases({ siteId }: { siteId: string }) {
                 cell: (r) =>
                   canFiles && !r.active ? (
                     <span className="inline-flex gap-1.5">
-                      <Button small icon={Play} onClick={() => act.mutate(() => post(`${base}/${r.number}/activate`), { onSuccess: () => toast(`Release ${r.number} is live.`) })}>Make live</Button>
-                      <IconButton icon={Trash2} label={`Delete release ${r.number}`} onClick={() => setRemove(r)} />
+                      <Button small icon={Play} onClick={() => act.mutate(() => post(`${base}/${r.number}/activate`), { onSuccess: () => toast(`Version ${r.number} is live.`) })}>Make live</Button>
+                      <IconButton icon={Trash2} label={`Delete version ${r.number}`} onClick={() => setRemove(r)} />
                     </span>
                   ) : null,
               },
@@ -869,40 +879,10 @@ export function Releases({ siteId }: { siteId: string }) {
           />
         )}
       </Load>
-      <DownloadZipDialog open={fetching} base={base} note={note} onClose={() => setFetching(false)} onStarted={(id) => (setFetching(false), setNote(''), setJob(id))} />
-      <JobDialog id={job} title="Download" onClose={() => (setJob(null), refresh())} />
-      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete release?" name={remove ? `Release ${remove.number}` : ''} busy={act.isPending} onConfirm={() => remove && act.mutate(() => del(`${base}/${remove.number}`), { onSuccess: () => setRemove(null) })}>
-        Its files are deleted. The live release is not affected.
+      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete version?" name={remove ? `Version ${remove.number}` : ''} busy={act.isPending} onConfirm={() => remove && act.mutate(() => del(`${base}/${remove.number}`), { onSuccess: () => setRemove(null) })}>
+        Its files are deleted. The live site is not affected.
       </ConfirmDialog>
     </div>
-  )
-}
-
-function DownloadZipDialog({ open, base, note, onClose, onStarted }: { open: boolean; base: string; note: string; onClose: () => void; onStarted: (job: string) => void }) {
-  const [url, setUrl] = useState('')
-  const [token, setToken] = useState('')
-  const [activate, setActivate] = useState(false)
-  const start = useMutation({
-    mutationFn: () => post<{ id: string }>(base, { url: url.trim(), token, note, activate }),
-    onSuccess: (j) => (setUrl(''), setToken(''), onStarted(j.id)),
-  })
-  return (
-    <Dialog open={open} onClose={onClose} title="Download a ZIP as a release" width={560}>
-      <FormErrors error={start.error}>
-        <div className="space-y-4">
-          <p>Wabby downloads the file and unpacks it into a new release, for example a ZIP that a CI workflow attached to a GitHub Release.</p>
-          <TextField label="Address" name="url" value={url} onChange={setUrl} placeholder="https://github.com/you/site/releases/download/v1.0/site.zip" mono />
-          <SecretField label="Access token (optional)" hint="Sent once with this download and not kept. For a private GitHub repository, use the asset's API address (api.github.com/repos/…/releases/assets/…)." value={token} onChange={setToken} />
-          <Toggle label="Make it live at once" checked={activate} onChange={setActivate} />
-          <p className="text-[13px] text-muted">Only HTTPS. Addresses on this machine are refused. The file may not be larger than the upload limit in Settings.</p>
-          <div className="flex gap-2 border-t border-line pt-4">
-            <Button variant="primary" icon={CloudDownload} busy={start.isPending} disabled={!url.trim()} onClick={() => start.mutate()}>Download</Button>
-            <Button onClick={onClose}>Cancel</Button>
-          </div>
-          <SaveError error={start.error} />
-        </div>
-      </FormErrors>
-    </Dialog>
   )
 }
 

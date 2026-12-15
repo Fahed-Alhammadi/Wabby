@@ -1,23 +1,23 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { BarChart3, Eraser, ExternalLink, GitBranch, Info, Pencil, Plus, Power, Save, ScrollText, Send, ServerCrash, Timer, Trash2, Waypoints } from 'lucide-react'
 import { get, post } from '../api'
-import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
+import type { LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
 import { useAuth, useOne, useSave } from '../data'
 import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
 import { CertFields } from '../certs'
-import { FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
+import { RouteFields, SiteFiles, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
-  Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
-  Metric, Notice, PageHeader, RowMenu, Segmented, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
+  Button, Card, Choice, Code, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
+  Metric, Notice, PageHeader, RowMenu, Segmented, SaveError, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
 } from '../ui'
 import { Status } from '../status'
 import { DeleteDialog } from '../parts'
 import { StatusCell } from './Logs'
 
-type Tab = 'overview' | 'settings' | 'routes' | 'https' | 'security' | 'files' | 'releases' | 'deploy' | 'logs'
+type Tab = 'overview' | 'settings' | 'routes' | 'https' | 'security' | 'files' | 'logs'
 
 export default function SiteDetail() {
   const { id } = useParams()
@@ -31,8 +31,9 @@ function Inner({ site }: { site: Res<Site> }) {
   const loc = useLocation()
   const toast = useToast()
   const save = useSave<Site>('sites')
-  const hash = loc.hash.slice(1) as Tab
-  const tab: Tab = ['overview','settings','routes','https','security','files','releases','deploy','logs'].includes(hash) ? hash : 'overview'
+  const hash = loc.hash.slice(1)
+  // #releases and #deploy are old links: versions are part of Files now, and Git deploy is gone.
+  const tab: Tab = hash === 'releases' || hash === 'deploy' ? 'files' : (['overview','settings','routes','https','security','files','logs'] as string[]).includes(hash) ? hash as Tab : 'overview'
   const setTab = (next: Tab) => navigate({ hash: next }, { replace: true })
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
@@ -48,12 +49,12 @@ function Inner({ site }: { site: Res<Site> }) {
     onError: (e) => toast(errText(e), 'bad'),
   })
   const usesFiles = site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed'))
-  const shown: Tab = !usesFiles && (tab === 'files' || tab === 'releases' || tab === 'deploy') ? 'overview' : tab
+  const shown: Tab = !usesFiles && tab === 'files' ? 'overview' : tab
   const groups: { id: Tab; label: string; children: {value: Tab; label: string}[] }[] = [
     {id: 'overview', label: 'Overview', children: []},
     {id: 'settings', label: 'Configuration', children: [{value: 'settings', label: 'Domains & settings'}, {value: 'routes', label: 'Routes (' + site.data.routes.length + ')'}]},
     {id: 'https', label: 'Security', children: [{value: 'https', label: 'HTTPS'}, {value: 'security', label: 'Access & protection'}]},
-    {id: 'files', label: 'Deployment', children: [{value: 'files', label: 'Files'}, {value: 'releases', label: 'Releases'}, {value: 'deploy', label: 'Git deploy'}]},
+    {id: 'files', label: 'Files', children: []},
     {id: 'logs', label: 'Logs', children: []},
   ]
   const active = groups.find(g => g.id === shown || g.children.some(c => c.value === shown))!
@@ -74,15 +75,13 @@ function Inner({ site }: { site: Res<Site> }) {
           </>
         }
       />
-      {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Deployment → Files.' : ''}</Notice></div> : null}
+      {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Files.' : ''}</Notice></div> : null}
       <Tabs<Tab> value={active.id} onChange={setTab} tabs={groups.filter(g => usesFiles || g.id !== 'files')} />
       {active.children.length > 0 && <div className="mb-5"><Segmented label={active.label} value={shown} onChange={setTab} options={active.children} /></div>}
       {dirty && !formTabs.includes(tab) && <div className="mb-4"><Notice tone="warn">You have unsaved changes. Return to Configuration or Security to save them before changing routes or leaving this website.</Notice></div>}
       {shown === 'overview' ? <Overview site={site} /> : null}
       {shown === 'routes' ? <Routes site={site} /> : null}
-      {shown === 'files' ? <Card pad={false}><FileManager siteId={site.id} /></Card> : null}
-      {shown === 'releases' ? <Card pad={false}><Releases siteId={site.id} /></Card> : null}
-      {shown === 'deploy' ? <Deploy site={site} /> : null}
+      {shown === 'files' ? <SiteFiles siteId={site.id} /> : null}
       {tab === 'logs' ? <SiteLogs siteId={site.id} /> : null}
       {formTabs.includes(tab) ? (
         <FormErrors error={save.error}>
@@ -240,47 +239,6 @@ function Routes({ site }: { site: Res<Site> }) {
         ) : null}
       </Dialog>
     </Card>
-  )
-}
-
-function Deploy({ site }: { site: Res<Site> }) {
-  const { canFiles } = useAuth()
-  const toast = useToast()
-  const qc = useQueryClient()
-  const save = useSave<Site>('sites')
-  const [d, setD] = useState(() => site.data.deploy ?? { repo: '', branch: 'main', subdir: '', token: '', webhookSecret: '', autoActivate: true })
-  const [job, setJob] = useState<string | null>(null)
-  const info = useQuery({ queryKey: ['deploy', site.id, site.version], queryFn: () => get<{ configured: boolean; webhookPath?: string; webhookSecret?: string; gitAvailable?: boolean }>(`/sites/${site.id}/deploy`), enabled: canFiles })
-  const run = useMutation({ mutationFn: () => post<Job>(`/sites/${site.id}/deploy`), onSuccess: (j) => setJob(j.id), onError: (e) => toast(errText(e), 'bad') })
-  if (!canFiles) return <Card><Notice tone="warn">Your account may not manage files, so Git deploys are not available to you.</Notice></Card>
-  const hook = info.data?.webhookPath ? window.location.origin + info.data.webhookPath : ''
-  return (
-    <FormErrors error={save.error}>
-      <Card>
-        <FormSection title="Repository" description={<>Wabby fetches the repository and turns its files into a new release. It copies files that are ready to serve; it does not run a build. Does the site need one? See <Link className="text-primary-ink hover:underline" to="/deployments#ci">Built by CI</Link>.</>}>
-          <TextField label="Repository address" name="deploy.repo" value={d.repo} onChange={(v) => setD({ ...d, repo: v })} placeholder="https://github.com/you/site.git" mono />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField label="Branch" name="deploy.branch" value={d.branch} onChange={(v) => setD({ ...d, branch: v })} mono />
-            <TextField label="Folder in the repository" hint="For example dist or public. Empty means the top." value={d.subdir} onChange={(v) => setD({ ...d, subdir: v })} mono />
-          </div>
-          <SecretField label="Access token (private repositories)" isSet={site.data.deploy?.tokenSet} value={d.token} onChange={(v) => setD({ ...d, token: v })} />
-          <Toggle label="Make each new release live at once" hint="Off: releases wait under Releases until you activate them." checked={d.autoActivate} onChange={(v) => setD({ ...d, autoActivate: v })} />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={Save} busy={save.isPending} onClick={() => save.mutate({ id: site.id, version: site.version, data: { ...site.data, deploy: d.repo.trim() ? { ...d, webhookSecret: '' } : null } }, { onSuccess: () => (toast('Git settings saved.'), qc.invalidateQueries({ queryKey: ['deploy'] })) })}>Save</Button>
-            {info.data?.configured ? <Button icon={GitBranch} busy={run.isPending} onClick={() => run.mutate()}>Deploy now</Button> : null}
-          </div>
-          <SaveError error={save.error} />
-          {info.data?.configured && info.data.gitAvailable === false ? <Notice tone="warn" title="Git is not installed where the console runs">The official image includes it. Without Git, deploys cannot run.</Notice> : null}
-        </FormSection>
-        {info.data?.configured ? (
-          <FormSection title="Deploy on push" description="Add this as a webhook in GitHub, GitLab, Gitea or Forgejo, for push events, with content type JSON.">
-            <DefList items={[['Address', <span className="flex flex-wrap items-center gap-2"><Code>{hook}</Code><CopyButton text={hook} /></span>], ['Secret', <span className="flex flex-wrap items-center gap-2"><Code>{info.data.webhookSecret}</Code><CopyButton text={info.data.webhookSecret ?? ''} /></span>]]} />
-            <p className="text-[13px] text-muted">The repository service must be able to reach the console at this address. Requests without the right signature are refused.</p>
-          </FormSection>
-        ) : null}
-      </Card>
-      <JobDialog id={job} title="Deploy" onClose={() => (setJob(null), qc.invalidateQueries({ queryKey: ['releases'] }))} />
-    </FormErrors>
   )
 }
 

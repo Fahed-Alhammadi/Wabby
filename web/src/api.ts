@@ -153,7 +153,6 @@ export type Site = {
   profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
   maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: ErrorPage | null
   own?: SiteOwn | null
-  deploy?: { repo: string; branch: string; subdir: string; token: string; tokenSet?: boolean; webhookSecret: string; webhookSecretSet?: boolean; autoActivate: boolean } | null
 }
 export type Upstream = { id?: string; url: string; weight?: number; backup?: boolean; drain?: boolean }
 export type Pool = {

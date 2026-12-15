@@ -12,6 +12,20 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+**Before you update:** Git deploy is gone. A website that was deployed from a Git repository keeps
+its files and versions and goes on serving the live one, but pushes no longer reach it. Upload a
+ZIP as a new version instead, by hand or from a script with an API token. Remove the Wabby webhook
+from the repository; it now answers "not found".
+
+- **Files and versions in one place.** A website's Files tab shows its files, and below them its
+  versions (until now "Releases", a tab of its own). Changes to the files are live at once, as before;
+  a version is a complete copy of the site you upload as a ZIP or save before a big change, and make
+  live or go back to in one step. Old links to `#releases` open the Files tab.
+- **Git deploy and the Deployments page are removed.** Wabby is a gateway: it serves and protects
+  websites, and leaves building and fetching them to the tools made for it. The image no longer
+  contains `git`, so Wabby starts no other programs at all. On update, the Git settings of every
+  website (with the repository token and webhook secret) are deleted from the database. Sending a
+  ZIP with an API token (`POST /api/v1/sites/{id}/releases?activate=1`) still works for scripts.
 - **Statuses with icons.** Every status in the console (HTTPS, state, health, certificates, firewall,
   backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
   One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the
@@ -65,18 +79,6 @@ Sections marked **Before you update** need an action from you. Each version also
   encoding it again with the new version; a field added since then changed the bytes, the check
   failed, and every website answered "not found" until the console sent the configuration again.
   The check now runs over the bytes as they were saved.
-- **Built by CI: deploy sites that need a build.** Wabby still never runs a build itself (it would run
-  inside the gateway). Deployments has a new "Built by CI" card that writes a GitHub Actions workflow
-  for the chosen website, build command and folder, in two ways: upload the built ZIP with an API
-  token (made live at once), or push the built files to a `wabby-deploy` branch that Git deploy
-  fetches. Guide: `docs/guides/deploy-from-ci.md`.
-- **Download a ZIP as a release.** Releases has "Download a ZIP": Wabby fetches a ZIP from an HTTPS
-  address, such as a GitHub Release asset, as a background job (also `POST /sites/{id}/releases`
-  with JSON `{"url": ...}`). Only HTTPS, never this machine or link-local addresses, no larger than
-  the upload limit; an optional token is used once and not kept.
-- **Git deploy webhook checks the branch.** A push to another branch is answered "Ignored" and
-  GitHub's test delivery starts nothing. Before, every push started a deployment of the configured
-  branch.
 - **A secure address for the console, for passkeys.** Passkeys need a name and HTTPS, and the
   console alone listens on plain HTTP. On the Account page, Passkeys has "Set up a secure address"
   (administrators): give a name that points to the server, choose the certificate, and publish.

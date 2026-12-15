@@ -19,7 +19,6 @@ const Pools = lazy(() => import('./pages/Pools'))
 const Redirects = lazy(() => import('./pages/Redirects'))
 const Streams = lazy(() => import('./pages/Streams'))
 const Files = lazy(() => import('./pages/Files'))
-const Deployments = lazy(() => import('./pages/Deployments'))
 const Certificates = lazy(() => import('./pages/Certificates'))
 const DNSProviders = lazy(() => import('./pages/DNSProviders'))
 const InternalCA = lazy(() => import('./pages/InternalCA'))
@@ -113,7 +112,7 @@ function App() {
           <Route path="/redirects" element={page(<Redirects />)} />
           <Route path="/streams" element={page(<Streams />)} />
           <Route path="/files" element={page(<Files />)} />
-          <Route path="/deployments" element={page(<Deployments />)} />
+          <Route path="/deployments" element={<Navigate to="/files" replace />} />
           <Route path="/certificates" element={page(<Certificates />)} />
           <Route path="/certificates/account" element={page(<LetsEncryptAccount />)} />
           <Route path="/dns" element={page(<DNSProviders />)} />

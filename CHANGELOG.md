@@ -23,6 +23,15 @@ Sections marked **Before you update** need an action from you. Each version also
   too). With a list open, the first click only closes the list.
 - **Fixed: a new form could open with values from the last one** you cancelled. Each editor panel
   now starts fresh.
+- **Nothing is lost on a restart or an update any more.** Before, these lived only in the engine's
+  memory:
+  - "Where visitors come from" and the top lists on Insights (pages, visitors, browsers, referrers,
+    status codes). They are now counted per hour in the statistics database and follow the period
+    you choose (1 hour to 90 days). How long they are kept is under Settings, Data retention
+    ("Top lists", 30 days by default). The first start fills them from the access log file.
+  - The Live view of the access logs: it is filled again from the log file when the engine starts.
+  - Automatic bans: a banned address stays banned after a restart until its ban ends.
+  - The statistics of the last minute before a stop.
 
 ## 0.9.1 (2026-12-15)
 

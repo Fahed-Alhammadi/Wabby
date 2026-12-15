@@ -285,6 +285,8 @@ func (m *Manager) housekeeping(ctx context.Context) {
 	m.insights.ExecContext(ctx, "DELETE FROM stats_minute WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.MinuteDays).Unix())
 	m.insights.ExecContext(ctx, "DELETE FROM stats_hour WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.HourDays).Unix())
 	m.insights.ExecContext(ctx, "DELETE FROM events WHERE time < ?", time.Now().AddDate(0, 0, -st.Retention.EventDays).Unix())
+	m.insights.ExecContext(ctx, "DELETE FROM top_hour WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.TopDays).Unix())
+	m.trimTopLists(ctx)
 	m.scheduledBackup(ctx, st)
 	m.removeUnusedSiteFolders(ctx)
 }

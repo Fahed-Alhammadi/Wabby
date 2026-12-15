@@ -11,6 +11,7 @@ func (m *Manager) buildRoutes() {
 	m.configRoutes()
 	m.certRoutes()
 	m.insightRoutes()
+	m.topRoutes()
 	m.fileRoutes()
 	m.backupRoutes()
 	m.notifyRoutes()

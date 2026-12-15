@@ -106,7 +106,7 @@ export default function Dashboard() {
   const enabled = sites.data?.filter((s) => s.data.enabled) ?? []
   const certProblems = certs.data?.filter((c) => certTone(c) !== 'ok').length ?? 0
   const perSite = new Map(overview.data?.sites.map((s) => [s.id, s]))
-  const recent = useQuery({ queryKey: ['insights', 'recent', ''], queryFn: () => get<{ sample: number; countries: { key: string; count: number }[] }>('/insights/recent'), refetchInterval: 30000, retry: false })
+  const recent = useQuery({ queryKey: ['insights', 'top', '24h', ''], queryFn: () => get<{ sample: number; countries: { key: string; count: number }[] }>('/insights/top?range=24h'), refetchInterval: 30000, retry: false })
   // The shape of a figure over the day, for the small chart in its tile.
   const lastHours = (key: string) => overview.data?.series.map((p) => Number(p[key]) || 0)
   const account = useQuery({ queryKey: ['certificates', 'account'], queryFn: () => get<{ ready: boolean }>('/certificates/account') })
@@ -258,12 +258,12 @@ export default function Dashboard() {
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card title="Where visitors come from" icon={Globe2} actions={<Link to="/analytics" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">Insights <ArrowRight size={14} aria-hidden /></Link>}>
-          {recent.error ? <p className="py-6 text-center text-muted">The engine is not reachable, so there is no recent sample.</p> : (
+          {recent.error ? <p className="py-6 text-center text-muted">The top lists cannot be read right now.</p> : (
             <Load q={recent} rows={5}>
               {(r) => (
                 <>
                   <TopList items={r.countries.slice(0, 7)} total={r.sample} format={fmtNum} label={(k) => <Country code={k} />} empty="No countries yet. They show once visitors arrive and country lookup is on." />
-                  {r.countries.length ? <p className="mt-3 text-[12px] text-muted">Of the last {fmtNum(r.sample)} requests. The country is looked up from the IP address.</p> : null}
+                  {r.countries.length ? <p className="mt-3 text-[12px] text-muted">Of {fmtNum(r.sample)} requests in the last 24 hours. The country is looked up from the IP address.</p> : null}
                 </>
               )}
             </Load>

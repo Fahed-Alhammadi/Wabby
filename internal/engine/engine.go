@@ -99,6 +99,10 @@ func New(opt Options) (*Engine, error) {
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
+	e.loadState()
+	if opt.LogDir != "" {
+		e.logs.preload(filepath.Join(opt.LogDir, "access.log"))
+	}
 
 	var certs []config.Certificate
 	if err := readJSON(filepath.Join(opt.StateDir, "certificates.json"), &certs); err == nil {
@@ -386,6 +390,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 		rt.retire()
 	}
 	e.logs.close()
+	e.saveState()
 	return first
 }
 

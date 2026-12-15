@@ -31,6 +31,7 @@ type Settings struct {
 		HourDays   int `json:"hourDays"`
 		EventDays  int `json:"eventDays"`
 		AuditDays  int `json:"auditDays"`
+		TopDays    int `json:"topDays"` // top lists: pages, visitors, countries
 	} `json:"retention"`
 	ACME struct {
 		Email     string `json:"email"`
@@ -72,7 +73,7 @@ type Settings struct {
 func defaultSettings() Settings {
 	var s Settings
 	s.SessionHours, s.LoginMaxFailures, s.LockoutMinutes, s.UploadMaxMB = 24, 5, 15, 512
-	s.Retention.MinuteDays, s.Retention.HourDays, s.Retention.EventDays, s.Retention.AuditDays = 7, 365, 30, 365
+	s.Retention.MinuteDays, s.Retention.HourDays, s.Retention.EventDays, s.Retention.AuditDays, s.Retention.TopDays = 7, 365, 30, 365, 30
 	s.ACME.Directory, s.ACME.RenewDays = "letsencrypt", 30
 	s.Backup.Hour, s.Backup.Keep = 3, 14
 	s.OIDC.ButtonLabel = "Single sign-on"
@@ -99,6 +100,7 @@ func (s *Settings) clamp() {
 	cl(&s.Retention.HourDays, 7, 3650)
 	cl(&s.Retention.EventDays, 1, 3650)
 	cl(&s.Retention.AuditDays, 30, 3650)
+	cl(&s.Retention.TopDays, 1, 365)
 	cl(&s.ACME.RenewDays, 5, 60)
 	cl(&s.Backup.Hour, 0, 23)
 	cl(&s.Backup.Keep, 1, 365)

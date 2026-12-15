@@ -138,6 +138,12 @@ var insightsMigrations = []string{
 	CREATE INDEX events_time ON events(time);
 	CREATE INDEX events_type ON events(type, time);
 	CREATE TABLE cursors (name TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+	// Top lists per hour (pages, visitors, countries, browsers, referrers, status codes), so
+	// they survive a restart of the engine. Each hour keeps its most frequent keys only.
+	`CREATE TABLE top_hour (
+		ts INTEGER NOT NULL, site TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL,
+		PRIMARY KEY (ts, site, kind, key)) WITHOUT ROWID;
+	CREATE INDEX top_hour_kind ON top_hour(kind, ts);`,
 }
 
 func openDB(path string, steps []string) (*sql.DB, error) {

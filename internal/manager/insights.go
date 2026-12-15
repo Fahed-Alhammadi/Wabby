@@ -220,6 +220,7 @@ func (m *Manager) collect(ctx context.Context) {
 			break
 		}
 	}
+	m.collectTop(ctx, cctx, run)
 }
 
 func (a *agg) merge(o *agg) {

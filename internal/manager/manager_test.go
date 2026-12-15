@@ -1207,3 +1207,54 @@ func TestCertificateAccount(t *testing.T) {
 	}
 	r.fail(403, "PUT", "/certificates/account", map[string]any{"email": "x@example.com", "agreeTos": true})
 }
+
+func TestTopListsAndLiveLogSurviveAnEngineRestart(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	r.create("sites", staticSite("Kept", "kept.test"))
+	r.publish()
+	for i := 0; i < 4; i++ {
+		if resp, _ := r.edge("GET", "http://kept.test/", "User-Agent", "Mozilla/5.0 test"); resp.StatusCode != 200 {
+			t.Fatalf("request %d: %d", i, resp.StatusCode)
+		}
+	}
+	type top struct {
+		Sample   int64
+		Paths    []map[string]any
+		Statuses []map[string]any
+	}
+	waitFor(t, "the engine connection", func() bool { return r.m.engineOnline.Load() })
+	sample := func() int64 {
+		r.m.collect(context.Background())
+		var tp top
+		r.call("GET", "/insights/top?range=1h", nil, &tp)
+		return tp.Sample
+	}
+	waitFor(t, "the four requests in the top lists", func() bool { return sample() == 4 })
+
+	// Restart the engine on the same state and log folders, as an update does.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	r.eng.Shutdown(ctx)
+	cancel()
+	r.startEngine("state")
+	// The live log is filled again from the log file.
+	var logs struct{ Entries []map[string]any }
+	waitFor(t, "the live log of the new engine", func() bool {
+		logs.Entries = nil
+		code, body, _ := r.do("GET", "/logs", nil)
+		return code == 200 && json.Unmarshal(body, &logs) == nil && len(logs.Entries) >= 4
+	})
+	// Those entries are not counted a second time, and new requests are.
+	if n := sample(); n != 4 {
+		t.Fatalf("after the restart the top lists count %d requests, want 4", n)
+	}
+	if resp, _ := r.edge("GET", "http://kept.test/", "User-Agent", "Mozilla/5.0 test"); resp.StatusCode != 200 {
+		t.Fatalf("request after restart: %d", resp.StatusCode)
+	}
+	waitFor(t, "the new request in the top lists", func() bool { return sample() == 5 })
+	var tp top
+	r.call("GET", "/insights/top?range=24h", nil, &tp)
+	if len(tp.Paths) == 0 || tp.Paths[0]["key"] != "kept.test/" || len(tp.Statuses) == 0 || tp.Statuses[0]["key"] != "200" {
+		t.Errorf("top lists: %+v", tp)
+	}
+}

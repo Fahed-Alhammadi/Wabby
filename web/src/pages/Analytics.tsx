@@ -25,7 +25,7 @@ export default function Analytics() {
   const look = useLookups()
   const q = useQuery({ queryKey: ['insights', 'overview', range, site], queryFn: () => get<Overview>('/insights/overview' + qs({ range, site })), refetchInterval: 30000 })
   const routes = useQuery({ queryKey: ['insights', 'routes', range, site], queryFn: () => get<(Summary & { id: string })[]>('/insights/routes' + qs({ range, site })), enabled: !!site })
-  const recent = useQuery({ queryKey: ['insights', 'recent', site], queryFn: () => get<Recent>('/insights/recent' + qs({ site })), refetchInterval: 30000, retry: false })
+  const recent = useQuery({ queryKey: ['insights', 'top', range, site], queryFn: () => get<Recent>('/insights/top' + qs({ range, site })), refetchInterval: 30000 })
   const t = q.data?.total
   const shape = (key: string) => <Sparkline values={q.data?.series.map((p) => Number(p[key]) || 0) ?? []} color={key === 'blocked' || key === 's5' ? 'bad' : key === 'bytesOut' ? 'accent' : key === 'p50Ms' ? 'ok' : 'primary'} width={84} height={30} />
   const exportCSV = () => q.data && download(`wabby-traffic-${range}.csv`, toCSV([['time (UTC)', 'requests', '2xx', '3xx', '4xx', '5xx', 'blocked', 'bytes sent', 'bytes received', 'p95 ms'], ...q.data.series.map((s) => [new Date(s.ts * 1000).toISOString(), s.requests, s.s2, s.s3, s.s4, s.s5, s.blocked, s.bytesOut, s.bytesIn, Math.round(s.p95Ms)])]), 'text/csv')
@@ -95,9 +95,9 @@ export default function Analytics() {
           </>
         )}
       </Load>
-      <h2 className="mt-6 mb-1 text-[18px] font-semibold">Most recent requests</h2>
-      <p className="mb-3 text-[13px] text-muted">{recent.data ? `Breakdown of the last ${fmtNum(recent.data.sample)} requests the engine still holds in memory. These details are not kept long term.` : 'A breakdown of the latest requests held in the engine’s memory.'}</p>
-      {recent.error ? <Card><p className="py-6 text-center text-muted">The engine is not reachable, so there is no recent sample.</p></Card> : (
+      <h2 className="mt-6 mb-1 text-[18px] font-semibold">Top in this period</h2>
+      <p className="mb-3 text-[13px] text-muted">{recent.data ? `Of ${fmtNum(recent.data.sample)} requests since ${new Date(recent.data.from).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}, counted per whole hour.` : 'Counted per whole hour.'} Kept for the days set under Settings, Data retention.</p>
+      {recent.error ? <Card><p className="py-6 text-center text-muted">The top lists cannot be read right now.</p></Card> : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Card title="Pages" icon={FileText}><Load q={recent}>{(r) => <TopList items={r.paths} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>
           <Card title="Clients" icon={Network}><Load q={recent}>{(r) => <TopList items={r.clients} total={r.sample} format={fmtNum} label={(k) => <span className="font-mono text-[13px]">{k}</span>} />}</Load></Card>

@@ -241,6 +241,7 @@ const Retention = () => (
             <NumberField label="Statistics per hour" suffix="days" min={7} max={3650} hint="Used by longer charts." value={s.retention.hourDays} onChange={(v) => r({ hourDays: v })} />
             <NumberField label="Security events" suffix="days" min={1} max={3650} value={s.retention.eventDays} onChange={(v) => r({ eventDays: v })} />
             <NumberField label="Audit log" suffix="days" min={30} max={3650} value={s.retention.auditDays} onChange={(v) => r({ auditDays: v })} />
+            <NumberField label="Top lists" suffix="days" min={1} max={365} hint="Pages, visitors, countries, browsers and referrers, per hour. They hold IP addresses." value={s.retention.topDays ?? 30} onChange={(v) => r({ topDays: v })} />
           </div>
           <p className="text-[13px] text-muted">The access log files of the engine are limited by size under Engine and network.</p>
         </FormSection>

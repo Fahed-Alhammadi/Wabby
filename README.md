@@ -18,6 +18,7 @@
   <a href="#features">Features</a> ·
   <a href="docs/guides/apps.md">App guides</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
@@ -77,7 +78,7 @@ to write.
 - Certificates from Let's Encrypt (or another ACME service), requested and renewed automatically
 - HTTP-01, TLS-ALPN-01 and DNS-01 validation, wildcard certificates
 - DNS-01 through 30 DNS services: Cloudflare, Amazon Route 53, Azure DNS, Google Cloud DNS, DigitalOcean, Hetzner, GoDaddy, Namecheap, OVH, Porkbun, Gandi, IONOS, Linode, Vultr and more, plus your own DNS server (RFC 2136) or your own script
-- Key type per certificate: ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096
+- Key type per certificate: ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096 (the types Let's Encrypt issues; imported certificates can have any type)
 - A built-in certificate authority for names that only exist on your network
 - Your own certificates, mutual TLS, HSTS (with subdomains and preload), minimum TLS version
 
@@ -85,7 +86,7 @@ to write.
 - Web application firewall with the OWASP Core Rule Set (Coraza), in monitor or blocking mode
 - App answers, per security profile: hide the server software headers, replace an app's own server error page (stack traces, SQL errors) with Wabby's, and optionally check answers for data leaks with the rule set's response rules (monitor or block)
 - Rate limits, connection limits, automatic bans
-- IP allow and block lists, country rules (with your own country database), bot and AI-crawler rules
+- IP allow and block lists, bot and AI-crawler rules, and country rules with a country database built in (DB-IP "IP to Country Lite", as new as the Wabby release) or your own `.mmdb`. A country is a hint, never proof
 - Sign-in protection in front of any website: username and password, or a forward-auth service such as Authelia or Authentik
 - Security headers and CORS per profile
 - Optional: decisions from your own CrowdSec installation
@@ -255,7 +256,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 ## Guides
 
 - [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md): the trusted proxy addresses and the header with the visitor's address, also for several CDNs on one server, so logs, rate limits and bans see the visitor and not the CDN.
-- [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps.
+- [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps. Written from each app's documentation; tell us in an issue if a step differs for you.
 
 ## Screenshots
 
@@ -268,7 +269,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 | ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Sign-in page with the passkey button](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.9.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.0.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 
@@ -330,15 +331,11 @@ Wabby is at version 1.0. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **Tried against the real services in part:** on the author's server, Let's Encrypt issued certificates through HTTP-01 and through DNS-01 at Cloudflare (with a wildcard), and renewed them automatically. The other DNS services and email delivery are covered up to the network boundary, but have not been run against the real services yet.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
 - **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator, Chrome's built-in test authenticator, and a real device on the author's server.
-- **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Wabby never runs a build** (no `npm install`, no `npm run build`): it would run inside the gateway. Git deploy copies files that are ready to serve, so commit the built folder (for example `dist`), or upload the build as a ZIP. Git deploy was run against a real GitHub repository; its webhook has been tested with a local Git server, not yet with GitHub sending it. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
-- **One engine.** No clustering or shared state between several engines.
-- **The cache** is not shared between engines. Without the disk level it is empty after a restart.
-- **App guides** are written from each app's documentation. Not every one has been run against the real app.
-- **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Security profiles, Countries to use that instead. A country is a hint, never proof.
+- **The cache** is empty after a restart unless the disk level is on (Settings, Cache).
 - **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers and with real apps on the author's server.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
-- **No Kubernetes, no Docker label discovery.** Routes are created in the console, by import or through the API.
+- **One engine, no Kubernetes, no Docker label discovery.** One Wabby serves on one server; routes are created in the console or through the API. See the [roadmap](ROADMAP.md).
 - **No Windows code signing or native packages.** Wabby ships as container images.
 
 ## Security

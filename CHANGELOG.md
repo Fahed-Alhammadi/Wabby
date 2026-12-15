@@ -12,6 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **README:** Known limitations lists only real limits now; key types, the country database and the
+  app guides are described where they belong. Plans for several engines and Docker labels are in the
+  new [ROADMAP.md](ROADMAP.md).
+
 ## 1.0.1 (2026-12-15)
 
 **A deleted website takes its folder with it, and the first upload is version 1.**

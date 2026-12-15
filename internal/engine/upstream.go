@@ -35,9 +35,13 @@ type upState struct {
 	passive    int
 	cooldown   time.Time
 	history    []bool
-	active     atomic.Int64
-	requests   atomic.Uint64
-	failures   atomic.Uint64
+	// checker is the pool whose checks may change this state: the one in the live
+	// configuration, or nil when nothing checks it. A retired configuration keeps running
+	// for a while so its requests can finish; its checks must not overwrite newer state.
+	checker  *poolRT
+	active   atomic.Int64
+	requests atomic.Uint64
+	failures atomic.Uint64
 }
 
 func (s *upState) available(now time.Time) bool {
@@ -46,11 +50,18 @@ func (s *upState) available(now time.Time) bool {
 	return s.healthy && !now.Before(s.cooldown)
 }
 
-// unchecked forgets what earlier checks found. Nothing checks this upstream any more, so a
-// server that was down when the checks were turned off must not stay down for good.
-func (s *upState) unchecked() {
+// claim makes p the pool whose checks change this state, from the moment p's configuration
+// goes live. A pool that does not check forgets what earlier checks found: nothing checks
+// this upstream any more, so a server that was down when the checks were turned off must not
+// stay down for good.
+func (s *upState) claim(p *poolRT) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p.checks() {
+		s.checker = p
+		return
+	}
+	s.checker = nil
 	if s.checked && !s.healthy {
 		s.lastChange = time.Now()
 	}
@@ -122,9 +133,6 @@ func buildPool(cfg *config.Pool, reg *healthRegistry, events *eventLog) (*poolRT
 		}
 		sum := sha256.Sum256([]byte(cfg.ID + "\x00" + u.ID))
 		st := reg.get(cfg.ID, u.URL)
-		if cfg.Health == nil && cfg.NoCheck {
-			st.unchecked()
-		}
 		p.ups = append(p.ups, &upstreamRT{cfg: u, url: pu, state: st, cookie: hex.EncodeToString(sum[:8])})
 	}
 	if len(p.ups) > 0 && p.ups[0].url.Scheme == "https" {
@@ -290,8 +298,15 @@ func (p *poolRT) reportResult(u *upstreamRT, err error) {
 	}
 }
 
+// checks says whether this pool checks its upstreams, with an HTTP check or a connection check.
+func (p *poolRT) checks() bool { return p.cfg.Health != nil || !p.cfg.NoCheck }
+
 // startHealthChecks probes every upstream on the configured interval until the runtime retires.
+// It runs only for the live configuration, after install has claimed the upstreams' state.
 func (p *poolRT) startHealthChecks() {
+	for _, u := range p.ups {
+		u.state.claim(p)
+	}
 	hc := p.cfg.Health
 	if hc == nil {
 		if !p.cfg.NoCheck {
@@ -431,6 +446,10 @@ func (p *poolRT) connectProbe(ctx context.Context, u *upstreamRT) {
 func (p *poolRT) record(u *upstreamRT, ok bool, msg string, lat time.Duration, downAfter, upAfter int) {
 	s := u.state
 	s.mu.Lock()
+	if s.checker != p {
+		s.mu.Unlock()
+		return // a newer configuration owns this state now
+	}
 	s.checked = true
 	s.lastCheck = time.Now()
 	s.latency = lat

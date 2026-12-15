@@ -12,6 +12,13 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+### Fixed
+
+- Turning off the checks of a server that was down no longer leaves it down. For 30 seconds after a
+  change, the old configuration's checks kept running and could mark the server down again, and then
+  nothing ever brought it back. Only the live configuration's checks change a server's state now.
+- Checking a configuration without publishing it no longer resets what the checks know about a server.
+
 ## 0.9.0 (2026-12-15)
 
 **A calmer console, and a header per CDN.** Nothing to do before updating.

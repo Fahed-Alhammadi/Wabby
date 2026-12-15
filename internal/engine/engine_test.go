@@ -1210,8 +1210,21 @@ func TestConnectionCheckWithoutHealthCheck(t *testing.T) {
 	waitFor(t, "the app to be marked down again", func() bool { _, h := state(); return !h })
 	off := pool("p", app.URL)
 	off.NoCheck = true
+	// Checking a configuration without applying it changes nothing that runs.
+	if err := te.Validate(snapshot("r2", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, off)); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if c, h := state(); !c || h {
+		t.Errorf("after only validating checks off: checked=%v healthy=%v, want true and false", c, h)
+	}
 	te.apply(snapshot("r2", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, off))
 	if c, h := state(); c || !h {
 		t.Errorf("with checks off: checked=%v healthy=%v, want false and true", c, h)
+	}
+	// The old configuration keeps running for a while so its requests can finish. Its checks
+	// must not mark the server down again: nothing would ever bring it back.
+	time.Sleep(6 * connectCheckInterval)
+	if c, h := state(); c || !h {
+		t.Errorf("a while after checks were turned off: checked=%v healthy=%v, want false and true", c, h)
 	}
 }

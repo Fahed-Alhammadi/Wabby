@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, ExternalLink, GitBranch, Info, Pencil, Plus, Power, Save, ScrollText, Send, ServerCrash, Timer, Trash2, Waypoints } from 'lucide-react'
+import { BarChart3, Eraser, ExternalLink, GitBranch, Info, Pencil, Plus, Power, Save, ScrollText, Send, ServerCrash, Timer, Trash2, Waypoints } from 'lucide-react'
 import { get, post } from '../api'
 import type { Job, LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
@@ -41,6 +41,12 @@ function Inner({ site }: { site: Res<Site> }) {
   const patch = (p: Partial<Site>) => setDraft((d) => ({ ...d, ...p }))
   const store = (data: Site = draft, msg = 'Saved to the draft. Publish to make it live.') => save.mutate({ id: site.id, version: site.version, data }, { onSuccess: () => toast(msg) })
   const formTabs: Tab[] = ['settings', 'https', 'security']
+  const cached = site.data.routes.some((r) => r.action.proxy?.cache)
+  const clearCache = useMutation({
+    mutationFn: () => post<{ removed: number }>('/cache/clear', { siteId: site.id }),
+    onSuccess: (r) => toast(r.removed === 1 ? 'Cache cleared: 1 answer removed.' : `Cache cleared: ${fmtNum(r.removed)} answers removed.`),
+    onError: (e) => toast(errText(e), 'bad'),
+  })
   const usesFiles = site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed'))
   const shown: Tab = !usesFiles && (tab === 'files' || tab === 'releases' || tab === 'deploy') ? 'overview' : tab
   const groups: { id: Tab; label: string; children: {value: Tab; label: string}[] }[] = [
@@ -62,6 +68,7 @@ function Inner({ site }: { site: Res<Site> }) {
             <a href={siteAddress(site.data.domains[0] ?? '', site.data.tls.enabled, about.data)} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-input border border-line bg-surface px-3.5 font-medium hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a>
             {canWrite && <RowMenu label="Website actions" items={[
               {label: site.data.enabled ? 'Disable' : 'Enable', icon: Power, disabled: dirty || save.isPending, onClick: () => store({ ...site.data, enabled: !site.data.enabled }, 'Change saved to the draft.')},
+              ...(cached ? [{label: 'Clear cache', icon: Eraser, disabled: clearCache.isPending, onClick: () => clearCache.mutate()}] : []),
               {label: 'Delete website', icon: Trash2, danger: true, onClick: () => setRemove(true)},
             ]} />}
           </>

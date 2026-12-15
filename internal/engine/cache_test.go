@@ -1,9 +1,13 @@
 package engine
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,11 +147,184 @@ func TestProxyCache(t *testing.T) {
 	if resp, b := get("c.test", "/pub"); resp.Header.Get("X-Cache") != "MISS" || b == body1 {
 		t.Errorf("after POST: %q %q", resp.Header.Get("X-Cache"), b)
 	}
-	// A new configuration empties the cache.
+	// A new configuration keeps the answers of websites it does not change, and drops the
+	// answers of a website it changes.
 	get("c.test", "/pub")
+	get("d.test", "/plain")
+	sites[1].Routes[0].Action.Proxy.Cache.TTLSec = 40
 	te.apply(snapshot("r2", sites, pool("p", up.URL)))
+	if resp, _ := get("c.test", "/pub"); resp.Header.Get("X-Cache") != "HIT" {
+		t.Errorf("unchanged website after a new configuration: %q", resp.Header.Get("X-Cache"))
+	}
+	if resp, _ := get("d.test", "/plain"); resp.Header.Get("X-Cache") != "MISS" {
+		t.Errorf("changed website after a new configuration: %q", resp.Header.Get("X-Cache"))
+	}
+	// A change to the pool behind a website counts as a change of the website.
+	get("c.test", "/pub")
+	te.apply(snapshot("r3", sites, pool("p", up.URL, up.URL)))
 	if resp, _ := get("c.test", "/pub"); resp.Header.Get("X-Cache") != "MISS" {
-		t.Errorf("after a new configuration: %q", resp.Header.Get("X-Cache"))
+		t.Errorf("after the pool changed: %q", resp.Header.Get("X-Cache"))
+	}
+}
+
+func TestDiskCache(t *testing.T) {
+	dir := shortTempDir(t)
+	te := startTestEngine(t, dir)
+	var hits atomic.Int64
+	big := strings.Repeat("x", 9<<20) // more than memory keeps
+	mux := http.NewServeMux()
+	mux.HandleFunc("/small", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		fmt.Fprintf(w, "small #%d", hits.Add(1))
+	})
+	mux.HandleFunc("/big", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		hits.Add(1)
+		io.WriteString(w, big)
+	})
+	mux.HandleFunc("/huge", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		hits.Add(1)
+		io.WriteString(w, big+big)
+	})
+	up := httptest.NewServer(mux)
+	defer up.Close()
+	sites := []config.Site{site("c", []string{"c.test"}, cachedRoute("r", "/", "p", 0)), site("e", []string{"e.test"}, cachedRoute("r", "/", "p", 0))}
+	snap := func(rev string) *config.Snapshot {
+		s := snapshot(rev, sites, pool("p", up.URL))
+		s.Global.CacheDiskBytes = 100 << 20
+		s.Global.CacheMaxObjectBytes = 16 << 20
+		return s
+	}
+	te.apply(snap("r1"))
+	get := func(te *testEngine, host, path string) (string, string) {
+		t.Helper()
+		resp, b := te.do("GET", "http://"+host+path, nil)
+		return resp.Header.Get("X-Cache"), b
+	}
+	waitDisk := func(te *testEngine, n int) {
+		t.Helper()
+		for i := 0; i < 200 && te.cache.status().DiskEntries < n; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := te.cache.status().DiskEntries; got != n {
+			t.Fatalf("answers on disk: %d, want %d", got, n)
+		}
+	}
+	_, small := get(te, "c.test", "/small")
+	get(te, "e.test", "/small")
+	if x, b := get(te, "c.test", "/big"); x != "MISS" || len(b) != len(big) {
+		t.Fatalf("big, first: %q %d", x, len(b))
+	}
+	if x, b := get(te, "c.test", "/big"); x != "HIT" || b != big {
+		t.Fatalf("big, second: %q %d", x, len(b))
+	}
+	// Larger than the largest answer set in Settings: never stored.
+	get(te, "c.test", "/huge")
+	if x, _ := get(te, "c.test", "/huge"); x != "MISS" {
+		t.Errorf("an answer over the size limit was cached: %q", x)
+	}
+	waitDisk(te, 3)
+	if st := te.cache.status(); st.Entries != 2 {
+		t.Errorf("answers in memory: %d, want the two small ones", st.Entries)
+	}
+	if n, _ := os.ReadDir(filepath.Join(dir, "cache", "tmp")); len(n) != 0 {
+		t.Errorf("temporary files left: %d", len(n))
+	}
+
+	// After a restart the answers come from disk, without asking the upstream.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	te.Shutdown(ctx)
+	cancel()
+	te = startTestEngine(t, dir)
+	before := hits.Load()
+	if x, b := get(te, "c.test", "/small"); x != "HIT" || b != small {
+		t.Errorf("small after a restart: %q %q, want %q", x, b, small)
+	}
+	if x, b := get(te, "c.test", "/big"); x != "HIT" || b != big {
+		t.Errorf("big after a restart: %q %d", x, len(b))
+	}
+	resp, part := te.do("GET", "http://c.test/big", nil, "Range", "bytes=10-19")
+	if resp.StatusCode != 206 || part != "xxxxxxxxxx" {
+		t.Errorf("range from disk: %d %q", resp.StatusCode, part)
+	}
+	if hits.Load() != before {
+		t.Errorf("the upstream was asked again after the restart")
+	}
+
+	// Clear cache for one website leaves the other one.
+	if n := te.cache.purge(purgeMatch("c", "", "")); n != 2 {
+		t.Errorf("cleared %d answers of website c, want 2", n)
+	}
+	if x, _ := get(te, "e.test", "/small"); x != "HIT" {
+		t.Errorf("the other website lost its answer: %q", x)
+	}
+	if x, _ := get(te, "c.test", "/small"); x != "MISS" {
+		t.Errorf("cleared answer still served: %q", x)
+	}
+	// By address: one path only.
+	waitDisk(te, 2)
+	get(te, "e.test", "/big")
+	waitDisk(te, 3)
+	if n := te.cache.purge(purgeMatch("", "E.TEST", "/big")); n != 1 {
+		t.Errorf("cleared %d answers for e.test/big, want 1", n)
+	}
+
+	// Switching the disk off removes the files.
+	s := snap("r2")
+	s.Global.CacheDiskBytes = 0
+	te.apply(s)
+	if st := te.cache.status(); st.DiskOn || st.DiskEntries != 0 || st.DiskBytes != 0 {
+		t.Errorf("disk level after switching it off: %+v", st)
+	}
+	var files int
+	filepath.WalkDir(filepath.Join(dir, "cache"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files++
+		}
+		return nil
+	})
+	if files != 0 {
+		t.Errorf("%d files left in the cache folder after switching the disk off", files)
+	}
+}
+
+func TestDiskCacheLimitAndChangedWebsiteAfterRestart(t *testing.T) {
+	dir := shortTempDir(t)
+	te := startTestEngine(t, dir)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		io.WriteString(w, strings.Repeat("y", 100<<10))
+	})
+	up := httptest.NewServer(mux)
+	defer up.Close()
+	sites := []config.Site{site("c", []string{"c.test"}, cachedRoute("r", "/", "p", 0))}
+	s := snapshot("r1", sites, pool("p", up.URL))
+	s.Global.CacheDiskBytes = 1 << 20 // room for about nine answers
+	te.apply(s)
+	for i := 0; i < 30; i++ {
+		te.do("GET", fmt.Sprintf("http://c.test/%d", i), nil)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if st := te.cache.status(); st.DiskBytes > 1<<20 || st.DiskEntries == 0 {
+		t.Errorf("disk level over its limit: %+v", st)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	te.Shutdown(ctx)
+	cancel()
+	// The website changed while the engine was stopped (the saved configuration is replaced):
+	// its answers from disk are not served.
+	te = startTestEngine(t, dir)
+	if te.cache.status().DiskEntries == 0 {
+		t.Fatal("nothing read back from disk")
+	}
+	sites[0].Routes[0].Action.Proxy.Cache.TTLSec = 5
+	s = snapshot("r2", sites, pool("p", up.URL))
+	s.Global.CacheDiskBytes = 1 << 20
+	te.apply(s)
+	if st := te.cache.status(); st.DiskEntries != 0 {
+		t.Errorf("answers of a changed website kept: %+v", st)
 	}
 }
 

@@ -4,13 +4,13 @@ import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { Archive, BookOpen, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Archive, BookOpen, Bell, BellRing, ChevronRight, Database, Eraser, Globe, HardDrive, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
-import { ago, clone, cls, fmtDate, roleRank } from '../lib'
+import { ago, clone, cls, fmtBytes, fmtDate, fmtNum, roleRank } from '../lib'
 import {
-  Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
+  Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
   SaveError, SecretField, SelectField, TextField, Toggle, useToast,
 } from '../ui'
 import { Status } from '../status'
@@ -58,6 +58,7 @@ function Index() {
           { to: '/settings/general', label: 'Sign-in and sessions', detail: 'Session limits, lockout, uploads and public address', icon: SlidersHorizontal, show: isAdmin },
           { to: '/settings/websites', label: 'Website defaults', detail: 'Default HTTPS rules and error pages', icon: Globe },
           { to: '/settings/engine', label: 'Engine and network', detail: 'Trusted proxies, HTTP/3, limits, access log, CrowdSec', icon: Radio },
+          { to: '/settings/cache', label: 'Cache', detail: 'Memory and disk for cached answers, clear the cache', icon: HardDrive },
         ]} />
         <Rows query={query} title="Access and identity" rows={[
           { to: '/users?from=settings', label: 'Users', detail: 'Who can sign in, and their roles', icon: Users, show: isAdmin },
@@ -322,7 +323,6 @@ function Engine() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <NumberField label="Largest request body by default" suffix="MB" min={0} hint="A route can set its own limit. 0 means no limit." value={s.defaultMaxBodyMB} onChange={(v) => set({ defaultMaxBodyMB: v })} />
                     <NumberField label="Largest request headers" suffix="KB" min={4} max={1024} value={s.maxHeaderKB} onChange={(v) => set({ maxHeaderKB: v })} />
-                    <NumberField label="Memory for cached answers" suffix="MB" min={1} max={16384} hint="For proxy routes with caching on, all together. The oldest answers go first when it is full." value={s.cacheMB ?? 64} onChange={(v) => set({ cacheMB: v })} />
                     <NumberField label="Time to send the request headers" suffix="s" min={1} max={300} hint="Cuts off clients that open a connection and stall." value={s.readHeaderTimeoutSec} onChange={(v) => set({ readHeaderTimeoutSec: v })} />
                     <NumberField label="Close idle connections after" suffix="s" min={1} max={3600} value={s.idleTimeoutSec} onChange={(v) => set({ idleTimeoutSec: v })} />
                     <NumberField label="Most connections at once" min={0} hint="0 means no limit." value={s.maxConnections} onChange={(v) => set({ maxConnections: v })} />
@@ -433,6 +433,95 @@ function Tokens() {
 
 // ---- website defaults (part of the configuration, like the engine settings) ----
 
+type CacheNow = { entries: number; bytes: number; maxBytes: number; diskOn: boolean; diskEntries: number; diskBytes: number; diskMaxBytes: number }
+type CacheForm = { cacheMB: number; cacheDiskMB: number; cacheMaxObjectMB: number; cacheMaxAgeHours: number }
+
+function CacheSettings() {
+  const { canWrite } = useAuth()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: CacheForm }>('/settings/engine') })
+  const now = useQuery({ queryKey: ['cache'], queryFn: () => get<CacheNow>('/cache'), refetchInterval: 10000, retry: false })
+  const pick = (s: CacheForm): CacheForm => ({ cacheMB: s.cacheMB ?? 64, cacheDiskMB: s.cacheDiskMB ?? 0, cacheMaxObjectMB: s.cacheMaxObjectMB || 8, cacheMaxAgeHours: s.cacheMaxAgeHours || 168 })
+  const [f, setF] = useState<CacheForm | null>(null)
+  useEffect(() => {
+    if (q.data) setF(pick(q.data.settings))
+  }, [q.data])
+  const save = useMutation({ mutationFn: () => put('/settings/engine', f), onSuccess: () => (invalidateConfig(qc), toast('Saved to the draft. Publish to make it live.')) })
+  const [address, setAddress] = useState('')
+  const [all, setAll] = useState(false)
+  const clear = useMutation({
+    mutationFn: (body: { address?: string }) => post<{ removed: number }>('/cache/clear', body),
+    onSuccess: (r) => (setAll(false), setAddress(''), qc.invalidateQueries({ queryKey: ['cache'] }), toast(r.removed === 1 ? 'Cache cleared: 1 answer removed.' : `Cache cleared: ${fmtNum(r.removed)} answers removed.`)),
+  })
+  const dirty = f && q.data && JSON.stringify(f) !== JSON.stringify(pick(q.data.settings))
+  const set = (p: Partial<CacheForm>) => setF((o) => (o ? { ...o, ...p } : o))
+  const used = (n: number, of: number) => `${fmtBytes(n)} of ${fmtBytes(of)}`
+  return (
+    <>
+      <PageHeader title="Cache" description="Answers from the apps behind your reverse proxy routes, kept so the next visitor gets them without asking the app again. Only routes with caching on use it, and only answers the app allows to be shared." crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'Cache' }]} />
+      <div className="max-w-[860px] space-y-4">
+        <Card title="What it holds now" icon={HardDrive}>
+          {now.error ? <p className="text-muted">The engine is not reachable.</p> : (
+            <Load q={now} rows={2}>
+              {(c) => (
+                <DefList items={[
+                  ['In memory', `${fmtNum(c.entries)} ${c.entries === 1 ? 'answer' : 'answers'}, ${used(c.bytes, c.maxBytes)}`],
+                  ['On disk', c.diskOn ? `${fmtNum(c.diskEntries)} ${c.diskEntries === 1 ? 'answer' : 'answers'}, ${used(c.diskBytes, c.diskMaxBytes)}` : 'Off'],
+                ]} />
+              )}
+            </Load>
+          )}
+          {canWrite ? (
+            <FormErrors error={clear.error}>
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <TextField label="Clear one address" name="address" mono className="min-w-[260px] flex-1" placeholder="shop.example.com/images/" hint="A host, or a host and the start of a path. Every cached answer that starts with it is removed." value={address} onChange={setAddress} />
+                  <Button icon={Eraser} busy={clear.isPending && !all} disabled={!address.trim()} onClick={() => clear.mutate({ address })}>Clear</Button>
+                </div>
+                <div className="mt-4"><Button variant="danger" icon={Trash2} onClick={() => (clear.reset(), setAll(true))}>Clear the whole cache</Button></div>
+                <div className="mt-3"><SaveError error={all ? null : clear.error} /></div>
+              </div>
+            </FormErrors>
+          ) : null}
+        </Card>
+        <Load q={q}>
+          {() => f ? (
+            <FormErrors error={save.error}>
+              <Card title="Limits" icon={SlidersHorizontal}>
+                <p className="mb-4 text-[13px] text-muted">Part of the configuration: a change goes to the draft and takes effect when you publish. Publishing keeps the cached answers of websites it does not change.</p>
+                <fieldset disabled={!canWrite} className="min-w-0 space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <NumberField label="Memory" suffix="MB" min={1} max={16384} hint="The fastest level. Emptied when Wabby restarts." value={f.cacheMB} onChange={(v) => set({ cacheMB: v })} />
+                    <NumberField label="Keep an answer at most" suffix="hours" min={1} max={720} hint="Even when the app allows longer. Up to 30 days." value={f.cacheMaxAgeHours} onChange={(v) => set({ cacheMaxAgeHours: v })} />
+                  </div>
+                  <Toggle label="Also keep cached answers on disk" hint="In the data volume, under cache. They stay after a restart or an update, and larger answers fit." checked={f.cacheDiskMB > 0} onChange={(v) => set({ cacheDiskMB: v ? 1024 : 0 })} />
+                  {f.cacheDiskMB > 0 ? (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <NumberField label="Disk space" suffix="MB" min={1} max={4194304} hint="The least used answers go first when it is full." value={f.cacheDiskMB} onChange={(v) => set({ cacheDiskMB: v })} />
+                      <NumberField label="Largest answer to cache" suffix="MB" min={1} max={4096} hint="Memory keeps answers up to 8 MB; larger ones go to disk only." value={f.cacheMaxObjectMB} onChange={(v) => set({ cacheMaxObjectMB: v })} />
+                    </div>
+                  ) : null}
+                </fieldset>
+                {canWrite ? (
+                  <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
+                    <Button variant="primary" icon={Save} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save to draft</Button>
+                    {dirty ? <Button onClick={() => setF(pick(q.data!.settings))}>Undo changes</Button> : null}
+                  </div>
+                ) : null}
+                <div className="mt-3"><SaveError error={save.error} /></div>
+              </Card>
+            </FormErrors>
+          ) : null}
+        </Load>
+      </div>
+      <ConfirmDialog open={all} onClose={() => setAll(false)} title="Clear the whole cache?" confirmLabel="Clear cache" busy={clear.isPending} error={clear.error} onConfirm={() => clear.mutate({})}>
+        Every cached answer of every website is removed, in memory and on disk. The next visitors are answered by your apps again.
+      </ConfirmDialog>
+    </>
+  )
+}
+
 function WebsiteDefaults() {
   const { canWrite } = useAuth()
   const qc = useQueryClient()
@@ -487,6 +576,7 @@ export default function SettingsPage() {
       <Route path="backups" element={<BackupSchedule />} />
       <Route path="tokens" element={<Tokens />} />
       <Route path="websites" element={<WebsiteDefaults />} />
+      <Route path="cache" element={<CacheSettings />} />
       <Route path="*" element={<Index />} />
     </Routes>
   )

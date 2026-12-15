@@ -41,7 +41,7 @@ func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, n
 func (r *rig) startEngine(stateDir string) {
 	r.t.Helper()
 	e, err := engine.New(engine.Options{HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0", StateDir: filepath.Join(r.dir, stateDir),
-		LogDir: filepath.Join(r.dir, "logs"), ControlSocket: filepath.Join(r.dir, "ctl", "control.sock"),
+		LogDir: filepath.Join(r.dir, "logs"), CacheDir: filepath.Join(r.dir, "cache"), ControlSocket: filepath.Join(r.dir, "ctl", "control.sock"),
 		SiteRoots: []string{filepath.Join(r.dir, "sites"), filepath.Join(r.dir, "mounts")}, Version: "test", Logger: quietLog()})
 	if err != nil {
 		r.t.Fatal(err)

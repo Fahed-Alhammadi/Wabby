@@ -37,10 +37,30 @@ type Status struct {
 	CPUSeconds    float64          `json:"cpuSeconds"`
 	DroppedLogs   uint64           `json:"droppedLogs"`
 	ActiveBans    int              `json:"activeBans"`
+	Cache         CacheStatus      `json:"cache"`
 	GeoIPLoaded   bool             `json:"geoipLoaded"`
 	HTTP3         bool             `json:"http3"`
 	SiteRoots     []string         `json:"siteRoots"`
 	LastGoodSaved bool             `json:"lastGoodSaved"`
+}
+
+// CacheStatus says what the response cache holds.
+type CacheStatus struct {
+	Entries      int   `json:"entries"`
+	Bytes        int64 `json:"bytes"`
+	MaxBytes     int64 `json:"maxBytes"`
+	DiskOn       bool  `json:"diskOn"`
+	DiskEntries  int   `json:"diskEntries"`
+	DiskBytes    int64 `json:"diskBytes"`
+	DiskMaxBytes int64 `json:"diskMaxBytes"`
+}
+
+// CachePurge asks the engine to drop cached answers. Empty fields match everything; Path is a
+// prefix of the path and query.
+type CachePurge struct {
+	SiteID string `json:"siteId,omitempty"`
+	Host   string `json:"host,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 // ListenerStatus is one bound listener.

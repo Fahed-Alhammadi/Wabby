@@ -104,7 +104,7 @@ func startTestEngine(t testing.TB, dir string) *testEngine {
 	os.MkdirAll(sites, 0o755)
 	e, err := New(Options{HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0", StateDir: filepath.Join(dir, "state"),
 		LogDir: filepath.Join(dir, "logs"), ControlSocket: filepath.Join(dir, "ctl", "control.sock"),
-		SiteRoots: []string{sites}, Version: "test"})
+		SiteRoots: []string{sites}, CacheDir: filepath.Join(dir, "cache"), Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

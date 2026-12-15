@@ -31,6 +31,7 @@ func main() {
 	httpsAddr := flag.String("https", env("WABBY_HTTPS_ADDR", ":8443"), "address for HTTPS (TCP, and UDP for HTTP/3)")
 	stateDir := flag.String("state", env("WABBY_ENGINE_STATE", "/data/engine"), "folder for the last good configuration and certificates")
 	logDir := flag.String("logs", env("WABBY_LOG_DIR", "/data/logs"), "folder for access and event logs")
+	cacheDir := flag.String("cache", env("WABBY_CACHE_DIR", "/data/cache"), "folder for the response cache on disk (used only when switched on in Settings)")
 	sock := flag.String("control", env("WABBY_CONTROL_SOCKET", "/run/wabby/control.sock"), "path of the private control socket")
 	roots := flag.String("site-roots", env("WABBY_SITE_ROOTS", "/sites,/mounts"), "comma-separated folders websites may be served from")
 	publicPort := flag.String("public-https-port", env("WABBY_PUBLIC_HTTPS_PORT", "443"), "HTTPS port as visitors see it")
@@ -63,7 +64,7 @@ func main() {
 			siteRoots = append(siteRoots, r)
 		}
 	}
-	e, err := engine.New(engine.Options{HTTPAddr: *httpAddr, HTTPSAddr: *httpsAddr, StateDir: *stateDir, LogDir: *logDir,
+	e, err := engine.New(engine.Options{HTTPAddr: *httpAddr, HTTPSAddr: *httpsAddr, StateDir: *stateDir, LogDir: *logDir, CacheDir: *cacheDir,
 		ControlSocket: *sock, SiteRoots: siteRoots, PublicHTTPSPort: port, Version: version.Version, Logger: log})
 	if err != nil {
 		log.Error("cannot start", "error", err)

@@ -117,6 +117,11 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	g.MaxHeaderBytes, g.ReadHeaderTimeoutSec, g.IdleTimeoutSec = e.MaxHeaderKB<<10, e.ReadHeaderTimeoutSec, e.IdleTimeoutSec
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
 	g.CacheBytes = int64(e.CacheMB) << 20
+	g.CacheDiskBytes, g.CacheMaxObjectBytes = int64(e.CacheDiskMB)<<20, int64(e.CacheMaxObjectMB)<<20
+	g.CacheMaxTTLSec = e.CacheMaxAgeHours * 3600
+	if e.CacheMaxObjectMB == 0 || e.CacheMaxAgeHours == 0 { // an export from before these settings
+		g.CacheMaxObjectBytes, g.CacheMaxTTLSec = 8<<20, config.DefaultCacheMaxTTLSec
+	}
 	g.AccessLog, g.BotLists = e.AccessLog, builtinBots
 	g.ErrorPage = e.SiteDefaults.ErrorPage
 	if e.GeoIP {

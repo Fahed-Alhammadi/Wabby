@@ -407,6 +407,32 @@ step('each CDN in front of Wabby can have a header of its own', async () => {
   check(saved.settings.clientIPHeader === 'CF-Connecting-IP', 'the general header changed: ' + saved.settings.clientIPHeader)
 })
 
+step('Cache: the disk is switched on, and an address and the whole cache are cleared', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/cache'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('heading', { name: 'What it holds now' }).waitFor()
+  await page.getByText('Off', { exact: true }).waitFor()
+  await page.getByLabel('Also keep cached answers on disk').check()
+  await page.getByLabel('Disk space').fill('2048')
+  await page.getByLabel('Largest answer to cache').fill('64')
+  await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByText('Saved to the draft.').first().waitFor()
+  const saved = await page.evaluate(() => fetch('/api/v1/settings/engine').then((r) => r.json()))
+  check(saved.settings.cacheDiskMB === 2048 && saved.settings.cacheMaxObjectMB === 64 && saved.settings.cacheMaxAgeHours === 168,
+    'cache settings not saved: ' + JSON.stringify(saved.settings))
+  await page.getByLabel('Clear one address').fill('shop.example.com/images/')
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await page.getByText(/Cache cleared: \d+ answers? removed\./).first().waitFor()
+  check(await page.getByLabel('Clear one address').inputValue() === '', 'the address stays after clearing')
+  await page.getByRole('button', { name: 'Clear the whole cache' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Clear the whole cache?' })
+  await dialog.getByRole('button', { name: 'Clear cache' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  // Put the setting back so later steps publish what they expect.
+  await page.getByLabel('Also keep cached answers on disk').uncheck()
+  await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByText('Saved to the draft.').first().waitFor()
+})
+
 step('Account: first and last name, and a profile picture', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.getByLabel('First name').fill('Ada')

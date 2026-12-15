@@ -30,12 +30,14 @@ import (
 
 // Options configure an engine process. They are infrastructure, known before any snapshot.
 type Options struct {
-	HTTPAddr        string
-	HTTPSAddr       string
-	StateDir        string
-	LogDir          string
-	ControlSocket   string
-	SiteRoots       []string
+	HTTPAddr      string
+	HTTPSAddr     string
+	StateDir      string
+	LogDir        string
+	ControlSocket string
+	SiteRoots     []string
+	// CacheDir is the folder for the response cache on disk; empty means memory only.
+	CacheDir        string
 	PublicHTTPSPort int
 	Version         string
 	Logger          *slog.Logger
@@ -99,6 +101,11 @@ func New(opt Options) (*Engine, error) {
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
+	if opt.CacheDir != "" {
+		if err := e.cache.open(opt.CacheDir, e.log); err != nil {
+			e.log.Error("the cache folder cannot be used; answers are cached in memory only", "error", err)
+		}
+	}
 	e.loadState()
 	if opt.LogDir != "" {
 		e.logs.preload(filepath.Join(opt.LogDir, "access.log"))
@@ -154,7 +161,8 @@ type savedSnapshot struct {
 func (e *Engine) install(rt *runtime) {
 	old := e.rt.Swap(rt)
 	g := &rt.snap.Global
-	e.cache.reset(g.CacheBytes)
+	e.cache.configure(cacheLimits{mem: g.CacheBytes, disk: g.CacheDiskBytes, maxObject: g.CacheMaxObjectBytes,
+		maxTTL: time.Duration(g.CacheMaxTTLSec) * time.Second}, rt.gens)
 	e.logs.enabled.Store(g.AccessLog.Enabled)
 	e.logs.maskIPs.Store(g.AccessLog.MaskIPs)
 	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles)
@@ -390,6 +398,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 		rt.retire()
 	}
 	e.logs.close()
+	e.cache.close()
 	e.saveState()
 	return first
 }
@@ -400,7 +409,7 @@ func (e *Engine) Status() control.Status {
 	st := control.Status{Version: e.opt.Version, Protocol: control.ProtocolVersion, StartedAt: e.startedAt,
 		Revision: rt.snap.Revision, Hash: rt.hash, AppliedAt: rt.appliedAt, Sites: len(rt.snap.Sites),
 		ActiveConns: e.conns.Load(), InFlight: e.inFlight.Load(), Goroutines: goruntime.NumGoroutine(),
-		DroppedLogs: e.logs.dropped.Load(), ActiveBans: e.bans.count(), GeoIPLoaded: e.geo.loaded(),
+		DroppedLogs: e.logs.dropped.Load(), ActiveBans: e.bans.count(), Cache: e.cache.status(), GeoIPLoaded: e.geo.loaded(),
 		HTTP3: e.h3 != nil, SiteRoots: e.opt.SiteRoots, LastGoodSaved: e.lastGoodSaved.Load(),
 		Listeners: []control.ListenerStatus{}, Certificates: []control.CertStatus{}, Upstreams: []control.UpstreamStatus{}}
 	var ms goruntime.MemStats

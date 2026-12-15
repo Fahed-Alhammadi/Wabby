@@ -266,6 +266,15 @@ func (v *validator) global(g *Global) {
 	if g.CacheBytes < 0 || g.CacheBytes > 16<<30 {
 		v.add("global.cacheBytes", "must be between 0 and 16 GB")
 	}
+	if g.CacheDiskBytes < 0 || g.CacheDiskBytes > 4<<40 {
+		v.add("global.cacheDiskBytes", "must be between 0 and 4 TB")
+	}
+	if g.CacheMaxObjectBytes < 0 || g.CacheMaxObjectBytes > 4<<30 {
+		v.add("global.cacheMaxObjectBytes", "must be between 0 and 4 GB")
+	}
+	if g.CacheMaxTTLSec < 0 || g.CacheMaxTTLSec > MaxCacheTTLSec {
+		v.add("global.cacheMaxTtlSec", "must be between 0 and %d", MaxCacheTTLSec)
+	}
 	if g.DefaultMaxBodyBytes < 0 {
 		v.add("global.defaultMaxBodyBytes", "must not be negative")
 	}

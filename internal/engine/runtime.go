@@ -35,6 +35,8 @@ type runtime struct {
 	headers []string
 	pools   map[string]*poolRT
 	closers []func()
+	// gens stamps each website's configuration, for the response cache.
+	gens map[string]string
 }
 
 // cdnGroup is a CDN or proxy that gives the visitor's address in a header of its own.
@@ -91,7 +93,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 		return nil, err
 	}
 	rt = &runtime{snap: snap, hash: hash, appliedAt: time.Now(), exact: map[string]*siteRT{},
-		wildcard: map[string]*siteRT{}, pools: map[string]*poolRT{}}
+		wildcard: map[string]*siteRT{}, pools: map[string]*poolRT{}, gens: siteGens(snap)}
 	defer func() {
 		if err != nil {
 			rt.retire()
@@ -189,7 +191,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			case config.ActionProxy:
 				h := newProxyHandler(rt.pools[rc.Action.Proxy.PoolID], rc, e.instance)
 				if rc.Action.Proxy.Cache != nil {
-					h.cache = e.cache
+					h.cache, h.gen = e.cache, rt.gens[sc.ID]
 				}
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h

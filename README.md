@@ -64,7 +64,7 @@ to write.
 **Serve**
 - Static websites and single-page apps, with compression, caching headers, range requests and custom error pages
 - Reverse proxy over HTTP/1.1, HTTP/2 and HTTP/3, including WebSocket, server-sent events and gRPC
-- Response cache for proxied sites, in memory, following what the app says in `Cache-Control`
+- Response cache for proxied sites, in memory and optionally on disk, following what the app says in `Cache-Control`; clear one address, one website or everything
 - Maintenance mode per website, and a page instead of a line of text for the errors Wabby answers itself (404, 502 and so on)
 - Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
@@ -331,7 +331,7 @@ Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
 - **Git deploy** copies files that are ready to serve. It does not run a build (no `npm run build`).
 - **One engine.** No clustering or shared state between several engines.
-- **The cache** lives in memory. It is empty after a restart and after every publish, it is not shared between engines, and there is no button to clear a single address. Answers larger than 8 MB are not kept.
+- **The cache** is not shared between engines. Without the disk level it is empty after a restart.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.
 - **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Security profiles, Countries to use that instead. A country is a hint, never proof.
 - **The firewall** inspects request headers and bodies, not responses.

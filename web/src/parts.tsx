@@ -557,13 +557,13 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
             </div>
           </details>
           <Toggle
-            label="Keep answers in memory (cache)"
-            hint="Wabby answers repeated requests itself instead of asking the upstream again. It follows what the upstream says in Cache-Control and never keeps answers that set cookies, are marked private, or belong to a signed-in request. Publishing empties the cache."
+            label="Cache answers"
+            hint="Wabby answers repeated requests itself instead of asking the upstream again. It follows what the upstream says in Cache-Control and never keeps answers that set cookies, are marked private, or belong to a signed-in request. Memory, disk and clearing are under Settings, Cache."
             checked={!!a.proxy.cache}
             onChange={(v) => setAction({ cache: v ? { ttlSec: 0 } : null })}
           />
           {a.proxy.cache ? (
-            <NumberField label="Keep answers that say nothing about caching for" suffix="s" min={0} max={604800} hint="0 keeps only what the upstream marks as cacheable. Use a value only for content that is the same for every visitor." value={a.proxy.cache.ttlSec} onChange={(v) => setAction({ cache: { ttlSec: v } })} className="ml-12 max-w-80" />
+            <NumberField label="Keep answers that say nothing about caching for" suffix="s" min={0} max={2592000} hint="0 keeps only what the upstream marks as cacheable. Use a value only for content that is the same for every visitor." value={a.proxy.cache.ttlSec} onChange={(v) => setAction({ cache: { ttlSec: v } })} className="ml-12 max-w-80" />
           ) : null}
           <p className="text-[12px] text-muted">WebSocket, server-sent events and gRPC pass through without extra settings.</p>
         </>

@@ -128,12 +128,13 @@ if (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
 
 ## When to turn on the cache
 
-The cache keeps answers of the app in Wabby's memory and serves them again without asking the app.
+The cache keeps answers of the app and serves them again without asking the app. It is in memory, and also on disk when you switch that on under Settings, Cache (then it survives a restart or an update).
 
 - Good for: public websites, blogs, documentation, images and other files that are the same for every visitor.
 - Leave off for: apps where people sign in (everything above). Wabby never keeps answers that set a cookie, are marked private or belong to a signed-in request, so the cache would do little there anyway.
 - `X-Cache: HIT` or `MISS` in the response shows what happened.
-- Publishing a configuration empties the cache.
+- Publishing keeps the cached answers of websites it does not change, and drops those of a website it changes.
+- To remove answers at once: "Clear cache" in a website's actions menu, or Settings, Cache for one address or everything.
 
 ## When something does not work
 

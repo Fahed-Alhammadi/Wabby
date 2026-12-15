@@ -29,7 +29,7 @@ stop() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/
 trap stop EXIT INT TERM
 
 bin/wabby-engine -http 127.0.0.1:8080 -https 127.0.0.1:8443 -public-https-port 8443 \
-    -state "$DEV/engine" -logs "$DEV/logs" -control "$DEV/run/control.sock" \
+    -state "$DEV/engine" -logs "$DEV/logs" -cache "$DEV/cache" -control "$DEV/run/control.sock" \
     -site-roots "$DEV/sites,$DEV/mounts" &
 pids+=($!)
 bin/wabby-console -addr 127.0.0.1:8090 -data "$DEV/console" -sites "$DEV/sites" -mounts "$DEV/mounts" \

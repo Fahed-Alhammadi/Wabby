@@ -70,10 +70,17 @@ type Global struct {
 	MaxConnections       int          `json:"maxConnections"`
 	DefaultMaxBodyBytes  int64        `json:"defaultMaxBodyBytes"`
 	CacheBytes           int64        `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
-	AccessLog            AccessLog    `json:"accessLog"`
-	BotLists             BotLists     `json:"botLists"`
-	GeoIPFile            string       `json:"geoipFile,omitempty"`
-	CrowdSec             *CrowdSec    `json:"crowdsec,omitempty"`
+	// CacheDiskBytes turns the cache on disk on (0 = off): cached answers are also kept in the
+	// cache folder, up to this size, and survive a restart.
+	CacheDiskBytes int64 `json:"cacheDiskBytes,omitempty"`
+	// CacheMaxObjectBytes is the largest answer that is cached (on disk; memory keeps up to 8 MB).
+	CacheMaxObjectBytes int64 `json:"cacheMaxObjectBytes,omitempty"`
+	// CacheMaxTTLSec is the longest an answer is kept, whatever the upstream says.
+	CacheMaxTTLSec int       `json:"cacheMaxTtlSec,omitempty"`
+	AccessLog      AccessLog `json:"accessLog"`
+	BotLists       BotLists  `json:"botLists"`
+	GeoIPFile      string    `json:"geoipFile,omitempty"`
+	CrowdSec       *CrowdSec `json:"crowdsec,omitempty"`
 	// ErrorPage is used for requests that belong to no site (an unknown host name).
 	ErrorPage *ErrorPage `json:"errorPage,omitempty"`
 }
@@ -235,8 +242,12 @@ type Cache struct {
 	TTLSec int `json:"ttlSec"`
 }
 
-// MaxCacheTTLSec is the longest an answer is kept, whatever the upstream says.
-const MaxCacheTTLSec = 7 * 24 * 3600
+// MaxCacheTTLSec is the longest an answer can ever be kept, whatever the upstream says.
+// DefaultCacheMaxTTLSec is the limit when Settings name none.
+const (
+	MaxCacheTTLSec        = 30 * 24 * 3600
+	DefaultCacheMaxTTLSec = 7 * 24 * 3600
+)
 
 // RedirectAction answers with a redirect.
 type RedirectAction struct {
@@ -503,6 +514,12 @@ func (s *Snapshot) Defaults() {
 	}
 	if g.CacheBytes == 0 {
 		g.CacheBytes = 64 << 20
+	}
+	if g.CacheMaxObjectBytes == 0 {
+		g.CacheMaxObjectBytes = 8 << 20
+	}
+	if g.CacheMaxTTLSec == 0 {
+		g.CacheMaxTTLSec = DefaultCacheMaxTTLSec
 	}
 	if g.AccessLog.MaxSizeMB == 0 {
 		g.AccessLog.MaxSizeMB = 50

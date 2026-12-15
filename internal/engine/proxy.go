@@ -34,6 +34,7 @@ type proxyHandler struct {
 	tr       *http.Transport
 	instance string
 	cache    *respCache // nil unless the route asks for caching
+	gen      string     // stamp of the website's configuration, for the cache
 }
 
 type bufPool struct{ p sync.Pool }
@@ -151,16 +152,21 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case cacheLookupOK(r):
 			if e := h.cache.get(key, r); e != nil {
-				info.Upstream = "cache"
-				e.serve(w, r)
-				return
+				if body, done, err := e.open(); err == nil {
+					info.Upstream = "cache"
+					e.serve(w, r, body)
+					done()
+					return
+				}
+				h.cache.drop(key) // its file is gone
 			}
 		case r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions:
 			// A change made through this address makes the stored answer for it old.
 			h.cache.drop(key)
 		}
 		if cacheStoreOK(r) {
-			cw = &cacheWriter{ResponseWriter: w}
+			cw = &cacheWriter{ResponseWriter: w, cache: h.cache}
+			defer cw.release()
 			w.Header().Set("X-Cache", "MISS")
 		}
 	}
@@ -182,7 +188,7 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if cw != nil {
 			h.serveOnce(cw, r, att)
 			if att.err == nil {
-				if e := cw.entry(h.cfg.Cache, key, r); e != nil {
+				if e := cw.entry(h.cfg.Cache, key, r, info, h.gen); e != nil {
 					h.cache.put(e)
 				}
 			}

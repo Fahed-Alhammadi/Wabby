@@ -687,6 +687,14 @@ func (b *banList) unban(ip netip.Addr) {
 
 func (e *Engine) controlExtra(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/bans", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.bans.list()) })
+	mux.HandleFunc("POST /v1/cache/purge", func(w http.ResponseWriter, r *http.Request) {
+		var p control.CachePurge
+		if !readBody(w, r, &p) {
+			return
+		}
+		n := e.cache.purge(purgeMatch(p.SiteID, p.Host, p.Path))
+		writeJSON(w, 200, map[string]int{"removed": n})
+	})
 	mux.HandleFunc("DELETE /v1/bans", func(w http.ResponseWriter, r *http.Request) {
 		var b control.Ban
 		if !readBody(w, r, &b) {

@@ -12,7 +12,7 @@ const areas = [
   ['', 'Everything'],
   ['auth', 'Sign-ins'],
   ['config,import', 'Publishing and import'],
-  ['site,redirect,stream', 'Websites, redirects, TCP / UDP'],
+  ['site,redirect,stream,cache', 'Websites, redirects, TCP / UDP'],
   ['pool', 'Upstreams'],
   ['certificate,dnsProvider', 'Certificates and DNS'],
   ['profile,accessPolicy,ipRule,ban', 'Protection'],

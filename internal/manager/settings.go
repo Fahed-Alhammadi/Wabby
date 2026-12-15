@@ -123,7 +123,10 @@ type EngineSettings struct {
 	IdleTimeoutSec       int                 `json:"idleTimeoutSec"`
 	MaxConnections       int                 `json:"maxConnections"`
 	DefaultMaxBodyMB     int                 `json:"defaultMaxBodyMB"`
-	CacheMB              int                 `json:"cacheMB"` // memory for cached upstream answers
+	CacheMB              int                 `json:"cacheMB"`          // memory for cached upstream answers
+	CacheDiskMB          int                 `json:"cacheDiskMB"`      // 0: no cache on disk
+	CacheMaxObjectMB     int                 `json:"cacheMaxObjectMB"` // largest answer cached
+	CacheMaxAgeHours     int                 `json:"cacheMaxAgeHours"` // longest an answer is kept
 	AccessLog            config.AccessLog    `json:"accessLog"`
 	GeoIP                bool                `json:"geoip"`
 	SiteDefaults         SiteDefaults        `json:"siteDefaults"`
@@ -153,7 +156,8 @@ func defaultSiteDefaults() SiteDefaults {
 }
 
 func defaultEngineSettings() EngineSettings {
-	e := EngineSettings{TrustedProxies: []string{}, Proxies: []config.ProxyGroup{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64}
+	e := EngineSettings{TrustedProxies: []string{}, Proxies: []config.ProxyGroup{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64,
+		CacheMaxObjectMB: 8, CacheMaxAgeHours: 7 * 24}
 	e.AccessLog = config.AccessLog{Enabled: true, MaxSizeMB: 50, MaxFiles: 10}
 	e.CrowdSec.IntervalSec = 30
 	e.SiteDefaults = defaultSiteDefaults()
@@ -405,6 +409,15 @@ func (m *Manager) settingsRoutes() {
 		}
 		if err := config.CheckClientIPHeader(in.ClientIPHeader); err != nil {
 			return errInvalid([]fieldError{{"clientIPHeader", "Write the name of a header, for example CF-Connecting-IP."}}, "Check the header with the visitor's address.")
+		}
+		if in.CacheDiskMB < 0 || in.CacheDiskMB > 4<<20 {
+			return errInvalid([]fieldError{{"cacheDiskMB", "Choose between 0 (off) and 4194304 MB."}}, "Check the disk space for cached answers.")
+		}
+		if in.CacheMaxObjectMB < 1 || in.CacheMaxObjectMB > 4096 {
+			return errInvalid([]fieldError{{"cacheMaxObjectMB", "Choose between 1 and 4096 MB."}}, "Check the largest answer to cache.")
+		}
+		if in.CacheMaxAgeHours < 1 || in.CacheMaxAgeHours > 30*24 {
+			return errInvalid([]fieldError{{"cacheMaxAgeHours", "Choose between 1 and 720 hours."}}, "Check how long answers are kept.")
 		}
 		if fe := cleanProxyGroups(&in); fe != nil {
 			return errInvalid(fe, "Check the CDNs in front of Wabby.")

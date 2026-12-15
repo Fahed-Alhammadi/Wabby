@@ -32,6 +32,17 @@ Sections marked **Before you update** need an action from you. Each version also
   - The Live view of the access logs: it is filled again from the log file when the engine starts.
   - Automatic bans: a banned address stays banned after a restart until its ban ends.
   - The statistics of the last minute before a stop.
+- **Cache on disk, and a Clear cache button.** New page Settings, Cache:
+  - Optionally keep cached answers on disk as well as in memory (in the data volume, under
+    `cache`). They stay after a restart or an update, and answers larger than 8 MB fit too.
+  - Set the disk space, the largest answer to cache, and how long an answer is kept at most
+    (7 days by default, up to 30).
+  - Clear one address (a host, or a host and the start of a path) or the whole cache. A
+    website's actions menu has "Clear cache" when one of its routes caches. Each clear is in the
+    audit log.
+  - Publishing no longer empties the whole cache: it drops only the answers of websites whose
+    configuration (or upstream pool) changed.
+  - The route switch is now called "Cache answers".
 
 ## 0.9.1 (2026-12-15)
 

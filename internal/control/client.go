@@ -167,6 +167,14 @@ func (c *Client) Events(ctx context.Context, after uint64, limit int) (*EventsRe
 	return &res, c.do(ctx, http.MethodGet, fmt.Sprintf("/v1/events?after=%d&limit=%d", after, limit), nil, &res)
 }
 
+// PurgeCache drops cached answers and says how many there were.
+func (c *Client) PurgeCache(ctx context.Context, p CachePurge) (int, error) {
+	var res struct {
+		Removed int `json:"removed"`
+	}
+	return res.Removed, c.do(ctx, http.MethodPost, "/v1/cache/purge", p, &res)
+}
+
 // Bans lists the automatic bans the engine holds.
 func (c *Client) Bans(ctx context.Context) ([]Ban, error) {
 	var res []Ban

@@ -15,10 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/control"
 )
 
 func TestFirstRunRefusesExamplePassword(t *testing.T) {
@@ -1256,5 +1258,91 @@ func TestTopListsAndLiveLogSurviveAnEngineRestart(t *testing.T) {
 	r.call("GET", "/insights/top?range=24h", nil, &tp)
 	if len(tp.Paths) == 0 || tp.Paths[0]["key"] != "kept.test/" || len(tp.Statuses) == 0 || tp.Statuses[0]["key"] != "200" {
 		t.Errorf("top lists: %+v", tp)
+	}
+}
+
+func TestCacheSettingsAndClear(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	var hits atomic.Int64
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		fmt.Fprintf(w, "%s #%d", req.URL.Path, hits.Add(1))
+	}))
+	defer up.Close()
+	poolID := r.create("pools", poolFor("App", up.URL))
+	cached := func(name, domain string) map[string]any {
+		s := proxySite(name, domain, poolID)
+		s["routes"].([]map[string]any)[0]["action"].(map[string]any)["proxy"].(map[string]any)["cache"] = map[string]any{"ttlSec": 0}
+		return s
+	}
+	shopID := r.create("sites", cached("Shop", "shop.test"))
+	r.create("sites", cached("Blog", "blog.test"))
+
+	// Settings are checked, and reach the engine when published.
+	if msg := r.fail(422, "PUT", "/settings/engine", map[string]any{"cacheMaxAgeHours": 0}); !strings.Contains(msg, "kept") {
+		t.Errorf("max age 0: %s", msg)
+	}
+	if msg := r.fail(422, "PUT", "/settings/engine", map[string]any{"cacheMaxObjectMB": 5000}); !strings.Contains(msg, "largest") {
+		t.Errorf("largest answer 5000 MB: %s", msg)
+	}
+	r.call("PUT", "/settings/engine", map[string]any{"cacheDiskMB": 64, "cacheMaxObjectMB": 16, "cacheMaxAgeHours": 2}, nil)
+	r.publish()
+	var st control.CacheStatus
+	r.call("GET", "/cache", nil, &st)
+	if !st.DiskOn || st.DiskMaxBytes != 64<<20 {
+		t.Fatalf("cache after publishing the disk setting: %+v", st)
+	}
+
+	fill := func() {
+		for _, u := range []string{"http://shop.test/a", "http://shop.test/img/1", "http://shop.test/img/2", "http://blog.test/a"} {
+			r.edge("GET", u)
+		}
+		waitFor(t, "the answers on disk", func() bool { r.call("GET", "/cache", nil, &st); return st.DiskEntries == 4 })
+	}
+	cleared := func(body map[string]any) int {
+		var res struct{ Removed int }
+		r.call("POST", "/cache/clear", body, &res)
+		return res.Removed
+	}
+	fill()
+	if n := cleared(map[string]any{"address": "https://SHOP.test/img/"}); n != 2 {
+		t.Errorf("clear shop.test/img/: %d removed, want 2", n)
+	}
+	if n := cleared(map[string]any{"siteId": shopID}); n != 1 {
+		t.Errorf("clear the shop: %d removed, want 1", n)
+	}
+	if resp, _ := r.edge("GET", "http://blog.test/a"); resp.Header.Get("X-Cache") != "HIT" {
+		t.Errorf("the blog lost its answer: %q", resp.Header.Get("X-Cache"))
+	}
+	if n := cleared(map[string]any{}); n != 1 {
+		t.Errorf("clear everything: %d removed, want 1", n)
+	}
+	if msg := r.fail(422, "POST", "/cache/clear", map[string]any{"siteId": "nope"}); !strings.Contains(msg, "website") {
+		t.Errorf("unknown website: %s", msg)
+	}
+	var audit struct{ Items []map[string]any }
+	r.call("GET", "/audit?area=cache", nil, &audit)
+	if len(audit.Items) != 3 || !strings.Contains(fmt.Sprint(audit.Items[0]), "Cache cleared for all websites: 1 answer removed") {
+		t.Errorf("clearing in the audit log: %v", audit.Items)
+	}
+}
+
+func TestSplitAddress(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"shop.test":                   {"shop.test", ""},
+		"shop.test/":                  {"shop.test", ""},
+		"https://Shop.Test:8443/img/": {"shop.test", "/img/"},
+		"shop.test/page?id=1":         {"shop.test", "/page?id=1"},
+	} {
+		h, p, ok := splitAddress(in)
+		if !ok || h != want[0] || p != want[1] {
+			t.Errorf("%q: %q %q %v, want %q %q", in, h, p, ok, want[0], want[1])
+		}
+	}
+	for _, bad := range []string{"", "https://", "a b/c", "user@host"} {
+		if _, _, ok := splitAddress(bad); ok {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

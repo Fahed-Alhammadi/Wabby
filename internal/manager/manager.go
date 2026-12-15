@@ -49,6 +49,7 @@ type Options struct {
 
 // Manager is the running console.
 type Manager struct {
+	zipClient *http.Client // tests only: the client for ZIP downloads
 	opt       Options
 	log       *slog.Logger
 	db        *sql.DB

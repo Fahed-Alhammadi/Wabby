@@ -48,6 +48,18 @@ Sections marked **Before you update** need an action from you. Each version also
   old behaviour), start a new file at a size, and how many files to keep. With a day limit a
   new file starts every day, so old requests really go. The size and file count moved here from
   Engine and network.
+- **Built by CI: deploy sites that need a build.** Wabby still never runs a build itself (it would run
+  inside the gateway). Deployments has a new "Built by CI" card that writes a GitHub Actions workflow
+  for the chosen website, build command and folder, in two ways: upload the built ZIP with an API
+  token (made live at once), or push the built files to a `wabby-deploy` branch that Git deploy
+  fetches. Guide: `docs/guides/deploy-from-ci.md`.
+- **Download a ZIP as a release.** Releases has "Download a ZIP": Wabby fetches a ZIP from an HTTPS
+  address, such as a GitHub Release asset, as a background job (also `POST /sites/{id}/releases`
+  with JSON `{"url": ...}`). Only HTTPS, never this machine or link-local addresses, no larger than
+  the upload limit; an optional token is used once and not kept.
+- **Git deploy webhook checks the branch.** A push to another branch is answered "Ignored" and
+  GitHub's test delivery starts nothing. Before, every push started a deployment of the configured
+  branch.
 - **A secure address for the console, for passkeys.** Passkeys need a name and HTTPS, and the
   console alone listens on plain HTTP. On the Account page, Passkeys has "Set up a secure address"
   (administrators): give a name that points to the server, choose the certificate, and publish.

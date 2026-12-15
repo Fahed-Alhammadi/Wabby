@@ -9,6 +9,7 @@ import { fmtDate, utc } from '../lib'
 import { JobDialog } from '../parts'
 import { Button, Card, DataTable, EmptyState, Load, PageHeader, errText, useToast } from '../ui'
 import { Status } from '../status'
+import { BuiltByCI, usesFiles } from '../ciRecipes'
 
 export function jobBadge(j: Job) {
   return j.status === 'done' ? <Status of="done">Finished</Status> : j.status === 'failed' ? <Status of="failed" title={j.message} /> : <Status of="running">{j.status === 'queued' ? 'Waiting' : `Running ${j.progress}%`}</Status>
@@ -22,11 +23,11 @@ export default function Deployments() {
   const [job, setJob] = useState<string | null>(null)
   const run = useMutation({ mutationFn: (id: string) => post<Job>(`/sites/${id}/deploy`), onSuccess: (j) => setJob(j.id), onError: (e) => toast(errText(e), 'bad') })
   const connected = (sites.data ?? []).filter((s) => s.data.deploy)
-  const eligible = (sites.data ?? []).filter(s => !s.data.deploy && s.data.routes.some(r => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')))
+  const eligible = (sites.data ?? []).filter(s => !s.data.deploy && usesFiles(s))
   const name = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
   return (
     <>
-      <PageHeader title="Deployments" description="Websites that take their files from a Git repository. Each deploy becomes a release, so going back is one click." />
+      <PageHeader title="Deployments" description="Websites that take their files from a Git repository or from a CI build. Each deploy becomes a release, so going back is one click." />
       <Card pad={false} title="Connected websites" icon={GitBranch} className="mb-4">
         <Load q={sites}>
           {() => (
@@ -55,6 +56,7 @@ export default function Deployments() {
           )}
         </Load>
       </Card>
+      {canFiles && sites.data ? <div id="ci"><BuiltByCI sites={sites.data} /></div> : null}
       <Card pad={false} title="Recent deploys" icon={History}>
         <Load q={jobs}>
           {(rows) => (

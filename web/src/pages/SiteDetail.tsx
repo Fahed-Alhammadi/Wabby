@@ -257,7 +257,7 @@ function Deploy({ site }: { site: Res<Site> }) {
   return (
     <FormErrors error={save.error}>
       <Card>
-        <FormSection title="Repository" description="Wabby fetches the repository and turns its files into a new release. It copies files that are ready to serve; it does not run a build.">
+        <FormSection title="Repository" description={<>Wabby fetches the repository and turns its files into a new release. It copies files that are ready to serve; it does not run a build. Does the site need one? See <Link className="text-primary-ink hover:underline" to="/deployments#ci">Built by CI</Link>.</>}>
           <TextField label="Repository address" name="deploy.repo" value={d.repo} onChange={(v) => setD({ ...d, repo: v })} placeholder="https://github.com/you/site.git" mono />
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label="Branch" name="deploy.branch" value={d.branch} onChange={(v) => setD({ ...d, branch: v })} mono />

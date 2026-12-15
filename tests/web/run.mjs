@@ -634,6 +634,33 @@ step('Insights: the small graphs and the legend never cover text, at any width',
   }
 })
 
+step('Built by CI: a workflow to copy, and a release downloaded from an address', async () => {
+  const go = (to) => page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')) }, to)
+  const sites = await page.evaluate(() => fetch('/api/v1/sites').then((r) => r.json()))
+  const site = sites.find((s) => s.data.routes.some((r) => r.action.static?.root?.startsWith('@managed')))
+  check(site, 'no website with managed files')
+  await go('/deployments')
+  const ci = page.locator('#ci')
+  await ci.getByRole('heading', { name: 'Built by CI' }).waitFor()
+  await ci.getByRole('combobox', { name: 'Website' }).click()
+  await page.getByRole('option', { name: site.name, exact: true }).click()
+  await ci.getByLabel('Folder with the built site').fill('build')
+  let yaml = await ci.locator('pre').textContent()
+  check(yaml.includes(`/api/v1/sites/${site.id}/releases?activate=1`) && yaml.includes('(cd build &&') && yaml.includes('contents: read'), 'upload workflow: ' + yaml)
+  await ci.getByRole('radio', { name: 'Push to a deploy branch' }).click()
+  yaml = await ci.locator('pre').textContent()
+  check(yaml.includes('HEAD:wabby-deploy') && yaml.includes('contents: write') && !yaml.includes('WABBY_TOKEN'), 'branch workflow: ' + yaml)
+  await ci.getByRole('link', { name: new RegExp(site.name + ', Git deploy') }).waitFor()
+
+  await go(`/sites/${site.id}#releases`)
+  await page.getByRole('button', { name: 'Download a ZIP' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Download a ZIP as a release' })
+  await dialog.getByLabel('Address').fill('http://example.com/site.zip')
+  await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+  await dialog.getByText('Enter an https:// address').first().waitFor()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+})
+
 step('passkeys at an IP address: the console gets a secure address of its own', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.getByRole('button', { name: 'Set up a secure address' }).click()

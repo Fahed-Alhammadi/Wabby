@@ -609,7 +609,7 @@ func (m *Manager) fileRoutes() {
 		}
 		return c.ok(out)
 	})
-	m.route("POST", "/sites/{id}/releases", roleOperator, "Releases", "Create a release from a ZIP file, or as a copy of the active one", func(c *ctx) error {
+	m.route("POST", "/sites/{id}/releases", roleOperator, "Releases", "Create a release from a ZIP file (the body, or JSON {url} to download one), or as a copy of the active one", func(c *ctx) error {
 		id := c.param("id")
 		rctx := c.r.Context()
 		if _, err := m.getResource(rctx, m.db, kindSite, id); err != nil || !validID(id) {
@@ -617,6 +617,19 @@ func (m *Manager) fileRoutes() {
 		}
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
+		}
+		if mt, _, _ := mime.ParseMediaType(c.r.Header.Get("Content-Type")); mt == "application/json" {
+			var in zipFromURL
+			body, err := c.readBody(64 << 10)
+			if err != nil || json.Unmarshal(body, &in) != nil {
+				return errBad("Send {\"url\": \"https://...\"} to download a ZIP file.")
+			}
+			job, ae := m.startZipDownload(rctx, id, c.actor(), in)
+			if ae != nil {
+				return ae
+			}
+			c.audit("release.download", kindSite, id, "", "Release download started")
+			return c.json(202, job)
 		}
 		note, activate := truncate(c.query("note"), 200), c.query("activate") == "1"
 		var n int
@@ -742,6 +755,17 @@ func (m *Manager) fileRoutes() {
 		if !ok {
 			m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "denied", "Webhook with a wrong or missing signature")
 			return &apiError{Status: 401, Code: "unauthorized", Message: "The signature is not valid."}
+		}
+		// Only a push to the branch Wabby deploys starts a deployment. A CI workflow that builds
+		// main and pushes the result to a deploy branch sends two pushes; the first one is not ours.
+		if ev := c.r.Header.Get("X-GitHub-Event"); ev == "ping" {
+			return c.json(200, map[string]any{"status": "Wabby received the test delivery."})
+		}
+		var push struct {
+			Ref string `json:"ref"`
+		}
+		if json.Unmarshal(body, &push) == nil && push.Ref != "" && push.Ref != "refs/heads/"+s.Deploy.Branch {
+			return c.json(200, map[string]any{"status": "Ignored: a push to " + strings.TrimPrefix(push.Ref, "refs/heads/") + ", not to " + s.Deploy.Branch + "."})
 		}
 		// A delivery is recognised by its content, not by the delivery id header: that header is
 		// outside the signature, so a captured request could be sent again under a new id.

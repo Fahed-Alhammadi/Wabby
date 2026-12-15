@@ -1,18 +1,22 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -165,6 +169,27 @@ func TestGitDeploy(t *testing.T) {
 		r.call("GET", "/sites/"+id+"/releases", nil, &rels)
 		return len(rels) == before+1
 	})
+	// A push to another branch, and GitHub's test delivery, start nothing.
+	for _, other := range []struct{ event, body string }{{"push", `{"ref":"refs/heads/feature","after":"def"}`}, {"ping", `{"zen":"hi"}`}} {
+		m := hmac.New(sha256.New, []byte(dep.WebhookSecret))
+		m.Write([]byte(other.body))
+		req, _ := http.NewRequest("POST", r.base+dep.WebhookPath, strings.NewReader(other.body))
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(m.Sum(nil)))
+		req.Header.Set("X-GitHub-Event", other.event)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("%s: %d, want 200 and nothing started", other.event, resp.StatusCode)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	r.call("GET", "/sites/"+id+"/releases", nil, &rels)
+	if len(rels) != before+1 {
+		t.Errorf("a push to another branch or a ping made a release: %d releases, want %d", len(rels), before+1)
+	}
 
 	// What is refused when it is saved.
 	for field, d := range map[string]map[string]any{
@@ -192,6 +217,106 @@ func TestGitDeploy(t *testing.T) {
 	// A site without a repository cannot be deployed.
 	plain := r.create("sites", staticSite("Plain", "plain.test"))
 	r.fail(409, "POST", "/sites/"+plain+"/deploy", nil)
+}
+
+// TestReleaseFromCI covers the two ways a CI workflow hands over a built site: it uploads the
+// ZIP itself with an API token, or Wabby downloads it from an HTTPS address.
+func TestReleaseFromCI(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	id := r.create("sites", staticSite("App", "app.test"))
+	var tok struct{ Token string }
+	r.call("POST", "/tokens", map[string]any{"name": "ci", "role": "operator"}, &tok)
+
+	// 1. Upload with a token: no session, no CSRF token, made live at once.
+	req, _ := http.NewRequest("POST", r.base+"/api/v1/sites/"+id+"/releases?activate=1&note=Commit%20abc1234", bytes.NewReader(zipOf(map[string]string{"index.html": "<h1>Built by CI</h1>"})))
+	req.Header.Set("Authorization", "Bearer "+tok.Token)
+	req.Header.Set("Content-Type", "application/zip")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 201 || !strings.Contains(string(raw), `"active":true`) {
+		t.Fatalf("upload with a token: %d %s", resp.StatusCode, raw)
+	}
+	r.publish()
+	if resp, body := r.edge("GET", "http://app.test/"); resp.StatusCode != 200 || !strings.Contains(body, "Built by CI") {
+		t.Errorf("the uploaded page: %d %q", resp.StatusCode, body)
+	}
+
+	// 2. Download from an address. The test server is on this machine, which real downloads
+	// may not reach, so the test hands Wabby a client that trusts it.
+	var sawAuth []string
+	var mu sync.Mutex
+	files := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		mu.Lock()
+		sawAuth = append(sawAuth, q.Header.Get("Authorization"))
+		mu.Unlock()
+		switch q.URL.Path {
+		case "/asset":
+			http.Redirect(w, q, "/storage/site.zip", http.StatusFound)
+		case "/storage/site.zip":
+			w.Write(zipOf(map[string]string{"index.html": "<h1>Downloaded</h1>"}))
+		case "/huge.zip":
+			w.Header().Set("Content-Length", strconv.Itoa(3<<20))
+			w.Write(make([]byte, 3<<20))
+		default:
+			http.NotFound(w, q)
+		}
+	}))
+	defer files.Close()
+	r.m.zipClient = files.Client()
+	var job Job
+	download := func(body map[string]any, want int) {
+		t.Helper()
+		code, raw, _ := r.do("POST", "/sites/"+id+"/releases", body, "Content-Type", "application/json")
+		if code != want {
+			t.Fatalf("download %v: %d %s", body, code, raw)
+		}
+		if want == 202 {
+			json.Unmarshal(raw, &job)
+		}
+	}
+	download(map[string]any{"url": files.URL + "/asset", "token": "secret-token-123", "activate": true}, 202)
+	done := r.waitJob(job.ID)
+	if done.Status != "done" || strings.Contains(done.Log, "secret-token-123") {
+		t.Fatalf("download: %s %s\n%s", done.Status, done.Message, done.Log)
+	}
+	r.publish()
+	if resp, body := r.edge("GET", "http://app.test/"); resp.StatusCode != 200 || !strings.Contains(body, "Downloaded") {
+		t.Errorf("the downloaded page: %d %q", resp.StatusCode, body)
+	}
+	var rels []struct{ Source string }
+	r.call("GET", "/sites/"+id+"/releases", nil, &rels)
+	if len(rels) == 0 || rels[0].Source != "url" {
+		t.Errorf("releases: %+v", rels)
+	}
+	mu.Lock()
+	if len(sawAuth) < 1 || sawAuth[0] != "Bearer secret-token-123" {
+		t.Errorf("the token was not sent: %q", sawAuth)
+	}
+	mu.Unlock()
+
+	// A missing file and a file over the upload limit fail the job.
+	r.call("PUT", "/settings", map[string]any{"uploadMaxMB": 1}, nil)
+	for _, p := range []string{"/missing.zip", "/huge.zip"} {
+		download(map[string]any{"url": files.URL + p}, 202)
+		if j := r.waitJob(job.ID); j.Status != "failed" {
+			t.Errorf("%s: %s", p, j.Status)
+		}
+	}
+	// Only HTTPS, and without a password in the address.
+	for _, u := range []string{"http://example.com/site.zip", "https://user:pass@example.com/site.zip", "file:///etc/passwd"} {
+		download(map[string]any{"url": u}, 422)
+	}
+	// Without the test client, this machine cannot be reached.
+	r.m.zipClient = nil
+	download(map[string]any{"url": files.URL + "/asset"}, 202)
+	if j := r.waitJob(job.ID); j.Status != "failed" || !strings.Contains(j.Message+j.Log, "may not be used") {
+		t.Errorf("a download from this machine: %s %s", j.Status, j.Message)
+	}
 }
 
 func TestAlerts(t *testing.T) {

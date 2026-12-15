@@ -39,3 +39,52 @@ func TestVisitorAddressHeaderSetting(t *testing.T) {
 		t.Errorf("a broken name: %s", msg)
 	}
 }
+
+// Each CDN in front of Wabby can have a header of its own. The list is cleaned, checked and
+// reaches the published configuration; settings from before it still work without it.
+func TestCDNHeadersSetting(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	var e struct {
+		Settings struct {
+			Proxies []struct {
+				Name   string
+				Ranges []string
+				Header string
+			}
+		}
+	}
+	r.call("GET", "/settings/engine", nil, &e)
+	if e.Settings.Proxies == nil || len(e.Settings.Proxies) != 0 {
+		t.Fatalf("a new install should have an empty list, got %+v", e.Settings.Proxies)
+	}
+	r.call("PUT", "/settings/engine", map[string]any{"proxies": []map[string]any{
+		{"name": " Cloudflare ", "ranges": []string{" 173.245.48.0/20 ", ""}, "header": " CF-Connecting-IP "},
+		{"name": "LightCDN", "ranges": []string{"198.51.100.7"}, "header": "x-forwarded-for"},
+	}}, nil)
+	r.call("GET", "/settings/engine", nil, &e)
+	p := e.Settings.Proxies
+	if len(p) != 2 || p[0].Name != "Cloudflare" || len(p[0].Ranges) != 1 || p[0].Ranges[0] != "173.245.48.0/20" || p[0].Header != "CF-Connecting-IP" || p[1].Header != "" {
+		t.Fatalf("stored list: %+v", p)
+	}
+	d, err := r.m.loadDraft(t.Context(), r.m.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := r.m.compile(d, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Global.Proxies) != 2 || snap.Global.Proxies[0].Header != "CF-Connecting-IP" {
+		t.Errorf("CDNs in the configuration for the engine: %+v", snap.Global.Proxies)
+	}
+	for _, bad := range []map[string]any{
+		{"name": "No ranges", "ranges": []string{}, "header": "CF-Connecting-IP"},
+		{"ranges": []string{"not a range"}},
+		{"ranges": []string{"10.0.0.0/8"}, "header": "Not A Header"},
+	} {
+		if msg := r.fail(422, "PUT", "/settings/engine", map[string]any{"proxies": []map[string]any{bad}}); !strings.Contains(msg, "proxies.0") {
+			t.Errorf("%v: %s", bad, msg)
+		}
+	}
+}

@@ -113,6 +113,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	e, g := d.Engine, &s.Global
 	g.TrustedProxies, g.HTTP3 = e.TrustedProxies, e.HTTP3
 	g.ClientIPHeader = e.ClientIPHeader
+	g.Proxies = e.Proxies
 	g.MaxHeaderBytes, g.ReadHeaderTimeoutSec, g.IdleTimeoutSec = e.MaxHeaderKB<<10, e.ReadHeaderTimeoutSec, e.IdleTimeoutSec
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
 	g.CacheBytes = int64(e.CacheMB) << 20
@@ -770,6 +771,9 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string) (int, 
 	out.Engine.CrowdSec.APIKeySet = false
 	if out.Engine.TrustedProxies == nil {
 		out.Engine.TrustedProxies = []string{}
+	}
+	if out.Engine.Proxies == nil {
+		out.Engine.Proxies = []config.ProxyGroup{}
 	}
 	n := 0
 	for i := range kinds {

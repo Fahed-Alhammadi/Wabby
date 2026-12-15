@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,8 +28,38 @@ type runtime struct {
 	// clientHeader is the header a trusted proxy gives the visitor's address in, when it is not
 	// X-Forwarded-For. Empty otherwise.
 	clientHeader string
-	pools        map[string]*poolRT
-	closers      []func()
+	// cdnGroups are CDNs with a header of their own, matched by the address that connects.
+	cdnGroups []cdnGroup
+	// headers are all the headers named above. Only the one of the proxy that sent the request
+	// reaches the app; the others are claims the app might believe.
+	headers []string
+	pools   map[string]*poolRT
+	closers []func()
+}
+
+// cdnGroup is a CDN or proxy that gives the visitor's address in a header of its own.
+type cdnGroup struct {
+	prefixes []netip.Prefix
+	header   string // canonical; empty: X-Forwarded-For
+}
+
+// headerName is the canonical form of a configured header, or empty for X-Forwarded-For.
+func headerName(h string) string {
+	if h == "" || strings.EqualFold(h, "X-Forwarded-For") {
+		return ""
+	}
+	return http.CanonicalHeaderKey(h)
+}
+
+// headerFor is the header in which the proxy at peer gives the visitor's address: the one of its
+// own CDN group, else the general one.
+func (rt *runtime) headerFor(peer netip.Addr) string {
+	for _, g := range rt.cdnGroups {
+		if inPrefixes(peer, g.prefixes) {
+			return g.header
+		}
+	}
+	return rt.clientHeader
 }
 
 type siteRT struct {
@@ -67,12 +98,26 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			rt = nil
 		}
 	}()
-	if h := snap.Global.ClientIPHeader; h != "" && !strings.EqualFold(h, "X-Forwarded-For") {
-		rt.clientHeader = http.CanonicalHeaderKey(h)
-	}
+	rt.clientHeader = headerName(snap.Global.ClientIPHeader)
 	for _, c := range snap.Global.TrustedProxies {
 		p, _ := config.ParseCIDR(c)
 		rt.trusted = append(rt.trusted, p)
+	}
+	addHeader := func(h string) {
+		if h != "" && !slices.Contains(rt.headers, h) {
+			rt.headers = append(rt.headers, h)
+		}
+	}
+	addHeader(rt.clientHeader)
+	for _, pg := range snap.Global.Proxies {
+		g := cdnGroup{header: headerName(pg.Header)}
+		for _, c := range pg.Ranges {
+			p, _ := config.ParseCIDR(c)
+			g.prefixes = append(g.prefixes, p)
+		}
+		rt.trusted = append(rt.trusted, g.prefixes...)
+		rt.cdnGroups = append(rt.cdnGroups, g)
+		addHeader(g.header)
 	}
 	for i := range snap.Pools {
 		p, err := buildPool(&snap.Pools[i], e.health, e.events)

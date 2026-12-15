@@ -10,7 +10,7 @@ import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
 import {
-  Badge, Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, ListField, Load, Notice, NumberField, PageHeader,
+  Badge, Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
   SaveError, SecretField, SelectField, TextField, Toggle, useToast,
 } from '../ui'
 import { roleLabel } from './Users'
@@ -293,11 +293,27 @@ function Engine() {
           <FormErrors error={save.error}>
             <Card className="max-w-[860px]">
               <fieldset disabled={!canWrite} className="min-w-0">
-                <FormSection title="Proxies in front of Wabby" description="Only needed when another proxy or a CDN passes traffic on to Wabby, for example Cloudflare or a load balancer.">
+                <FormSection title="Proxies in front of Wabby" description="Only needed when another proxy or a CDN passes traffic on to Wabby, for example Cloudflare or a load balancer. If your websites sit behind different CDNs, add each one below instead.">
                   <ListField label="Trusted proxy addresses" name="trustedProxies" hint="Addresses or ranges, one per line. Only from these does Wabby believe the X-Forwarded-For header; from everyone else it is ignored, so visitors cannot fake their address." value={s.trustedProxies} onChange={(v) => set({ trustedProxies: v })} placeholder="173.245.48.0/20" />
                   <TextField label="Header with the visitor's address" name="clientIPHeader" mono className="max-w-sm" list="client-ip-headers" placeholder="X-Forwarded-For" hint="Leave empty for X-Forwarded-For, which most proxies send. Cloudflare also sends CF-Connecting-IP; some CDNs use True-Client-IP or a name of their own. Believed only from the addresses above." value={s.clientIPHeader ?? ''} onChange={(v) => set({ clientIPHeader: v })} />
                   <datalist id="client-ip-headers"><option value="CF-Connecting-IP" /><option value="True-Client-IP" /><option value="X-Real-IP" /><option value="Fastly-Client-IP" /></datalist>
                   {s.clientIPHeader && s.trustedProxies.length === 0 ? <Notice tone="warn">Without trusted proxy addresses this header is ignored. Enter the address ranges of your proxy or CDN above.</Notice> : null}
+                </FormSection>
+                <FormSection title="CDNs with a header of their own" description="For a server whose websites sit behind different CDNs. A request is read with the header of the CDN it comes from, and the headers of the other CDNs are removed before it reaches your app.">
+                  {(s.proxies ?? []).map((g: { name: string; ranges: string[]; header: string }, i: number) => {
+                    const setG = (p: Partial<typeof g>) => set({ proxies: s.proxies.map((o: typeof g, j: number) => (j === i ? { ...o, ...p } : o)) })
+                    return (
+                      <div key={i} role="group" aria-label={g.name || `CDN ${i + 1}`} className="space-y-3 rounded-card border border-line p-4">
+                        <div className="flex items-end gap-3">
+                          <TextField label="Name" name={`proxies.${i}.name`} className="flex-1" placeholder="Cloudflare" value={g.name ?? ''} onChange={(v) => setG({ name: v })} />
+                          <TextField label="Header with the visitor's address" name={`proxies.${i}.header`} mono className="flex-1" list="client-ip-headers" placeholder="X-Forwarded-For" value={g.header ?? ''} onChange={(v) => setG({ header: v })} />
+                          <IconButton icon={Trash2} label={`Remove ${g.name || `CDN ${i + 1}`}`} className="mb-0.5" onClick={() => set({ proxies: s.proxies.filter((_: unknown, j: number) => j !== i) })} />
+                        </div>
+                        <ListField label="Addresses it connects from" name={`proxies.${i}.ranges`} hint="Addresses or ranges; press Enter or comma after each one. Your CDN publishes them, for example Cloudflare at cloudflare.com/ips." value={g.ranges} onChange={(v) => setG({ ranges: v })} placeholder="173.245.48.0/20" />
+                      </div>
+                    )
+                  })}
+                  <div><Button icon={Plus} small onClick={() => set({ proxies: [...(s.proxies ?? []), { name: '', ranges: [], header: '' }] })}>Add a CDN</Button></div>
                 </FormSection>
                 <FormSection title="Protocols and limits">
                   <Toggle label="HTTP/3" hint="Faster on poor connections. Needs UDP port 443 open in docker-compose.yaml and your firewall." checked={s.http3} onChange={(v) => set({ http3: v })} />

@@ -332,6 +332,27 @@ step("the header with the visitor's address is set for a CDN", async () => {
   check(saved.settings.clientIPHeader === 'CF-Connecting-IP', 'the header was not saved: ' + JSON.stringify(saved.settings.clientIPHeader))
 })
 
+step('each CDN in front of Wabby can have a header of its own', async () => {
+  const add = page.getByRole('button', { name: 'Add a CDN' })
+  await add.click()
+  const first = page.getByRole('group', { name: 'CDN 1' })
+  await first.getByLabel("Header with the visitor's address").fill('CDN-SRC-IP')
+  await first.getByLabel('Addresses it connects from').fill('198.51.100.0/24')
+  await first.getByLabel('Name').fill('CDNetworks')
+  await add.click()
+  // A CDN without addresses could never be believed: the form says what is missing.
+  await page.getByRole('button', { name: /^Save/ }).first().click()
+  await page.getByText('Enter the addresses or ranges this CDN connects from.').first().waitFor()
+  await page.getByRole('button', { name: 'Remove CDN 2' }).click()
+  await page.getByRole('button', { name: /^Save/ }).first().click()
+  await page.getByText('Enter the addresses or ranges this CDN connects from.').first().waitFor({ state: 'detached' })
+  const saved = await page.evaluate(() => fetch('/api/v1/settings/engine').then((r) => r.json()))
+  const p = saved.settings.proxies
+  check(p.length === 1 && p[0].name === 'CDNetworks' && p[0].header === 'CDN-SRC-IP' && p[0].ranges.join() === '198.51.100.0/24',
+    'the CDN was not saved: ' + JSON.stringify(p))
+  check(saved.settings.clientIPHeader === 'CF-Connecting-IP', 'the general header changed: ' + saved.settings.clientIPHeader)
+})
+
 step('Account: first and last name, and a profile picture', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.getByLabel('First name').fill('Ada')

@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -110,18 +111,20 @@ func (s *Settings) clamp() {
 // EngineSettings are the global options of the public engine. They are part of the published
 // configuration, so a change is reviewed and can be rolled back like any other.
 type EngineSettings struct {
-	TrustedProxies       []string         `json:"trustedProxies"`
-	ClientIPHeader       string           `json:"clientIPHeader"` // empty: X-Forwarded-For
-	HTTP3                bool             `json:"http3"`
-	MaxHeaderKB          int              `json:"maxHeaderKB"`
-	ReadHeaderTimeoutSec int              `json:"readHeaderTimeoutSec"`
-	IdleTimeoutSec       int              `json:"idleTimeoutSec"`
-	MaxConnections       int              `json:"maxConnections"`
-	DefaultMaxBodyMB     int              `json:"defaultMaxBodyMB"`
-	CacheMB              int              `json:"cacheMB"` // memory for cached upstream answers
-	AccessLog            config.AccessLog `json:"accessLog"`
-	GeoIP                bool             `json:"geoip"`
-	SiteDefaults         SiteDefaults     `json:"siteDefaults"`
+	TrustedProxies []string `json:"trustedProxies"`
+	ClientIPHeader string   `json:"clientIPHeader"` // empty: X-Forwarded-For
+	// Proxies are CDNs with a header of their own (config.Global.Proxies).
+	Proxies              []config.ProxyGroup `json:"proxies"`
+	HTTP3                bool                `json:"http3"`
+	MaxHeaderKB          int                 `json:"maxHeaderKB"`
+	ReadHeaderTimeoutSec int                 `json:"readHeaderTimeoutSec"`
+	IdleTimeoutSec       int                 `json:"idleTimeoutSec"`
+	MaxConnections       int                 `json:"maxConnections"`
+	DefaultMaxBodyMB     int                 `json:"defaultMaxBodyMB"`
+	CacheMB              int                 `json:"cacheMB"` // memory for cached upstream answers
+	AccessLog            config.AccessLog    `json:"accessLog"`
+	GeoIP                bool                `json:"geoip"`
+	SiteDefaults         SiteDefaults        `json:"siteDefaults"`
 	CrowdSec             struct {
 		Enabled     bool   `json:"enabled"`
 		URL         string `json:"url"`
@@ -148,7 +151,7 @@ func defaultSiteDefaults() SiteDefaults {
 }
 
 func defaultEngineSettings() EngineSettings {
-	e := EngineSettings{TrustedProxies: []string{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64}
+	e := EngineSettings{TrustedProxies: []string{}, Proxies: []config.ProxyGroup{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64}
 	e.AccessLog = config.AccessLog{Enabled: true, MaxSizeMB: 50, MaxFiles: 10}
 	e.CrowdSec.IntervalSec = 30
 	e.SiteDefaults = defaultSiteDefaults()
@@ -180,6 +183,9 @@ func (m *Manager) engineSettings(ctx context.Context, q querier) EngineSettings 
 	m.loadSetting(ctx, q, "engine", &e)
 	if e.TrustedProxies == nil {
 		e.TrustedProxies = []string{}
+	}
+	if e.Proxies == nil {
+		e.Proxies = []config.ProxyGroup{}
 	}
 	if e.SiteDefaults.HSTSMaxAgeSec <= 0 {
 		e.SiteDefaults.HSTSMaxAgeSec = defaultHSTSMaxAgeSec
@@ -398,6 +404,9 @@ func (m *Manager) settingsRoutes() {
 		if err := config.CheckClientIPHeader(in.ClientIPHeader); err != nil {
 			return errInvalid([]fieldError{{"clientIPHeader", "Write the name of a header, for example CF-Connecting-IP."}}, "Check the header with the visitor's address.")
 		}
+		if fe := cleanProxyGroups(&in); fe != nil {
+			return errInvalid(fe, "Check the CDNs in front of Wabby.")
+		}
 		if sd := &in.SiteDefaults; sd.HSTSMaxAgeSec < 86400 || sd.HSTSMaxAgeSec > 730*86400 {
 			if sd.HSTS {
 				return errInvalid([]fieldError{{"siteDefaults.hstsMaxAgeSec", "Choose between 1 and 730 days."}}, "Check how long browsers remember HTTPS.")
@@ -452,4 +461,48 @@ func portOr(p, def int) int {
 		return def
 	}
 	return p
+}
+
+// cleanProxyGroups trims the CDNs with a header of their own and says what is wrong with them.
+// X-Forwarded-For is stored as an empty header, as for the general one.
+func cleanProxyGroups(e *EngineSettings) []fieldError {
+	if e.Proxies == nil {
+		e.Proxies = []config.ProxyGroup{}
+	}
+	if len(e.Proxies) > config.MaxProxyGroups {
+		return []fieldError{{"proxies", fmt.Sprintf("At most %d CDNs.", config.MaxProxyGroups)}}
+	}
+	var fe []fieldError
+	for i := range e.Proxies {
+		g := &e.Proxies[i]
+		f := fmt.Sprintf("proxies.%d", i)
+		g.Name = strings.TrimSpace(g.Name)
+		g.Header = strings.TrimSpace(g.Header)
+		if strings.EqualFold(g.Header, "X-Forwarded-For") {
+			g.Header = ""
+		}
+		ranges := []string{}
+		for _, r := range g.Ranges {
+			if r = strings.TrimSpace(r); r != "" {
+				ranges = append(ranges, r)
+			}
+		}
+		g.Ranges = ranges
+		if len(g.Name) > 64 {
+			fe = append(fe, fieldError{f + ".name", "At most 64 characters."})
+		}
+		if len(g.Ranges) == 0 {
+			fe = append(fe, fieldError{f + ".ranges", "Enter the addresses or ranges this CDN connects from."})
+		}
+		for _, r := range g.Ranges {
+			if _, err := config.ParseCIDR(r); err != nil {
+				fe = append(fe, fieldError{f + ".ranges", fmt.Sprintf("%s is not an address or range.", r)})
+				break
+			}
+		}
+		if err := config.CheckClientIPHeader(g.Header); err != nil {
+			fe = append(fe, fieldError{f + ".header", "Write the name of a header, for example CF-Connecting-IP."})
+		}
+	}
+	return fe
 }

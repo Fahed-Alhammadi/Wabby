@@ -4,6 +4,11 @@ Written 14 December 2026, after a review of every page of the console on a local
 Branch `console-redesign`, not committed, not released. Step 1 below is built and tested. Steps 2 to 5 are
 proposals.
 
+**Update, 15 December 2026 (0.9.0):** the "Bold" look described below was replaced by a neutral Graphite (dark)
+and Light theme with the Inter typeface, a menu of folding groups (Hosting, HTTPS, Security, Monitoring,
+Administration) with pins, and one searchable Settings page (pull request #8). The flows below are unchanged.
+Where this document says "same colours, type and radii", read it as the state before 0.9.0.
+
 ## What the review found
 
 The look chosen on 13 December ("Bold": navy menu, Plus Jakarta Sans, colour tiles) holds up. The weak side was

@@ -211,7 +211,7 @@ secrets:
 - **Several websites at once:** the Websites list has the security profile as a dropdown in every row. Change it there, then publish once.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
 - **Sign in with a passkey:** open the console over HTTPS, go to your name → Account → Passkeys → Add a passkey. From then on the sign-in page has "Sign in with a passkey". See [Known limitations](#known-limitations) for where passkeys work.
-- **Behind a CDN:** Settings → Engine and network → Proxies in front of Wabby. Enter the CDN's address ranges and, if it has one, its header with the visitor's address. See the [guide](docs/guides/behind-a-cdn.md).
+- **Behind a CDN:** Settings → Engine and network → Proxies in front of Wabby. Enter the CDN's address ranges and, if it has one, its header with the visitor's address. Websites behind different CDNs: add each CDN with its own header under *CDNs with a header of their own*. See the [guide](docs/guides/behind-a-cdn.md).
 - **Forgot the password:** this also turns off two-factor sign-in and removes the passkeys of that user.
 
   ```bash
@@ -252,7 +252,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 
 ## Guides
 
-- [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md): the trusted proxy addresses and the header with the visitor's address, so logs, rate limits and bans see the visitor and not the CDN.
+- [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md): the trusted proxy addresses and the header with the visitor's address, also for several CDNs on one server, so logs, rate limits and bans see the visitor and not the CDN.
 - [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps.
 
 ## Screenshots

@@ -228,6 +228,26 @@ func (v *validator) global(g *Global) {
 	if err := CheckClientIPHeader(g.ClientIPHeader); err != nil {
 		v.add("global.clientIPHeader", "%v", err)
 	}
+	if len(g.Proxies) > MaxProxyGroups {
+		v.add("global.proxies", "at most %d", MaxProxyGroups)
+	}
+	for i, p := range g.Proxies {
+		f := fmt.Sprintf("global.proxies[%d]", i)
+		if len(p.Name) > 64 {
+			v.add(f+".name", "must be at most 64 characters")
+		}
+		if len(p.Ranges) == 0 {
+			v.add(f+".ranges", "needs at least one address or range")
+		}
+		for j, c := range p.Ranges {
+			if _, err := ParseCIDR(c); err != nil {
+				v.add(fmt.Sprintf("%s.ranges[%d]", f, j), "%v", err)
+			}
+		}
+		if err := CheckClientIPHeader(p.Header); err != nil {
+			v.add(f+".header", "%v", err)
+		}
+	}
 	if p := g.ErrorPage; p != nil && len(p.HTML) > MaxErrorPageBytes {
 		v.add("global.errorPage.html", "must be at most 64 KB")
 	}

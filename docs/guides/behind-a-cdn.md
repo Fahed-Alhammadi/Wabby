@@ -2,7 +2,7 @@
 
 When a CDN or another proxy stands in front of Wabby, every request reaches Wabby from the CDN's address.
 Until Wabby knows that, the access log, the rate limits, the country rules and the automatic bans all see the
-CDN instead of the visitor, and one ban can lock out everybody. Two settings fix it.
+CDN instead of the visitor, and one ban can lock out everybody. The settings below fix it.
 
 Both are under **Settings → Engine and network → Proxies in front of Wabby**. They are part of the
 configuration, so they take effect when you publish.
@@ -45,6 +45,26 @@ The header must hold one address. If it is missing in a request or is not an add
 When a request does not come from a trusted proxy, Wabby also removes this header before it passes the request
 on, so your app cannot be fooled by it either.
 
+## Several CDNs on one server
+
+When your websites sit behind different CDNs, for example one behind Cloudflare and one behind CDNetworks,
+one header for everybody is not enough. Add each CDN under **CDNs with a header of their own**, on the same
+settings page:
+
+- **Name:** for you only, for example `Cloudflare`.
+- **Header with the visitor's address:** that CDN's header, for example `CF-Connecting-IP` or `CDN-SRC-IP`.
+  Leave it empty for `X-Forwarded-For`.
+- **Addresses it connects from:** that CDN's ranges, from the lists above.
+
+Wabby picks the header by the address a request comes from, not by the website. A request from a Cloudflare
+address is read with `CF-Connecting-IP`, a request from a CDNetworks address with `CDN-SRC-IP`. So nothing has
+to be set per website, and a new website works at once.
+
+The ranges of these CDNs are trusted like the trusted proxy addresses above, so do not enter them twice. Any
+other trusted proxy keeps using the general header. Before a request reaches your app, Wabby removes the
+headers of the other CDNs, so a visitor cannot send `CF-Connecting-IP` through CDNetworks to fool an app that
+reads it.
+
 ## Check that it works
 
 1. Publish the change.
@@ -67,5 +87,5 @@ CDN's ranges in your firewall.
 ## What has been tested
 
 The handling of the header and of the trusted ranges is covered by the engine's tests
-(`TestClientAddress`, `TestClientAddressHeader`, `TestProxyTrustedProxyChain`). It has not been run behind a
+(`TestClientAddress`, `TestClientAddressHeader`, `TestClientAddressHeaderPerCDN`, `TestProxyTrustedProxyChain`). It has not been run behind a
 real CDN yet.

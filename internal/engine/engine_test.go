@@ -1103,6 +1103,68 @@ func TestClientAddressHeader(t *testing.T) {
 	}
 }
 
+// Several CDNs can sit in front of one server, each with its own header. The address that
+// connects decides which header is read, and the headers of the other CDNs never reach the app.
+func TestClientAddressHeaderPerCDN(t *testing.T) {
+	rt := &runtime{clientHeader: "True-Client-Ip", cdnGroups: []cdnGroup{
+		{prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")}, header: "Cf-Connecting-Ip"},
+		{prefixes: []netip.Prefix{netip.MustParsePrefix("10.2.0.0/16")}, header: "Cdn-Src-Ip"},
+		{prefixes: []netip.Prefix{netip.MustParsePrefix("10.4.0.0/16")}}, // X-Forwarded-For
+	}}
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("10.2.0.0/16"),
+		netip.MustParsePrefix("10.3.0.0/16"), netip.MustParsePrefix("10.4.0.0/16")}
+	all := []string{"Cf-Connecting-Ip", "9.9.9.1", "Cdn-Src-Ip", "9.9.9.2", "True-Client-Ip", "9.9.9.3", "X-Forwarded-For", "9.9.9.4"}
+	cases := []struct {
+		remote, want string
+		trusted      bool
+	}{
+		{"10.1.0.5:1", "9.9.9.1", true}, // Cloudflare: CF-Connecting-IP
+		{"10.2.0.5:1", "9.9.9.2", true}, // CDNetworks: CDN-SRC-IP
+		{"10.3.0.5:1", "9.9.9.3", true}, // another trusted proxy: the general header
+		{"10.4.0.5:1", "9.9.9.4", true}, // a CDN without its own header: X-Forwarded-For
+		{"1.2.3.4:1", "1.2.3.4", false}, // a visitor
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.remote
+		for i := 0; i+1 < len(all); i += 2 {
+			r.Header.Add(all[i], all[i+1])
+		}
+		got, tr := clientAddr(r, trusted, rt.headerFor(peerAddr(r.RemoteAddr)))
+		if got.String() != c.want || tr != c.trusted {
+			t.Errorf("%s: got %s trusted=%v, want %s trusted=%v", c.remote, got, tr, c.want, c.trusted)
+		}
+	}
+
+	te := newTestEngine(t)
+	var cf, cdn, real string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cf, cdn, real = r.Header.Get("CF-Connecting-IP"), r.Header.Get("CDN-SRC-IP"), r.Header.Get("X-Real-IP")
+	}))
+	defer up.Close()
+	s := snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", up.URL))
+	s.Global.Proxies = []config.ProxyGroup{
+		{Name: "Cloudflare", Ranges: []string{"173.245.48.0/20"}, Header: "CF-Connecting-IP"},
+		{Name: "CDNetworks", Ranges: []string{"127.0.0.0/8"}, Header: "cdn-src-ip"},
+	}
+	te.apply(s)
+	te.get("http://p.test/", "CF-Connecting-IP", "203.0.113.1", "CDN-SRC-IP", "203.0.113.2")
+	if real != "203.0.113.2" || cdn != "203.0.113.2" || cf != "" {
+		t.Errorf("from CDNetworks: X-Real-IP %q, CDN-SRC-IP %q, CF-Connecting-IP %q (should be gone)", real, cdn, cf)
+	}
+	for _, g := range []config.ProxyGroup{
+		{Name: "no ranges", Header: "CF-Connecting-IP"},
+		{Ranges: []string{"not a range"}},
+		{Ranges: []string{"10.0.0.0/8"}, Header: "Host"},
+	} {
+		bad := snapshot("r2", nil)
+		bad.Global.Proxies = []config.ProxyGroup{g}
+		if _, err := te.Apply(bad, ""); err == nil {
+			t.Errorf("the engine took a broken CDN group %+v", g)
+		}
+	}
+}
+
 // A pool without an HTTP health check still learns that a server is gone: the engine opens a
 // connection to it now and then. Without that it reported every such server as up.
 func TestConnectionCheckWithoutHealthCheck(t *testing.T) {

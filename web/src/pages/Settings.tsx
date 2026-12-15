@@ -1,15 +1,16 @@
+import { CategoryIcon } from '../CategoryIcon'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { Archive, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
+import { Archive, BookOpen, Bell, BellRing, ChevronRight, Database, Globe, Info, KeyRound, LogIn, Plus, Radio, Save, SlidersHorizontal, Trash2, Users } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtDate, roleRank } from '../lib'
 import {
-  Badge, Button, Card, Choice, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, ListField, Load, Notice, NumberField, PageHeader,
+  Badge, Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, ListField, Load, Notice, NumberField, PageHeader,
   SaveError, SecretField, SelectField, TextField, Toggle, useToast,
 } from '../ui'
 import { roleLabel } from './Users'
@@ -18,58 +19,69 @@ import { DefaultTLSFields, ErrorPageFields } from '../parts'
 
 // ---- the Settings list ----
 
-type Row = { to: string; label: string; detail?: string; icon: LucideIcon; color: string; show?: boolean }
+type Row = { to: string; label: string; detail?: string; icon: LucideIcon; show?: boolean }
 
-function Rows({ rows }: { rows: Row[] }) {
-  const visible = rows.filter((r) => r.show !== false)
+function Rows({ rows, title, query }: { rows: Row[]; title: string; query: string }) {
+  const visible = rows.filter(r => r.show !== false && [title, r.label, r.detail].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   if (!visible.length) return null
   return (
-    <div className="overflow-hidden rounded-card border border-line bg-surface">
+    <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card"><h2 className="border-b border-line bg-raised/40 px-4 py-3 font-semibold">{title}</h2>
       {visible.map((r, i) => (
-        <Link key={r.to} to={r.to} className={cls('flex items-center gap-3 px-4 py-3 hover:bg-raised', i > 0 && 'border-t border-line/60')}>
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: r.color }}><r.icon size={17} aria-hidden /></span>
-          <span className="min-w-0 flex-1"><span className="block font-medium">{r.label}</span>{r.detail ? <span className="block truncate text-[13px] text-muted">{r.detail}</span> : null}</span>
+        <Link key={r.to} to={r.to} className={cls('flex items-center gap-3 px-4 py-2.5 hover:bg-raised focus-visible:-outline-offset-2', i > 0 && 'border-t border-line/60')}>
+          <CategoryIcon icon={r.icon} />
+          <span className="min-w-0 flex-1"><span className="block font-medium">{r.label}</span>{r.detail ? <span className="block text-[13px] text-muted">{r.detail}</span> : null}</span>
           <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
         </Link>
       ))}
-    </div>
+    </section>
   )
 }
 
 function Index() {
   const { user, role, isAdmin } = useAuth()
+  const [query, setQuery] = useState('')
   return (
-    <>
-      <PageHeader title="Settings" />
-      <div className="max-w-[720px] space-y-5">
-        <Link to="/settings/account" className="flex items-center gap-4 rounded-card border border-line bg-surface p-4 hover:bg-raised">
-          <Avatar user={user} size="xl" solid />
+    <div className="mx-auto max-w-[1120px]">
+      <PageHeader title="Settings" actions={<SearchBox value={query} onChange={setQuery} placeholder="Find a setting" className="w-72" />} />
+      <div className="settings-list grid items-start gap-5 lg:grid-cols-2">
+        {(!query.trim() || ['account profile password passkeys two-factor appearance theme', roleLabel[role], user.username, user.email, displayName(user)].join(' ').toLowerCase().includes(query.trim().toLowerCase())) && <Link to="/settings/account" className="col-span-full flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 hover:bg-raised">
+          <Avatar user={user} size="md" solid />
           <span className="min-w-0 flex-1">
-            <span className="block text-[16px] font-semibold">{displayName(user)}</span>
-            <span className="block truncate text-[13px] text-muted">{user.email || user.username} · {roleLabel[role] ?? role}</span>
-            <span className="block truncate text-[13px] text-muted">{window.location.host}</span>
+            <span className="block truncate font-semibold">{displayName(user)}</span>
+            <span className="block truncate text-[13px] text-muted">{[roleLabel[role] ?? role, user.email || window.location.host].join(' · ')}</span>
           </span>
-          <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden />
-        </Link>
-        <Rows rows={[
-          { to: '/settings/general', label: 'Sign-in and sessions', detail: 'Session length, lockout, upload size, public address', icon: SlidersHorizontal, color: '#64748B', show: isAdmin },
-          { to: '/settings/websites', label: 'Website defaults', detail: 'HTTPS rules and the error page every website follows', icon: Globe, color: '#0284C7' },
-          { to: '/settings/engine', label: 'Engine and network', detail: 'Trusted proxies, HTTP/3, limits, access log, CrowdSec', icon: Radio, color: '#2563EB' },
+          <span className="text-[13px] font-medium text-primary-ink">Manage account</span>
+          <ChevronRight size={16} className="text-primary-ink" aria-hidden />
+        </Link>}
+        <Rows query={query} title="Console and hosting" rows={[
+          { to: '/settings/general', label: 'Sign-in and sessions', detail: 'Session limits, lockout, uploads and public address', icon: SlidersHorizontal, show: isAdmin },
+          { to: '/settings/websites', label: 'Website defaults', detail: 'Default HTTPS rules and error pages', icon: Globe },
+          { to: '/settings/engine', label: 'Engine and network', detail: 'Trusted proxies, HTTP/3, limits, access log, CrowdSec', icon: Radio },
         ]} />
-        <Rows rows={[
-          { to: '/users', label: 'Users', detail: 'Who can sign in, and their roles', icon: Users, color: '#7C3AED', show: isAdmin },
-          { to: '/settings/sso', label: 'Single sign-on', detail: 'Sign in through your OpenID Connect provider', icon: LogIn, color: '#0891B2', show: isAdmin },
-          { to: '/settings/tokens', label: 'API tokens', detail: 'For scripts and the command line tool', icon: KeyRound, color: '#D97706' },
+        <Rows query={query} title="Access and identity" rows={[
+          { to: '/users?from=settings', label: 'Users', detail: 'Who can sign in, and their roles', icon: Users, show: isAdmin },
+          { to: '/settings/sso', label: 'Single sign-on', detail: 'Sign in through your OpenID Connect provider', icon: LogIn, show: isAdmin },
+          { to: '/settings/tokens', label: 'API tokens', detail: 'For scripts and the command line tool', icon: KeyRound },
         ]} />
-        <Rows rows={[
-          { to: '/settings/alerts', label: 'Alerts', detail: 'When Wabby should notify you', icon: BellRing, color: '#DC2626', show: isAdmin },
-          { to: '/notifications', label: 'Notification channels', detail: 'Email, ntfy, webhook', icon: Bell, color: '#EA580C', show: isAdmin },
-          { to: '/settings/retention', label: 'Data retention', detail: 'How long statistics, events and the audit log are kept', icon: Database, color: '#0D9488', show: isAdmin },
-          { to: '/settings/backups', label: 'Scheduled backups', detail: 'Daily backup and how many to keep', icon: Archive, color: '#4F46E5', show: isAdmin },
+        <Rows query={query} title="Notifications" rows={[
+          { to: '/settings/alerts', label: 'Alerts', detail: 'When Wabby should notify you', icon: BellRing, show: isAdmin },
+          { to: '/notifications?tab=channels&from=settings', label: 'Notification channels', detail: 'Email, ntfy, webhook', icon: Bell, show: isAdmin },
         ]} />
-        <Rows rows={[{ to: '/about', label: 'About Wabby', icon: Info, color: '#1D4ED8' }]} />
+        <Rows query={query} title="Storage and backups" rows={[
+          { to: '/settings/retention', label: 'Data retention', detail: 'Retention periods for statistics, events and audit logs', icon: Database, show: isAdmin },
+          { to: '/settings/backups', label: 'Scheduled backups', detail: 'Daily schedule and backup history', icon: Archive, show: isAdmin },
+        ]} />
+        {[
+          { to: '/setup?from=settings', label: 'Getting started', keywords: 'website setup account checklist', icon: BookOpen },
+          { to: '/about', label: 'About Wabby', keywords: 'version licenses support documentation', icon: Info },
+        ].filter(r => ['resources', r.label, r.keywords].join(' ').toLowerCase().includes(query.trim().toLowerCase())).map(r => (
+          <Link key={r.to} to={r.to} className="flex items-center gap-3 rounded-input px-4 py-2 text-[13px] font-medium text-primary-ink hover:bg-raised">
+            <CategoryIcon icon={r.icon} variant="glyph" />{r.label}<ChevronRight size={16} className="ml-auto" aria-hidden />
+          </Link>
+        ))}
+        <p className="no-settings text-muted">No matching settings. <button onClick={() => setQuery('')} className="text-primary-ink">Show all</button></p>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -142,11 +154,13 @@ export const LetsEncryptAccount = () => (
             <Toggle label={<>I agree to the <a className="text-primary-ink hover:underline" href="https://letsencrypt.org/repository/" target="_blank" rel="noreferrer">Let's Encrypt Subscriber Agreement</a></>} hint="Needed before the first certificate can be requested." checked={s.acme.agreeTos} onChange={(v) => a({ agreeTos: v })} />
           </FormSection>
           <FormSection title="Certificate authority">
-            <Choice label="Where certificates come from" value={s.acme.directory} onChange={(v: string) => a({ directory: v })} columns={3} options={[
-              { value: 'letsencrypt', title: "Let's Encrypt", text: 'Trusted by every browser.' },
-              { value: 'letsencrypt-staging', title: 'Staging', text: 'For testing: untrusted, but no rate limits.' },
-              { value: 'custom', title: 'Another ACME service', text: 'ZeroSSL, your own step-ca, …' },
-            ]} />
+            <SelectField label="Certificate service" value={s.acme.directory} onChange={directory => a({directory})}
+              options={[
+                {value:'letsencrypt', label:"Let's Encrypt", hint:'Public certificates for production websites'},
+                {value:'letsencrypt-staging', label:'Staging', hint:'Testing only. Browsers do not trust these certificates.'},
+                {value:'custom', label:'Custom ACME service', hint:'Provide the directory URL of your service.'},
+              ]} />
+            {s.acme.directory === 'letsencrypt-staging' && <Notice tone="warn">Staging certificates are for testing. Browsers will show a trust warning.</Notice>}
             {s.acme.directory === 'custom' ? <TextField label="Directory address" name="acme.customUrl" value={s.acme.customUrl} onChange={(v) => a({ customUrl: v })} placeholder="https://acme.example.com/directory" mono /> : null}
             <NumberField label="Renew this long before a certificate expires" suffix="days" min={5} max={60} value={s.acme.renewDays} onChange={(v) => a({ renewDays: v })} className="max-w-72" />
           </FormSection>

@@ -14,13 +14,14 @@ export function jobBadge(j: Job) {
 }
 
 export default function Deployments() {
-  const { canFiles } = useAuth()
+  const { canFiles, canWrite } = useAuth()
   const toast = useToast()
   const sites = useList<Site>('sites')
   const jobs = useQuery({ queryKey: ['jobs', 'deploy'], queryFn: () => get<Job[]>('/jobs?limit=200'), refetchInterval: 5000 })
   const [job, setJob] = useState<string | null>(null)
   const run = useMutation({ mutationFn: (id: string) => post<Job>(`/sites/${id}/deploy`), onSuccess: (j) => setJob(j.id), onError: (e) => toast(errText(e), 'bad') })
   const connected = (sites.data ?? []).filter((s) => s.data.deploy)
+  const eligible = (sites.data ?? []).filter(s => !s.data.deploy && s.data.routes.some(r => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')))
   const name = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
   return (
     <>
@@ -30,12 +31,22 @@ export default function Deployments() {
           {() => (
             <DataTable
               rows={connected}
+              searchHint="Search website, repository or branch"
+              search={s => [s.name, s.data.deploy!.repo, s.data.deploy!.branch].join(' ')}
+              filters={{ 'All releases': s => s.data.deploy!.autoActivate ? 'Automatic' : 'Manual activation' }}
               rowKey={(s) => s.id}
-              empty={<EmptyState icon={GitBranch} title="No website is connected to a repository">Open a website and use its “Git deploy” tab to connect one.</EmptyState>}
+              empty={<EmptyState icon={GitBranch} title="No repositories connected">
+                {eligible.length ? 'Choose a website to open its Git deployment settings.' : 'Start with a website that serves files managed by Wabby.'}
+                <span className="mt-4 flex flex-wrap justify-center gap-2">
+                  {eligible.slice(0,4).map(site => <Link key={site.id} className="rounded-input border border-line px-3 py-2 font-medium text-primary-ink" to={'/sites/' + site.id + '#deploy'}>{site.name} →</Link>)}
+                  {eligible.length > 4 && <Link className="p-2 text-primary-ink" to="/sites">All websites →</Link>}
+                  {!eligible.length && canWrite && <Link className="p-2 text-primary-ink" to="/sites/new">New website →</Link>}
+                </span>
+              </EmptyState>}
               columns={[
-                { key: 'site', header: 'Website', cell: (s) => <Link to={`/sites/${s.id}#deploy`} className="font-medium hover:underline">{s.name}</Link> },
+                { key: 'site', header: 'Website', sort: s => s.name, cell: (s) => <Link to={`/sites/${s.id}#deploy`} className="font-medium hover:underline">{s.name}</Link> },
                 { key: 'repo', header: 'Repository', cell: (s) => <span className="font-mono text-[13px]">{s.data.deploy!.repo}</span> },
-                { key: 'branch', header: 'Branch', cell: (s) => <span className="font-mono text-[13px]">{s.data.deploy!.branch}{s.data.deploy!.subdir ? ` /${s.data.deploy!.subdir}` : ''}</span>, hideBelow: 'md' },
+                { key: 'branch', header: 'Branch', sort: s => s.data.deploy!.branch, cell: (s) => <span className="font-mono text-[13px]">{s.data.deploy!.branch}{s.data.deploy!.subdir ? ` /${s.data.deploy!.subdir}` : ''}</span>, hideBelow: 'md' },
                 { key: 'auto', header: 'New releases', cell: (s) => (s.data.deploy!.autoActivate ? 'Go live at once' : 'Wait for activation'), hideBelow: 'md' },
                 { key: 'act', header: '', align: 'right', cell: (s) => canFiles ? <Button small icon={Play} busy={run.isPending && run.variables === s.id} onClick={() => run.mutate(s.id)}>Deploy now</Button> : null },
               ]}
@@ -48,11 +59,14 @@ export default function Deployments() {
           {(rows) => (
             <DataTable<Job>
               rows={rows.filter((j) => j.kind.startsWith('deploy'))}
+              searchHint="Search website, author or result"
+              search={j => [name(j.targetId),j.author,j.message].join(' ')}
+              filters={{ 'All states': j => j.status, 'All websites': j => name(j.targetId) }}
               rowKey={(j) => j.id}
               onRowClick={(j) => setJob(j.id)}
               empty={<p className="p-8 text-center text-muted">No deploys have run yet.</p>}
               columns={[
-                { key: 'when', header: 'Started', cell: (j) => <span title={utc(j.createdAt)}>{fmtDate(j.createdAt)}</span> },
+                { key: 'when', header: 'Started', sort: j => j.createdAt, cell: (j) => <span title={utc(j.createdAt)}>{fmtDate(j.createdAt)}</span> },
                 { key: 'site', header: 'Website', cell: (j) => name(j.targetId) },
                 { key: 'by', header: 'Started by', cell: (j) => j.author, hideBelow: 'md' },
                 { key: 'msg', header: 'Result', cell: (j) => <span className="text-muted">{j.message}</span>, hideBelow: 'md' },

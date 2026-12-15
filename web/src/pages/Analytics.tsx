@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { get, qs } from '../api'
@@ -16,8 +16,11 @@ type Recent = { sample: number; from: string; to: string; paths: KC[]; clients: 
 const ranges = [{ value: '1h', label: '1 hour' }, { value: '6h', label: '6 hours' }, { value: '24h', label: '24 hours' }, { value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }]
 
 export default function Analytics() {
-  const [range, setRange] = useState('24h')
-  const [site, setSite] = useState('')
+  const [params, setParams] = useSearchParams()
+  const range = ranges.find(r => r.value === params.get('range'))?.value ?? '24h'
+  const site = params.get('site') ?? ''
+  const setRange = (range: string) => setParams(site ? {site, range} : {range})
+  const setSite = (site: string) => setParams(site ? {site, range} : {range})
   const sites = useList<Site>('sites')
   const look = useLookups()
   const q = useQuery({ queryKey: ['insights', 'overview', range, site], queryFn: () => get<Overview>('/insights/overview' + qs({ range, site })), refetchInterval: 30000 })
@@ -26,6 +29,7 @@ export default function Analytics() {
   const t = q.data?.total
   const shape = (key: string) => <Sparkline values={q.data?.series.map((p) => Number(p[key]) || 0) ?? []} color={key === 'blocked' || key === 's5' ? 'bad' : key === 'bytesOut' ? 'accent' : key === 'p50Ms' ? 'ok' : 'primary'} width={84} height={30} />
   const exportCSV = () => q.data && download(`wabby-traffic-${range}.csv`, toCSV([['time (UTC)', 'requests', '2xx', '3xx', '4xx', '5xx', 'blocked', 'bytes sent', 'bytes received', 'p95 ms'], ...q.data.series.map((s) => [new Date(s.ts * 1000).toISOString(), s.requests, s.s2, s.s3, s.s4, s.s5, s.blocked, s.bytesOut, s.bytesIn, Math.round(s.p95Ms)])]), 'text/csv')
+  const logsLink = <Link className="text-[13px] font-medium text-primary-ink" to={site ? "/logs?site=" + encodeURIComponent(site) : "/logs"}>Access logs →</Link>
   const siteData = sites.data?.find((s) => s.id === site)
   const routeLabel = (id: string) => {
     const r = siteData?.data.routes.find((x) => x.id === id)
@@ -37,7 +41,7 @@ export default function Analytics() {
         title="Insights"
         description="Traffic figures kept on this server. Nothing is sent anywhere, and visitors are counted without storing their addresses."
         actions={<>
-          <Select label="Website" value={site} onChange={setSite} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+          <Select label="Website" value={site} onChange={setSite} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name, hint: s.data.domains.join(', '), keywords: s.data.domains.join(' ') }))]} />
           <Segmented label="Period" value={range} onChange={setRange} options={ranges} />
           <Button icon={Download} disabled={!q.data} onClick={exportCSV}>Export CSV</Button>
         </>}
@@ -51,10 +55,10 @@ export default function Analytics() {
         <Metric label="Blocked" value={t ? fmtNum(t.blocked) : '—'} hint={q.data ? <Trend now={t!.blocked} before={q.data.previous.blocked} invert /> : undefined} chart={shape('blocked')} />
       </div>
       <Load q={q}>
-        {(d) => d.total.requests === 0 ? <Card className="mt-4"><p className="py-12 text-center text-muted">No requests in this period.</p></Card> : (
+        {(d) => d.total.requests === 0 ? <Card className="mt-4"><div className="flex items-center justify-between gap-4 py-3"><span className="text-muted">No requests in this period.</span>{logsLink}</div></Card> : (
           <>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
-              <Card title="Requests"><TrafficChart series={d.series} step={d.step} /></Card>
+              <Card title="Requests" actions={logsLink}><TrafficChart series={d.series} step={d.step} /></Card>
               <Card title="Responses by status"><StatusChart series={d.series} step={d.step} /></Card>
               <Card title="Data transferred"><BandwidthChart series={d.series} step={d.step} /></Card>
               <Card title="Response time"><LatencyChart series={d.series} step={d.step} /></Card>
@@ -64,25 +68,25 @@ export default function Analytics() {
                 <Donut label="succeeded" center={fmtPct(d.total.requests ? (d.total.status['2xx'] / d.total.requests) * 100 : 0, 0)} parts={[{ name: '2xx Success', value: d.total.status['2xx'], color: 'ok' }, { name: '3xx Redirect', value: d.total.status['3xx'], color: 'accent' }, { name: '4xx Client error', value: d.total.status['4xx'], color: 'warn' }, { name: '5xx Server error', value: d.total.status['5xx'], color: 'bad' }]} />
               </Card>
               {site ? (
-                <Card title="Routes of this website" pad={false}>
+                <Card title="Routes of this website" pad={false} actions={<Link to={`/sites/${site}#routes`} className="text-primary-ink">View routes →</Link>}>
                   <Load q={routes}>
-                    {(rows) => <DataTable rows={rows} rowKey={(r) => r.id} empty={<p className="p-8 text-center text-muted">No data.</p>} columns={[
+                    {(rows) => <DataTable rows={rows} search={rows.length > 5 ? r => routeLabel(r.id) : undefined} searchHint="Search routes" rowKey={(r) => r.id} empty={<p className="p-8 text-center text-muted">No data.</p>} columns={[
                       { key: 'r', header: 'Route', cell: (r) => routeLabel(r.id) },
                       { key: 'n', header: 'Requests', align: 'right', sort: (r) => r.requests, cell: (r) => fmtNum(r.requests) },
-                      { key: 'e', header: 'Server errors', align: 'right', cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
-                      { key: 'p', header: '95% under', align: 'right', cell: (r) => fmtMs(r.p95Ms), hideBelow: 'md' },
+                      { key: 'e', header: 'Server errors', align: 'right', sort: r => r.errorRate, cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
+                      { key: 'p', header: '95% under', align: 'right', sort: r => r.p95Ms, cell: (r) => fmtMs(r.p95Ms), hideBelow: 'md' },
                       { key: 'b', header: 'Data sent', align: 'right', cell: (r) => fmtBytes(r.bytesOut), hideBelow: 'md' },
                     ]} />}
                   </Load>
                 </Card>
               ) : (
                 <Card title="Websites" pad={false}>
-                  <DataTable rows={d.sites} rowKey={(r) => r.id || 'unknown'} columns={[
+                  <DataTable rows={d.sites} search={d.sites.length > 5 ? r => r.name : undefined} searchHint="Search websites" rowKey={(r) => r.id || 'unknown'} columns={[
                     { key: 's', header: 'Website', cell: (r) => (r.id ? <button type="button" className="font-medium hover:underline" onClick={() => setSite(r.id)}>{r.name}</button> : <span className="text-muted">{r.name}</span>) },
                     { key: 'n', header: 'Requests', align: 'right', sort: (r) => r.requests, cell: (r) => fmtNum(r.requests) },
-                    { key: 'v', header: 'Visitors', align: 'right', cell: (r) => fmtNum(r.visitors), hideBelow: 'md' },
-                    { key: 'e', header: 'Server errors', align: 'right', cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
-                    { key: 'p', header: '95% under', align: 'right', cell: (r) => fmtMs(r.p95Ms), hideBelow: 'lg' },
+                    { key: 'v', header: 'Visitors', align: 'right', sort: r => r.visitors, cell: (r) => fmtNum(r.visitors), hideBelow: 'md' },
+                    { key: 'e', header: 'Server errors', align: 'right', sort: r => r.errorRate, cell: (r) => fmtPct(r.errorRate), hideBelow: 'md' },
+                    { key: 'p', header: '95% under', align: 'right', sort: r => r.p95Ms, cell: (r) => fmtMs(r.p95Ms), hideBelow: 'lg' },
                     { key: 'b', header: 'Data sent', align: 'right', sort: (r) => r.bytesOut, cell: (r) => fmtBytes(r.bytesOut) },
                   ]} />
                 </Card>

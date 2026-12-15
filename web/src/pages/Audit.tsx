@@ -30,12 +30,13 @@ export default function Audit() {
   const pages = Math.max(1, Math.ceil((q.data?.total ?? 0) / size))
   return (
     <>
-      <PageHeader title="Audit log" description="Who changed what, and from where. Entries cannot be edited or deleted from the console; old ones are removed after the period under Settings, Retention." actions={<Button icon={Download} disabled={!q.data?.items.length} onClick={() => download('wabby-audit.csv', toCSV([['time (UTC)', 'who', 'address', 'action', 'object', 'result', 'detail'], ...(q.data?.items ?? []).map((e) => [e.time, e.actor, e.ip, e.action, e.objectName || e.objectId, e.result, e.detail])]), 'text/csv')}>Export this page</Button>} />
+      <PageHeader title="Audit log" description="Who changed what, and from where. Entries cannot be edited or deleted from the console; old ones are removed after the period under Settings, Retention." actions={<Button icon={Download} disabled={q.isPlaceholderData || !q.data?.items.length} onClick={() => download('wabby-audit.csv', toCSV([['time (UTC)', 'who', 'address', 'action', 'object', 'result', 'detail'], ...(q.data?.items ?? []).map((e) => [e.time, e.actor, e.ip, e.action, e.objectName || e.objectId, e.result, e.detail])]), 'text/csv')}>Export this page</Button>} />
       <Card pad={false}>
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <SearchBox value={f.q} onChange={(v) => change({ q: v })} placeholder="Search details or object names" className="w-full max-w-xs" />
-          <SearchBox value={f.actor} onChange={(v) => change({ actor: v })} placeholder="Who" className="w-44" />
+          <SearchBox value={f.actor} onChange={(v) => change({ actor: v })} placeholder="Filter by username" className="w-44" />
           <Select label="Area" value={f.area} onChange={(v) => change({ area: v })} options={areas.map(([value, label]) => ({ value, label }))} />
+          {(f.actor || f.q || f.area) && <Button small onClick={() => change({q:'', actor:'', area:''})}>Reset filters</Button>}
           <span className="ml-auto text-[12px] text-muted tnum">{q.data ? `${q.data.total.toLocaleString()} entries` : ''}</span>
         </div>
         <Load q={q}>
@@ -47,9 +48,9 @@ export default function Audit() {
                   {d.items.map((e) => (
                     <tr key={e.id} className="border-b border-line/50 align-top last:border-0">
                       <td className="px-4 py-2 whitespace-nowrap" title={utc(e.time)}>{fmtDate(e.time)}</td>
-                      <td className="px-4 py-2"><span className="font-medium">{e.actor || 'system'}</span>{e.ip ? <span className="block font-mono text-[12px] text-muted">{e.ip}</span> : null}</td>
-                      <td className="px-4 py-2">{e.detail}{e.objectName && !e.detail.includes(e.objectName) ? <span className="text-muted"> ({e.objectName})</span> : null}</td>
-                      <td className="hidden px-4 py-2 font-mono text-[12px] text-muted lg:table-cell">{e.action}</td>
+                      <td className="px-4 py-2 whitespace-nowrap">{e.actor ? <button title="Filter by this user" className="font-medium text-primary-ink hover:underline" onClick={() => change({actor: e.actor})}>{e.actor}</button> : 'system'}{e.ip ? <span className="block font-mono text-[12px] text-muted">{e.ip}</span> : null}</td>
+                      <td className="px-4 py-2 [overflow-wrap:anywhere]">{e.detail}{e.objectName && !e.detail.includes(e.objectName) ? <span className="text-muted"> ({e.objectName})</span> : null}</td>
+                      <td className="hidden px-4 py-2 font-mono text-[12px] whitespace-nowrap text-muted lg:table-cell">{e.action}</td>
                       <td className="px-4 py-2">{e.result === 'ok' || e.result === '' ? <Badge tone="ok">Done</Badge> : <Badge tone="bad">{e.result === 'denied' ? 'Refused' : 'Failed'}</Badge>}</td>
                     </tr>
                   ))}

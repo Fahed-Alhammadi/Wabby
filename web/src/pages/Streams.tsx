@@ -3,7 +3,7 @@ import { ArrowLeftRight, Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { Res, Stream } from '../api'
 import { useAuth, useEngine, useList } from '../data'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, DataTable, EmptyState, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, SelectField, TextField, Toggle } from '../ui'
+import { Badge, Button, Card, DataTable, EmptyState, IconButton, ListField, Load, Notice, NumberField, PageHeader, RowMenu, Segmented, SelectField, TextField, Toggle } from '../ui'
 
 const blank: Stream = { name: '', enabled: true, protocol: 'tcp', listen: ':', upstreams: [], sniRoutes: [], proxyProtocol: '', idleTimeoutSec: 0, maxConnections: 0, allowCidrs: [] }
 
@@ -23,12 +23,15 @@ export default function Streams() {
           {(rows) => (
             <DataTable<Res<Stream>>
               rows={rows}
+              searchHint="Search stream, port or server"
+              search={r => [r.name,r.data.listen,r.data.protocol,...r.data.upstreams].join(' ')}
+              filters={{ 'All protocols': r => r.data.protocol.toUpperCase(), 'All states': r => !r.data.enabled ? 'Disabled' : listener(r.id)?.error ? 'Cannot listen' : listener(r.id) ? 'Listening' : 'Not published' }}
               rowKey={(r) => r.id}
               onRowClick={canWrite ? setEdit : undefined}
               empty={<EmptyState icon={ArrowLeftRight} title="No streams" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New stream</Button> : undefined}>Most installations never need one. Websites and reverse proxies are set up under Websites.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Stream', cell: (r) => <span className="font-medium">{r.name}</span> },
-                { key: 'listen', header: 'Listens on', cell: (r) => <span className="font-mono text-[13px]">{r.data.protocol.toUpperCase()} {r.data.listen}</span> },
+                { key: 'name', header: 'Stream', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
+                { key: 'listen', header: 'Listens on', sort: r => r.data.listen, cell: (r) => <span className="font-mono text-[13px]">{r.data.protocol.toUpperCase()} {r.data.listen}</span> },
                 { key: 'to', header: 'Passes to', cell: (r) => <span className="font-mono text-[13px]">{r.data.upstreams.join(', ') || '—'}{r.data.sniRoutes?.length ? <span className="text-muted"> +{r.data.sniRoutes.length} by server name</span> : null}</span> },
                 { key: 'state', header: 'State', cell: (r) => { const l = listener(r.id); return !r.data.enabled ? <Badge tone="muted">Disabled</Badge> : l?.error ? <Badge tone="bad" title={l.error}>Cannot listen</Badge> : l ? <Badge tone="ok">Listening</Badge> : <Badge tone="muted">Not published</Badge> } },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
@@ -42,10 +45,16 @@ export default function Streams() {
           <>
             <TextField label="Name" name="name" value={v.name} onChange={(x) => set({ name: x })} autoFocus />
             <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField label="Protocol" value={v.protocol} onChange={(x) => set({ protocol: x as 'tcp' | 'udp' })} options={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }]} />
+              <div><div className="mb-2 text-[13px] font-medium">Protocol</div>
+                <Segmented label="Protocol" value={v.protocol} onChange={protocol => set({protocol})} options={[{value:'tcp',label:'TCP'}, {value:'udp',label:'UDP'}]}/>
+              </div>
               <TextField label="Listen on" name="listen" hint="A port as :5432, or address and port." value={v.listen} onChange={(x) => set({ listen: x })} mono />
             </div>
             <ListField label="Pass connections to" name="upstreams" hint="host:port, one per line. With several, each new connection goes to the next one." value={v.upstreams} onChange={(x) => set({ upstreams: x })} placeholder="192.168.1.30:5432" />
+            <div className="flex flex-wrap items-center gap-3 rounded-input bg-raised p-3 text-[13px]">
+              <b>{v.protocol.toUpperCase()}</b><code>{v.listen || 'Listen address'}</code>
+              <span aria-hidden>→</span><span className="min-w-0 break-all">{v.upstreams.join(', ') || 'Add a destination'}</span>
+            </div>
             <ListField label="Only allow these addresses" hint="Addresses or ranges such as 192.168.1.0/24. Empty allows everyone." value={v.allowCidrs} onChange={(x) => set({ allowCidrs: x })} rows={2} />
             {v.protocol === 'tcp' ? (
               <div>

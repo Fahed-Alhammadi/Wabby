@@ -22,14 +22,17 @@ export default function AccessPolicies() {
           {(rows) => (
             <DataTable<Res<AccessPolicy>>
               rows={rows}
+              searchHint="Search sign-in policies"
+              search={r => r.name}
+              filters={{ 'All methods': r => r.data.type === 'basic' ? 'Username and password' : 'External service', 'All usage': r => usedBy(r.id) ? 'Assigned' : 'Unused' }}
               rowKey={(r) => r.id}
               onRowClick={canWrite ? setEdit : undefined}
               empty={<EmptyState icon={CircleUser} title="No policies yet" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New policy</Button> : undefined}>Websites are open to everyone unless a policy is assigned.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Policy', cell: (r) => <span className="font-medium">{r.name}</span> },
+                { key: 'name', header: 'Policy', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'type', header: 'Kind', cell: (r) => (r.data.type === 'basic' ? <Badge tone="muted" icon={false}>Username and password</Badge> : <Badge tone="muted" icon={false}>Sign-in service</Badge>) },
                 { key: 'detail', header: 'Details', cell: (r) => (r.data.type === 'basic' ? `${r.data.users.length} user${r.data.users.length === 1 ? '' : 's'}` : <span className="font-mono text-[13px]">{r.data.forward?.url}</span>), hideBelow: 'md' },
-                { key: 'used', header: 'Used by', cell: (r) => { const n = usedBy(r.id); return n ? `${n} website${n === 1 ? '' : 's'}` : <span className="text-muted">Not used</span> } },
+                { key: 'used', header: 'Used by', sort: r => usedBy(r.id), cell: (r) => { const n = usedBy(r.id); return n ? `${n} website${n === 1 ? '' : 's'}` : <span className="text-muted">Not used</span> } },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />

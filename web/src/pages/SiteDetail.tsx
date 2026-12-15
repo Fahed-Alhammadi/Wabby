@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, GitBranch, Pencil, Plus, Power, Save, Trash2 } from 'lucide-react'
@@ -11,7 +11,7 @@ import { CertFields } from '../certs'
 import { FileManager, JobDialog, Releases, RouteFields, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
   Badge, Button, Card, Choice, Code, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
-  Metric, Notice, PageHeader, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
+  Metric, Notice, PageHeader, RowMenu, Segmented, SaveError, SecretField, SelectField, Tabs, TextArea, TextField, Toggle, errText, useToast,
 } from '../ui'
 import { DeleteDialog } from '../parts'
 import { StatusCell } from './Logs'
@@ -30,45 +30,46 @@ function Inner({ site }: { site: Res<Site> }) {
   const loc = useLocation()
   const toast = useToast()
   const save = useSave<Site>('sites')
-  const [tab, setTab] = useState<Tab>(((loc.hash.slice(1) as Tab) || 'overview'))
+  const hash = loc.hash.slice(1) as Tab
+  const tab: Tab = ['overview','settings','routes','https','security','files','releases','deploy','logs'].includes(hash) ? hash : 'overview'
+  const setTab = (next: Tab) => navigate({ hash: next }, { replace: true })
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const [remove, setRemove] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(site.data)
   const patch = (p: Partial<Site>) => setDraft((d) => ({ ...d, ...p }))
   const store = (data: Site = draft, msg = 'Saved to the draft. Publish to make it live.') => save.mutate({ id: site.id, version: site.version, data }, { onSuccess: () => toast(msg) })
-  useEffect(() => {
-    window.history.replaceState(null, '', '#' + tab)
-  }, [tab])
   const formTabs: Tab[] = ['settings', 'https', 'security']
   const usesFiles = site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed'))
   const shown: Tab = !usesFiles && (tab === 'files' || tab === 'releases' || tab === 'deploy') ? 'overview' : tab
+  const groups: { id: Tab; label: string; children: {value: Tab; label: string}[] }[] = [
+    {id: 'overview', label: 'Overview', children: []},
+    {id: 'settings', label: 'Configuration', children: [{value: 'settings', label: 'Domains & settings'}, {value: 'routes', label: 'Routes (' + site.data.routes.length + ')'}]},
+    {id: 'https', label: 'Security', children: [{value: 'https', label: 'HTTPS'}, {value: 'security', label: 'Access & protection'}]},
+    {id: 'files', label: 'Deployment', children: [{value: 'files', label: 'Files'}, {value: 'releases', label: 'Releases'}, {value: 'deploy', label: 'Git deploy'}]},
+    {id: 'logs', label: 'Logs', children: []},
+  ]
+  const active = groups.find(g => g.id === shown || g.children.some(c => c.value === shown))!
   return (
     <>
       <PageHeader
-        title={<span className="flex flex-wrap items-center gap-3">{site.name}{site.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>}</span>}
+        title={<span className="flex flex-wrap items-center gap-3">{site.name}{site.data.enabled && site.data.maintenance?.enabled ? <Badge tone="warn">Maintenance</Badge> : site.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>}</span>}
         crumbs={[{ label: 'Websites', to: '/sites' }, { label: site.name }]}
         description={<span className="font-mono text-[13px]">{site.data.domains.join(', ')}</span>}
         actions={
           <>
             <a href={siteAddress(site.data.domains[0] ?? '', site.data.tls.enabled, about.data)} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-input border border-line bg-surface px-3.5 font-medium hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a>
-            {canWrite ? <Button icon={Power} onClick={() => store({ ...site.data, enabled: !site.data.enabled }, `${site.name} will be ${site.data.enabled ? 'disabled' : 'enabled'} when you publish.`)}>{site.data.enabled ? 'Disable' : 'Enable'}</Button> : null}
-            {canWrite ? <Button variant="danger" icon={Trash2} onClick={() => setRemove(true)}>Delete</Button> : null}
+            {canWrite && <RowMenu label="Website actions" items={[
+              {label: site.data.enabled ? 'Disable' : 'Enable', icon: Power, disabled: dirty || save.isPending, onClick: () => store({ ...site.data, enabled: !site.data.enabled }, 'Change saved to the draft.')},
+              {label: 'Delete website', icon: Trash2, danger: true, onClick: () => setRemove(true)},
+            ]} />}
           </>
         }
       />
-      {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload your files under Files.' : ''}</Notice></div> : null}
-      <Tabs<Tab>
-        value={shown}
-        onChange={setTab}
-        tabs={[
-          { id: 'overview', label: 'Overview' }, { id: 'settings', label: 'Domains' }, { id: 'routes', label: 'Routes', count: site.data.routes.length }, { id: 'https', label: 'HTTPS' },
-          { id: 'security', label: 'Security' },
-          // A website that only passes requests on has no files of its own.
-          ...(usesFiles ? [{ id: 'files' as Tab, label: 'Files' }, { id: 'releases' as Tab, label: 'Releases' }, { id: 'deploy' as Tab, label: 'Git deploy' }] : []),
-          { id: 'logs', label: 'Logs' },
-        ]}
-      />
+      {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Deployment → Files.' : ''}</Notice></div> : null}
+      <Tabs<Tab> value={active.id} onChange={setTab} tabs={groups.filter(g => usesFiles || g.id !== 'files')} />
+      {active.children.length > 0 && <div className="mb-5"><Segmented label={active.label} value={shown} onChange={setTab} options={active.children} /></div>}
+      {dirty && !formTabs.includes(tab) && <div className="mb-4"><Notice tone="warn">You have unsaved changes. Return to Configuration or Security to save them before changing routes or leaving this website.</Notice></div>}
       {shown === 'overview' ? <Overview site={site} /> : null}
       {shown === 'routes' ? <Routes site={site} /> : null}
       {shown === 'files' ? <Card pad={false}><FileManager siteId={site.id} /></Card> : null}

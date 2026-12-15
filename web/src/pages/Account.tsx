@@ -116,7 +116,7 @@ export default function Account() {
                 <TextField label="Last name" name="lastName" value={profile.lastName} onChange={(v) => setProfile({ ...profile, lastName: v })} autoComplete="family-name" maxLength={60} />
               </div>
               <TextField label="Email" type="email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} autoComplete="email" className="sm:max-w-[calc(50%-0.5rem)]" />
-              <SelectField label="Appearance" value={profile.theme} onChange={(v) => setProfile({ ...profile, theme: v })} options={[{ value: 'system', label: 'Same as this device' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} className="max-w-64" />
+              <SelectField label="Appearance" value={profile.theme} onChange={(v) => setProfile({ ...profile, theme: v })} options={[{ value: 'system', label: 'Same as this device' }, { value: 'dark', label: 'Graphite (dark)' }, { value: 'light', label: 'Light' }]} className="max-w-64" />
               <Button variant="primary" icon={Save} busy={saveProfile.isPending} onClick={() => saveProfile.mutate()}>Save</Button>
               <SaveError error={saveProfile.error} />
             </div>

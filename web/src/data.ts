@@ -117,10 +117,10 @@ export function useLiveUpdates(): boolean {
 // ---- theme ----
 
 export function applyTheme(theme: string | undefined) {
-  const t = theme === 'light' || theme === 'dark' ? theme : window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  const t = theme === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : theme === 'light' ? 'light' : 'dark'
   document.documentElement.dataset.theme = t
   try {
-    localStorage.setItem('wabby.theme', theme || 'system')
+    localStorage.setItem('wabby.theme', theme || 'dark')
   } catch {
     /* private mode */
   }
@@ -128,9 +128,9 @@ export function applyTheme(theme: string | undefined) {
 
 export function storedTheme(): string {
   try {
-    return localStorage.getItem('wabby.theme') || 'system'
+    return localStorage.getItem('wabby.theme') || 'dark'
   } catch {
-    return 'system'
+    return 'dark'
   }
 }
 

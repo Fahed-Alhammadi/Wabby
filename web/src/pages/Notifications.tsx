@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, CheckCheck, Mail, Pencil, Plus, Send, Trash2, Webhook } from 'lucide-react'
 import { get, post } from '../api'
@@ -6,7 +7,7 @@ import type { Channel, Res } from '../api'
 import { useAuth, useList } from '../data'
 import { ago, fmtDate, utc } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Badge, Button, Card, Choice, DataTable, EmptyState, ListField, Load, NumberField, PageHeader, RowMenu, SecretField, SelectField, Tabs, TextField, Toggle, errText, useToast } from '../ui'
+import { Badge, Button, Card, Choice, SearchBox, Select, DataTable, EmptyState, ListField, Load, NumberField, PageHeader, RowMenu, SecretField, SelectField, Tabs, TextField, Toggle, errText, useToast } from '../ui'
 
 type Note = { id: number; time: string; severity: string; kind: string; title: string; body: string; read: boolean }
 type Delivery = { id: number; time: string; channel: string; kind: string; title: string; severity: string; status: string; attempts: number; error: string }
@@ -18,24 +19,42 @@ export default function Notifications() {
   const { isAdmin } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'inbox' | 'channels' | 'deliveries'>('inbox')
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('tab')
+  const tab = isAdmin && (requested === 'channels' || requested === 'deliveries') ? requested : 'inbox'
+  const fromSettings = params.get('from') === 'settings'
+  const setTab = (tab: string) => setParams(fromSettings ? { tab, from: 'settings' } : { tab })
+  const crumb = tab === 'channels' ? 'Notification channels' : tab === 'deliveries' ? 'Delivery history' : 'Notifications'
+  const [filter, setFilter] = useState('')
+  const [query, setQuery] = useState('')
   const inbox = useQuery({ queryKey: ['notifications', 'list'], queryFn: () => get<{ items: Note[]; unread: number }>('/notifications?limit=200') })
   const channels = useList<Channel>('channels', isAdmin)
   const deliveries = useQuery({ queryKey: ['notifications', 'deliveries'], queryFn: () => get<Delivery[]>('/deliveries?limit=200'), enabled: isAdmin && tab === 'deliveries', refetchInterval: 10000 })
   const [edit, setEdit] = useState<Res<Channel> | 'new' | null>(null)
   const [remove, setRemove] = useState<Res<Channel> | null>(null)
+  const notes = (inbox.data?.items ?? []).filter(n => (!filter || (filter === 'unread' ? !n.read : n.severity === filter))
+    && [n.title,n.body,kindsOf[n.kind]].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const markRead = useMutation({ mutationFn: () => post('/notifications/read'), onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }) })
   const test = useMutation({ mutationFn: (id: string) => post(`/channels/${id}/test`), onSuccess: () => toast('Test message sent.'), onError: (e) => toast(errText(e), 'bad') })
   return (
     <>
-      <PageHeader title="Notifications" description="What needs your attention: certificates about to expire, servers that went down, failed backups. Channels send the same messages to you outside the console." actions={tab === 'inbox' && inbox.data?.unread ? <Button icon={CheckCheck} onClick={() => markRead.mutate()}>Mark all as read</Button> : tab === 'channels' && isAdmin ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button> : undefined} />
+      <PageHeader title="Notifications" crumbs={fromSettings ? [{ label: 'Settings', to: '/settings' }, { label: crumb }] : undefined} description="What needs your attention: certificates about to expire, servers that went down, failed backups. Channels send the same messages to you outside the console." actions={tab === 'inbox' && inbox.data?.unread ? <Button icon={CheckCheck} onClick={() => markRead.mutate()}>Mark all as read</Button> : tab === 'channels' && isAdmin ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button> : undefined} />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'inbox', label: 'Inbox', count: inbox.data?.unread || undefined }, ...(isAdmin ? [{ id: 'channels' as const, label: 'Channels' }, { id: 'deliveries' as const, label: 'Delivery history' }] : [])]} />
       {tab === 'inbox' ? (
         <Card pad={false}>
+          {!!inbox.data?.items.length && <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
+            <SearchBox value={query} onChange={setQuery} placeholder="Search notifications" className="w-72"/>
+            <Select label="Show notifications" value={filter} onChange={setFilter} options={[
+              {value:'', label:'All notifications'}, {value:'unread', label:'Unread'}, {value:'critical', label:'Critical'}, {value:'warning',label:'Warnings'}, {value:'info',label:'Information'}
+            ]}/>
+            {(query || filter) && <Button small onClick={() => { setQuery(''); setFilter('') }}>Reset</Button>}
+            <span className="ml-auto text-[13px] text-muted">{notes.length} of {inbox.data.items.length}</span>
+          </div>}
           <Load q={inbox}>
             {(d) => d.items.length === 0 ? <EmptyState icon={Bell} title="Nothing to report">Notifications appear here when something needs attention. Thresholds are under Settings, Alerts.</EmptyState> : (
               <ul className="divide-y divide-line/60">
-                {d.items.map((n) => (
+                {!notes.length && <li className="p-6 text-center text-muted">No matching notifications.</li>}
+                {notes.map((n) => (
                   <li key={n.id} className="flex items-start gap-3 px-4 py-3">
                     <Badge tone={sevTone(n.severity)}>{n.severity === 'critical' ? 'Critical' : n.severity === 'warning' ? 'Warning' : 'Info'}</Badge>
                     <div className="min-w-0 flex-1">
@@ -57,11 +76,14 @@ export default function Notifications() {
             {(rows) => (
               <DataTable<Res<Channel>>
                 rows={rows}
+                searchHint="Search channels"
+                search={r => r.name}
+                filters={{ 'All methods': r => r.data.type === 'smtp' ? 'Email' : r.data.type, 'All states': r => r.data.enabled ? 'On' : 'Off' }}
                 rowKey={(r) => r.id}
                 onRowClick={setEdit}
                 empty={<EmptyState icon={Send} title="No channels" action={<Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button>}>Without a channel, notifications only show in this inbox.</EmptyState>}
                 columns={[
-                  { key: 'name', header: 'Channel', cell: (r) => <span className="font-medium">{r.name}</span> },
+                  { key: 'name', header: 'Channel', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
                   { key: 'type', header: 'Sends by', cell: (r) => ({ smtp: 'Email', ntfy: 'ntfy push', webhook: 'Webhook' })[r.data.type] },
                   { key: 'sev', header: 'From severity', cell: (r) => ({ info: 'Everything', warning: 'Warnings and critical', critical: 'Critical only' } as Record<string, string>)[r.data.minSeverity], hideBelow: 'md' },
                   { key: 'kinds', header: 'About', cell: (r) => (r.data.kinds?.length ? r.data.kinds.map((k) => kindsOf[k] ?? k).join(', ') : 'Everything'), hideBelow: 'md' },
@@ -79,10 +101,13 @@ export default function Notifications() {
             {(rows) => (
               <DataTable<Delivery>
                 rows={rows}
+                searchHint="Search deliveries"
+                search={r => [r.channel,r.title,r.error].join(' ')}
+                filters={{ 'All results': r => r.status, 'All channels': r => r.channel }}
                 rowKey={(r) => r.id}
                 empty={<p className="p-8 text-center text-muted">Nothing has been sent yet.</p>}
                 columns={[
-                  { key: 't', header: 'Time', cell: (r) => <span title={utc(r.time)}>{fmtDate(r.time)}</span> },
+                  { key: 't', header: 'Time', sort: r => r.time, cell: (r) => <span title={utc(r.time)}>{fmtDate(r.time)}</span> },
                   { key: 'c', header: 'Channel', cell: (r) => r.channel },
                   { key: 'm', header: 'Message', cell: (r) => r.title },
                   { key: 's', header: 'State', cell: (r) => (r.status === 'sent' ? <Badge tone="ok">Sent</Badge> : r.status === 'failed' ? <Badge tone="bad" title={r.error}>Failed</Badge> : <Badge tone="info" title={r.error}>Retrying ({r.attempts})</Badge>) },

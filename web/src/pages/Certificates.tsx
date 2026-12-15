@@ -26,7 +26,7 @@ export default function Certificates() {
   const [job, setJob] = useState<string | null>(null)
   const [request, setRequest] = useState(false)
   const [imp, setImp] = useState(false)
-  const [show, setShow] = useState<'all' | 'ok' | 'soon' | 'bad'>('all')
+  const [show, setShow] = useState<'all' | 'ok' | 'soon' | 'bad' | 'pending'>('all')
   const [pem, setPem] = useState({ name: '', certPem: '', keyPem: '' })
   const refresh = () => qc.invalidateQueries({ queryKey: ['certificates'] })
   const renew = useMutation({ mutationFn: (id: string) => post<Job>(`/certificates/${id}/renew`), onSuccess: (j) => (setJob(j.id), refresh()), onError: (e) => toast(errText(e), 'bad') })
@@ -47,15 +47,17 @@ export default function Certificates() {
       <Card pad={false}>
         <Load q={certs}>
           {(all) => {
-            const kind = (c: Certificate) => { const t = certTone(c); return t === 'ok' ? 'ok' : t === 'warn' ? 'soon' : t === 'bad' ? 'bad' : 'ok' }
+            const kind = (c: Certificate) => { const t = certTone(c); return t === 'ok' ? 'ok' : t === 'warn' ? 'soon' : t === 'bad' ? 'bad' : 'pending' }
             const count = (k: string) => all.filter((c) => kind(c) === k).length
             const rows = show === 'all' ? all : all.filter((c) => kind(c) === show)
             return (
             <DataTable<Certificate>
               rows={rows}
-              toolbar={all.length > 1 ? <Segmented small label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: `All ${all.length}` }, { value: 'ok', label: `Valid ${count('ok')}` }, { value: 'soon', label: `Expiring ${count('soon')}` }, { value: 'bad', label: `Problems ${count('bad')}` }]} /> : undefined}
+              searchHint="Search domain, issuer or website"
+              filters={{ 'All sources': c => sourceName[c.source] ?? c.source }}
+              toolbar={all.length > 1 || show !== 'all' ? <Segmented small label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: `All ${all.length}` }, { value: 'ok', label: `Valid ${count('ok')}` }, ...(count('pending') || show === 'pending' ? [{ value: 'pending' as const, label: 'Pending ' + count('pending') }] : []), { value: 'soon', label: `Expiring ${count('soon')}` }, { value: 'bad', label: `Problems ${count('bad')}` }]} /> : undefined}
               rowKey={(c) => c.id}
-              search={(c) => c.domains.join(' ') + ' ' + c.name}
+              search={(c) => [...c.domains,c.name,sourceName[c.source],sites.data?.find(s => s.id === c.siteId)?.name].join(' ')}
               onRowClick={setDetail}
               initialSort={{ key: 'exp', dir: 1 }}
               empty={all.length ? <div className="p-8 text-center text-muted">No certificate in this group.</div> : <EmptyState icon={Lock} title="No certificates yet" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setRequest(true)}>Request certificate</Button> : undefined}>Turn on HTTPS for a website and Wabby requests one within a minute of publishing. Or request one here, for example a wildcard that several websites share.</EmptyState>}

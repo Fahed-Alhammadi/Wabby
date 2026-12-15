@@ -32,7 +32,13 @@ async function visitAs(host, path = '/', headers = {}) {
 }
 
 // A page of the menu, by its exact name.
-const menu = (name) => page.getByRole('link', { name, exact: true }).first()
+async function menu(name) {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const link = nav.getByRole('link', { name, exact: true })
+  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', 'Audit log': 'Administration' }[name]
+  if (group && !(await link.isVisible())) await nav.getByRole('button', { name: group, exact: true }).click()
+  await link.click()
+}
 
 const steps = []
 const step = (name, fn) => steps.push([name, fn])
@@ -53,13 +59,24 @@ step('sign in', async () => {
   await page.getByText('Engine online').waitFor()
 })
 
+step('the sidebar remembers pins and settings search opens the right section', async () => {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await nav.getByRole('button', { name: 'Hosting', exact: true }).click()
+  await nav.getByRole('button', { name: 'Pin Upstreams', exact: true }).click()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await nav.getByRole('button', { name: 'Unpin Upstreams', exact: true }).click()
+  await menu('Settings')
+  await page.getByPlaceholder('Find a setting').fill('webhook')
+  await page.getByRole('link', { name: /Notification channels/ }).click()
+  await page.getByRole('tab', { name: 'Channels', selected: true }).waitFor()
+})
+
 step('create a website with the wizard', async () => {
-  await menu('Websites').click()
+  await menu('Websites')
   await page.getByRole('link', { name: /New website/ }).first().click()
   await page.getByRole('heading', { name: 'New website' }).waitFor()
   await page.getByText('Serve files').click()
-  const next = page.getByRole('button', { name: /^Next/ })
-  await next.click()
+  const next = page.getByRole('button', { name: 'Continue', exact: true })
   // Without a name and a domain the wizard does not go on.
   await next.click()
   await page.getByLabel('Name').waitFor()
@@ -70,16 +87,14 @@ step('create a website with the wizard', async () => {
   // A pasted address is cut down to its domain.
   await page.getByLabel('Domains').fill('https://Shop.test:443/cart?x=1')
   await page.keyboard.press('Enter')
-  await page.getByText('shop.test', { exact: true }).waitFor()
+  await page.getByText('shop.test', { exact: true }).first().waitFor()
   check((await page.getByText(':443/cart').count()) === 0, 'the pasted address was kept as it was')
-  await next.click() // content
   await next.click() // HTTPS
-  await page.getByText('Protection').first().waitFor()
-  await next.click() // protection
-  await next.click() // review
+  await page.getByRole('heading', { name: 'Access and protection' }).waitFor()
+  await page.getByRole('button', { name: 'Review website' }).click()
   // The address shows the port visitors really use.
   await page.getByText(`http://shop.test:${httpPort}/`).waitFor()
-  await page.getByRole('button', { name: 'Create website' }).click()
+  await page.getByRole('button', { name: 'Save as draft' }).click()
   await page.getByRole('heading', { name: /Shop/ }).waitFor()
 })
 
@@ -100,7 +115,7 @@ step('nothing is live before publishing, everything after', async () => {
 })
 
 step('maintenance mode closes the website for visitors', async () => {
-  await page.getByRole('tab', { name: 'Domains' }).click()
+  await page.getByRole('tab', { name: 'Configuration' }).click()
   await page.getByText('Maintenance mode').click()
   await page.getByLabel('Message').fill('Back at nine.')
   await page.getByRole('button', { name: 'Save to draft' }).click()
@@ -117,7 +132,7 @@ step('maintenance mode closes the website for visitors', async () => {
 })
 
 step('website defaults: the Wabby page for every website', async () => {
-  await menu('Settings').click()
+  await menu('Settings')
   await page.getByRole('link', { name: /Website defaults/ }).click()
   await page.getByRole('heading', { name: 'Website defaults' }).waitFor()
   await page.getByText('Wabby page', { exact: true }).click()
@@ -138,7 +153,7 @@ step('website defaults: the Wabby page for every website', async () => {
 })
 
 step('the actions menu of a list with one row is visible', async () => {
-  await menu('Websites').click()
+  await menu('Websites')
   await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Actions' }).first().click()
   const item = page.getByRole('menuitem').first()
@@ -155,7 +170,7 @@ step('the actions menu of a list with one row is visible', async () => {
 })
 
 step('a website covered by an existing wildcard certificate uses it', async () => {
-  await menu('Certificates').click()
+  await menu('Certificates')
   await page.getByRole('button', { name: 'Request certificate' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByText('Internal CA').click()
@@ -164,41 +179,38 @@ step('a website covered by an existing wildcard certificate uses it', async () =
   await page.getByRole('button', { name: 'Close' }).last().click()
   await page.getByText('Valid').first().waitFor()
 
-  await menu('Websites').click()
+  await menu('Websites')
   await page.getByRole('link', { name: /New website/ }).first().click()
   await page.getByText('Serve files').click()
-  const next = page.getByRole('button', { name: /^Next/ })
-  await next.click()
+  const next = page.getByRole('button', { name: 'Continue', exact: true })
   await page.getByLabel('Name').fill('Wiki')
   await page.getByLabel('Domains').fill('wiki.home.test')
-  await next.click() // content
   await next.click() // HTTPS
-  await page.getByText('Use HTTPS').click()
+  await page.getByRole('radio', { name: 'HTTPS', exact: true }).click()
   // The wizard chooses the certificate that is already there and asks for nothing more.
   await page.getByText(/Wabby will use the certificate \*\.home\.test/).waitFor()
-  check(!(await page.getByText("How Let's Encrypt checks that the domain is yours").count()), 'the wizard still asks how to request a certificate')
-  await next.click() // protection
-  await next.click() // review
+  check(!(await page.getByRole('combobox', {name: 'Domain verification'}).count()), 'the wizard still asks how to request a certificate')
+  await page.getByRole('button', { name: 'Review website' }).click()
   await page.getByText('Existing certificate').first().waitFor()
-  await page.getByRole('button', { name: 'Create website' }).click()
+  await page.getByRole('button', { name: 'Save as draft' }).click()
   await page.getByRole('heading', { name: /Wiki/ }).waitFor()
   await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
   await page.getByRole('dialog').getByRole('button', { name: /^Publish/ }).click()
   await page.getByText(/Published as r\d+/).last().waitFor()
   // No second certificate was requested for the website.
-  await menu('Certificates').click()
+  await menu('Certificates')
   await page.getByText('*.home.test').first().waitFor()
   await page.waitForTimeout(1500)
   check((await page.getByText('wiki.home.test').count()) === 0, 'a separate certificate was requested for the covered website')
 })
 
 step('a certificate request asks for everything in one window', async () => {
-  await menu('Certificates').click()
+  await menu('Certificates')
   await page.getByRole('button', { name: 'Request certificate' }).first().click()
   const dialog = page.getByRole('dialog').first()
   await dialog.getByLabel('Domains').fill('*.example.test')
   // A wildcard leaves only the DNS method, and the provider is added without leaving the window.
-  await dialog.getByText('A wildcard such as').waitFor()
+  await dialog.getByText('Wildcard domains require DNS verification').waitFor()
   await dialog.getByRole('button', { name: 'Add a DNS provider' }).click()
   const add = page.getByRole('dialog').last()
   await add.getByLabel('API token').fill('test-token-for-the-browser-test')
@@ -215,7 +227,7 @@ step('a certificate request asks for everything in one window', async () => {
 })
 
 step('a security profile is changed from the list of websites', async () => {
-  await menu('Websites').click()
+  await menu('Websites')
   const pick = page.getByRole('combobox', { name: 'Security profile of Shop' })
   await pick.click()
   await page.getByRole('option', { name: 'Monitor only' }).click()
@@ -223,41 +235,63 @@ step('a security profile is changed from the list of websites', async () => {
   check((await pick.innerText()).includes('Monitor only'), 'the list does not show the new profile')
   check(page.url().endsWith('/sites'), 'choosing a profile opened the website')
   // The Let's Encrypt account has its own menu entry and is gone from Settings.
-  await menu("Let's Encrypt account").click()
+  await menu("Let's Encrypt account")
   await page.getByRole('heading', { name: "Let's Encrypt account" }).first().waitFor()
-  await menu('Settings').click()
+  await menu('Settings')
   check(!(await page.getByRole('main').getByRole('link', { name: /Let's Encrypt account/ }).count()), 'Settings still lists the account')
 })
 
 step('a website has file tabs, a reverse proxy does not', async () => {
-  await menu('Websites').click()
+  await menu('Websites')
   await page.getByRole('link', { name: 'Shop', exact: true }).first().click()
-  await page.getByRole('tab', { name: 'Files' }).click()
+  await page.getByRole('tab', { name: 'Deployment' }).click()
   await page.getByRole('button', { name: 'Upload folder' }).waitFor()
   // The folder on the server carries the website's name.
   await page.getByText('sites/shop', { exact: true }).waitFor()
 
-  await menu('Reverse proxies').click()
+  await menu('Reverse proxies')
   await page.getByRole('link', { name: /New reverse proxy/ }).first().click()
-  const next = page.getByRole('button', { name: /^Next/ })
-  await next.click()
+  const next = page.getByRole('button', { name: 'Continue', exact: true })
   await page.getByLabel('Name').fill('Notes app')
-  await page.getByLabel('Domains').fill('notes.test')
-  await next.click()
+  const domains = page.getByLabel('Domains', { exact: true })
+  await domains.pressSequentially('test.com')
+  check(await domains.inputValue() === 'test.com', 'a period split the typed domain')
+  await domains.press('Enter')
+  await page.getByRole('button', { name: 'Remove test.com', exact: true }).click()
+  await domains.pressSequentially('Notes.test')
+  await domains.press('Enter')
+  await page.getByRole('button', { name: 'Remove notes.test', exact: true }).waitFor()
   await page.getByLabel('Address of the app').fill('http://127.0.0.1:9')
   await next.click() // HTTPS
-  await next.click() // protection
-  await next.click() // review
-  await page.getByRole('button', { name: 'Create website' }).click()
+  await page.getByRole('button', { name: 'Review website' }).click()
+  await page.getByRole('button', { name: 'Save as draft' }).click()
   await page.getByRole('heading', { name: /Notes app/ }).waitFor()
-  await page.getByRole('tab', { name: 'Routes' }).waitFor()
-  for (const name of ['Files', 'Releases', 'Git deploy']) {
+  await page.getByRole('tab', { name: 'Configuration' }).click()
+  await page.getByRole('radio', { name: /Routes/ }).waitFor()
+  for (const name of ['Deployment', 'Files', 'Releases', 'Git deploy']) {
     check(!(await page.getByRole('tab', { name }).count()), `a reverse proxy shows the ${name} tab`)
   }
 })
 
+step('report links keep the selected website and period', async () => {
+  await open('/analytics')
+  await page.getByRole('radio', { name: '7 days' }).click()
+  await page.getByRole('combobox', { name: 'Website', exact: true }).click()
+  await page.getByRole('option', { name: /Shop/ }).first().click()
+  await page.waitForURL(url => !!url.searchParams.get('site'))
+  const site = new URL(page.url()).searchParams.get('site')
+  await page.getByRole('main').getByRole('link', { name: /Access logs/ }).click()
+  await page.waitForURL(url => url.pathname === '/logs' && url.searchParams.get('site') === site)
+  await open('/security')
+  await page.getByRole('radio', { name: '7 days' }).click()
+  await page.getByRole('link', { name: /View blocked/ }).click()
+  await page.waitForURL(url => url.searchParams.get('hours') === '168' && url.searchParams.get('action') === 'block')
+  await page.getByRole('button', { name: 'Reset filters' }).click()
+  await page.waitForURL(url => !url.search)
+})
+
 step('the audit log filters by area', async () => {
-  await menu('Audit log').click()
+  await menu('Audit log')
   await page.getByRole('heading', { name: 'Audit log' }).waitFor()
   await page.getByText('auth.login').first().waitFor()
   await page.getByRole('combobox', { name: 'Area' }).click()
@@ -479,7 +513,7 @@ step('on a phone the menu is a drawer and has one button', async () => {
   await page.getByRole('button', { name: 'Open menu' }).waitFor()
   check(!(await page.getByRole('button', { name: /Collapse menu|Expand menu/ }).isVisible()), 'the collapse button shows on a phone')
   await page.getByRole('button', { name: 'Open menu' }).click()
-  await menu('Certificates').click()
+  await menu('Certificates')
   await page.getByRole('heading', { name: 'Certificates', exact: true }).waitFor()
   check(!(await page.getByRole('link', { name: 'Dashboard' }).isVisible()), 'the drawer stayed open after choosing a page')
   const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)

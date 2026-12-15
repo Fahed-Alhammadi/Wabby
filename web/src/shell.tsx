@@ -1,3 +1,5 @@
+import { CategoryIcon, type Tone } from './CategoryIcon'
+import { Blocks, BookOpen, Pin, PinOff } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -17,12 +19,19 @@ import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError,
 
 // under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
 type NavItem = { to: string; label: string; icon: LucideIcon; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
-const nav: { title: string; items: NavItem[] }[] = [
-  { title: '', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }] },
+const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
   {
-    title: 'Serve',
+    title: '',
     items: [
+      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/sites', label: 'Websites', icon: Globe },
+      { to: '/logs', label: 'Access logs', icon: ScrollText },
+      { to: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
+  {
+    title: 'Hosting', tone: 'purple',
+    items: [
       { to: '/routes', label: 'Reverse proxies', icon: Waypoints },
       { to: '/pools', label: 'Upstreams', icon: Server },
       { to: '/redirects', label: 'Redirects', icon: CornerUpRight },
@@ -32,7 +41,7 @@ const nav: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: 'HTTPS',
+    title: 'HTTPS', tone: 'green',
     items: [
       { to: '/certificates', label: 'Certificates', icon: Lock, end: true },
       { to: '/dns', label: 'DNS providers', icon: CloudCog },
@@ -41,7 +50,7 @@ const nav: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: 'Protect',
+    title: 'Security', tone: 'red',
     items: [
       { to: '/security', label: 'Shield overview', icon: ShieldCheck, end: true },
       { to: '/security/policies', label: 'Security profiles', icon: SlidersHorizontal, under: ['/security/bots', '/security/rates', '/security/geo'] },
@@ -54,42 +63,64 @@ const nav: { title: string; items: NavItem[] }[] = [
     ],
   },
   {
-    title: 'Observe',
+    title: 'Monitoring', tone: 'orange',
     items: [
       { to: '/analytics', label: 'Insights', icon: BarChart3 },
-      { to: '/logs', label: 'Access logs', icon: ScrollText },
       { to: '/health', label: 'Health checks', icon: HeartPulse },
       { to: '/notifications', label: 'Notifications', icon: Bell },
     ],
   },
   {
-    title: 'Manage',
+    title: 'Administration', tone: 'indigo',
     items: [
       { to: '/revisions', label: 'Configuration history', icon: History },
       { to: '/backups', label: 'Backups', icon: ArchiveRestore, admin: true },
       { to: '/users', label: 'Users & roles', icon: Users, admin: true },
       { to: '/audit', label: 'Audit log', icon: FileClock, admin: true },
-      { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
 ]
 
-const navKey = 'wabby.nav.closed'
+// Keep the original category color when a link is pinned or the menu is collapsed.
+const navTones = new Map(nav.flatMap(group => group.items.map(item => [item.to, group.tone] as const)))
+const navKey = 'wabby.nav.groups.v2'
+const groupIcons = [Blocks, Server, Lock, ShieldCheck, Activity, Users]
 function storedClosed(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(navKey) || '[]')
-    return Array.isArray(v) ? v : []
+    const v = JSON.parse(localStorage.getItem(navKey) ?? 'null')
+    return Array.isArray(v) ? v : nav.slice(1).map(g => g.title)
   } catch {
     return []
   }
 }
 
 function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNavigate?: () => void; version?: string }) {
-  const { isAdmin } = useAuth()
+  const { isAdmin, user } = useAuth()
   const loc = useLocation()
+  const pinKey = 'wabby.pins.' + user.username
+  const [pins, setPins] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(pinKey) ?? '[]')
+      return Array.isArray(saved) ? saved.filter(p => typeof p === 'string') : []
+    } catch { return [] }
+  })
+  const togglePin = (path: string) => {
+    const next = pins.includes(path) ? pins.filter(p => p !== path) : [...pins, path]
+    setPins(next)
+    try { localStorage.setItem(pinKey, JSON.stringify(next)) } catch { /* session only */ }
+  }
+  const pinned = nav.slice(1).flatMap(group => group.items).filter(item => pins.includes(item.to) && !item.hidden && (!item.admin || isAdmin))
+  const sidebar = useRef<HTMLElement>(null)
+
   // A group can be folded away. The choice is kept in this browser; the group of the page
   // that is open always shows.
   const [closed, setClosed] = useState<string[]>(storedClosed)
+  useEffect(() => {
+    const active = nav.find(g => g.title && g.items.some(here))
+    if (active) setClosed(old => old.filter(title => title !== active.title))
+    const frame = requestAnimationFrame(() => sidebar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }))
+    return () => cancelAnimationFrame(frame)
+  }, [loc.pathname])
   const toggle = (title: string) => {
     const next = closed.includes(title) ? closed.filter((t) => t !== title) : [...closed, title]
     setClosed(next)
@@ -99,52 +130,66 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
       /* private mode */
     }
   }
-  const here = (it: NavItem) => (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/')) || !!it.under?.some((u) => loc.pathname === u || loc.pathname.startsWith(u + '/'))
+  function here(it: NavItem) { return (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/')) || !!it.under?.some((u) => loc.pathname === u || loc.pathname.startsWith(u + '/')) }
   return (
     <div className="flex h-full flex-col bg-side">
       <Link to="/" onClick={onNavigate} className={cls('flex h-14 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-4')}>
         <Logo size={26} />
         {collapsed ? null : <span className="display text-[19px] leading-none font-bold">Wabby</span>}
       </Link>
-      <nav aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2' : 'px-2.5')}>
+      <nav ref={sidebar} aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2' : 'px-2.5')}>
         {nav.map((group, gi) => {
-          const items = group.items.filter((i) => !i.hidden && (!i.admin || isAdmin))
+          const items = gi === 0 ? [...group.items, ...pinned] :
+            group.items.filter(i => !i.hidden && (!i.admin || isAdmin) && !pins.includes(i.to))
           if (!items.length) return null
+          const GroupIcon = groupIcons[gi]
           const folded = !collapsed && !!group.title && closed.includes(group.title)
           const shown = folded ? items.filter(here) : items
           return (
-            <div key={gi} className={gi === 0 ? 'mb-1' : 'mt-3'}>
+            <div key={gi} className={gi === 0 ? 'mb-4 border-b border-line pb-4' : 'mt-1'}>
               {group.title && !collapsed ? (
-                <button type="button" aria-expanded={!folded} onClick={() => toggle(group.title)} className="group flex h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-[12px] font-medium text-muted hover:text-ink">
-                  <span className="flex-1">{group.title}</span>
-                  <ChevronDown size={13} aria-hidden className={cls('opacity-0 transition-[opacity,rotate] duration-150 group-hover:opacity-100 group-focus-visible:opacity-100', folded && '-rotate-90 opacity-100')} />
+                <button type="button" aria-expanded={!folded} onClick={() => toggle(group.title)} className="group flex h-11 w-full items-center gap-2 rounded-input px-2.5 text-left text-[14px] font-semibold text-muted hover:bg-raised hover:text-ink">
+                  <CategoryIcon icon={GroupIcon} variant="nav" tone={group.tone} /><span className="flex-1">{group.title}</span>
+                  <ChevronDown size={13} aria-hidden className={cls('opacity-80 transition-[opacity,rotate] duration-150 group-hover:opacity-100 group-focus-visible:opacity-100', folded && '-rotate-90 opacity-100')} />
                 </button>
               ) : null}
               {group.title && collapsed ? <div className="mx-2 mb-2 border-t border-line" /> : null}
-              <ul className="space-y-px">
+              <ul className={cls("space-y-1", gi > 0 && !collapsed && "ml-6 border-l border-line pl-1")}>
                 {shown.map((it) => (
-                  <li key={it.to}>
+                  <li key={it.to} className={cls("group/item relative", it === pinned[0] && "mt-2 border-t border-line pt-2")}>
+                    {!collapsed && it === pinned[0] && <div className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted">PINNED</div>}
+                    <div className="relative">
                     <NavLink
                       to={it.to}
                       end={it.end}
                       onClick={onNavigate}
-                      title={collapsed ? it.label : undefined}
+                      title={it.label}
                       aria-current={here(it) ? 'page' : undefined}
                       className={() =>
                         cls(
-                          'relative flex h-8 items-center gap-2.5 rounded-input transition-colors duration-100',
+                          'relative flex min-h-10 items-center gap-2 py-1 rounded-input transition-colors duration-100',
                           collapsed ? 'justify-center' : 'px-2.5',
-                          here(it) ? 'bg-primary font-semibold text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.7)]' : 'font-medium text-muted hover:bg-raised hover:text-ink',
+                          !collapsed && (gi > 0 || pins.includes(it.to)) && 'pr-8 text-[13px]',
+                          here(it) ? 'font-semibold' : 'font-medium text-muted hover:bg-raised hover:text-ink',
                         )
                       }
                     >
                       {() => (
                         <>
-                          <it.icon size={16} aria-hidden className="shrink-0" />
-                          {collapsed ? <span className="sr-only">{it.label}</span> : <span className="truncate">{it.label}</span>}
+                          <CategoryIcon icon={it.icon} variant={group.title ? "subnav" : "nav"} tone={navTones.get(it.to)} />
+                          {collapsed ? <span className="sr-only">{it.label}</span> : <span className="leading-tight">{it.label}</span>}
                         </>
                       )}
                     </NavLink>
+                    {!collapsed && (gi > 0 || pins.includes(it.to)) && (
+                      <button type="button" onClick={() => togglePin(it.to)}
+                        title={(pins.includes(it.to) ? 'Unpin ' : 'Pin ') + it.label}
+                        aria-label={(pins.includes(it.to) ? 'Unpin ' : 'Pin ') + it.label}
+                        className="absolute top-1/2 right-1 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-muted opacity-0 group-hover/item:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100">
+                        {pins.includes(it.to) ? <PinOff size={14} /> : <Pin size={14} />}
+                      </button>
+                    )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -152,9 +197,10 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
           )
         })}
       </nav>
+      {!collapsed && <Link to="/setup" onClick={onNavigate} aria-current={loc.pathname === '/setup' ? 'page' : undefined} className="mx-3 mb-2 flex items-center gap-3 rounded-input px-3 py-3 text-muted hover:bg-raised hover:text-ink "><CategoryIcon icon={BookOpen} variant="subnav" />Getting started</Link>}
       {collapsed || !version ? null : (
-        <Link to="/about" onClick={onNavigate} className="flex h-10 shrink-0 items-center gap-2 border-t border-line px-5 text-[12px] text-muted hover:text-ink">
-          <Info size={14} aria-hidden />
+        <Link to="/about" aria-current={loc.pathname.startsWith("/about") ? "page" : undefined} onClick={onNavigate} className=" flex h-10 shrink-0 items-center gap-2 border-t border-line px-5 text-[12px] text-muted hover:text-ink">
+          <CategoryIcon icon={Info} variant="subnav" />
           <span>About Wabby</span>
           <span className="ml-auto tnum">{version}</span>
         </Link>
@@ -185,7 +231,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
     }
   }, [open])
   const all = useMemo(() => {
-    const out: Command[] = []
+    const out: Command[] = [{ key: 'setup', label: 'Getting started', group: 'Help', icon: BookOpen, to: '/setup' }]
     if (canWrite) {
       out.push({ key: 'new-site', label: 'New website', group: 'Create', icon: Plus, to: '/sites/new' })
       out.push({ key: 'new-proxy', label: 'New reverse proxy', group: 'Create', icon: Plus, to: '/routes/new' })
@@ -446,7 +492,7 @@ export function Shell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
-      <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-14' : 'w-[232px]')}>
+      <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-14' : 'w-[248px]')}>
         <Sidebar collapsed={collapsed} version={about.data?.version} />
       </aside>
       {drawer ? (
@@ -477,7 +523,7 @@ export function Shell() {
             </button>
             <Link to="/notifications" className="relative inline-flex h-8 w-8 items-center justify-center rounded-input text-muted transition-colors duration-150 hover:bg-raised hover:text-ink" aria-label={`Notifications${notes.data?.unread ? `, ${notes.data.unread} unread` : ''}`} title="Notifications">
               <Bell size={18} aria-hidden />
-              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-bad px-1 text-center text-[10px] leading-4 font-semibold text-white tnum ring-2 ring-side">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
+              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-white tnum ring-2 ring-side">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
             </Link>
             <ThemeButton />
             <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />

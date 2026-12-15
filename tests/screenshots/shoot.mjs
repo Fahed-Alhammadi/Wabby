@@ -50,8 +50,9 @@ await session(big, 'dark', async (page, go, shot) => {
   ]
   for (const [n, p] of list) { await go(p); await shot(n) }
   await go(`/sites/${id('Shop')}`); await shot('04-website')
-  await page.getByRole('tab', { name: /Routes/ }).click(); await shot('05-website-routes')
-  await page.getByRole('tab', { name: 'HTTPS' }).click(); await shot('27-website-https')
+  await page.getByRole('tab', { name: 'Configuration' }).click()
+  await page.getByRole('radio', { name: /Routes/ }).click(); await shot('05-website-routes')
+  await page.getByRole('tab', { name: 'Security' }).click(); await shot('27-website-https')
   await go('/certificates')
   await page.getByRole('button', { name: 'Request certificate' }).first().click()
   await dlg.getByLabel('Domains').fill('*.example.com'); await page.keyboard.press('Enter')

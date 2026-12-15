@@ -62,10 +62,10 @@ export default function Login() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: 'linear-gradient(165deg, #070C17 0%, #0F1F45 60%, #1D4ED8 135%)' }}>
+      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: '#191b1f' }}>
         {/* The brand motif: one request coming in, the routes of a proxy fanning out. */}
         <svg aria-hidden viewBox="0 0 600 800" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-[0.16]">
-          {[120, 250, 380, 510, 640].map((y) => <path key={y} d={`M0 400 C 200 400, 280 ${y}, 600 ${y}`} fill="none" stroke="#38BDF8" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
+          {[120, 250, 380, 510, 640].map((y) => <path key={y} d={`M0 400 C 200 400, 280 ${y}, 600 ${y}`} fill="none" stroke="#90b7ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
         </svg>
         <div className="relative flex items-center gap-3">
           <Logo size={34} />

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
 import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream } from './api'
-import { managedRoot, useAuth, useJob, useList, useRemove, useSave } from './data'
+import { managedRoot, useEngine, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
 import { ago, clone, cls, fmtBytes, fmtDate, utc } from './lib'
 import {
@@ -38,7 +38,7 @@ export function EditDialog<T>({ kind, item, blank, noun, onClose, children, widt
     }
   }, [item]) // eslint-disable-line
   return (
-    <Dialog
+    <Dialog drawer
       open={!!item}
       onClose={onClose}
       width={width}
@@ -98,6 +98,8 @@ export function DeleteDialog({ kind, item, noun, onClose, children, query, onDel
 // ---- lookups ----
 
 export function useLookups() {
+  const engine = useEngine()
+  const status = engine.data
   const pools = useList<Pool>('pools')
   const profiles = useList<Profile>('profiles')
   const policies = useList<AccessPolicy>('access-policies')
@@ -107,12 +109,18 @@ export function useLookups() {
       pools: pools.data ?? [], profiles: profiles.data ?? [], policies: policies.data ?? [], dns: dns.data ?? [],
       poolName: (id: string) => pools.data?.find((p) => p.id === id)?.name ?? id,
       profileName: (id: string) => profiles.data?.find((p) => p.id === id)?.name ?? id,
-      poolOptions: [{ value: '', label: 'Choose a pool…' }, ...(pools.data ?? []).map((p) => ({ value: p.id, label: p.name }))],
-      profileOptions: (none: string) => [{ value: '', label: none }, ...(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name }))],
+      poolOptions: [{ value: '', label: 'Choose a pool…' }, ...(pools.data ?? []).map((p) => {
+        const servers = status?.status?.upstreams.filter(u => u.poolId === p.id) ?? []
+        const checked = servers.filter(u => u.checked)
+        const health = !status?.online ? 'Unknown' : !servers.length ? 'Not published' : !checked.length ? 'Not checked' : checked.filter(u => u.healthy).length + ' of ' + checked.length + ' healthy'
+        const addresses = p.data.upstreams.map(u => u.url)
+        return { value: p.id, label: p.name, keywords: addresses.join(' '), hint: [health, ...addresses.slice(0,2), ...(addresses.length > 2 ? ['+' + (addresses.length - 2)] : [])].join(' · ') }
+      })],
+      profileOptions: (none: string) => [{ value: '', label: none }, ...(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name, hint: 'Firewall · ' + p.data.waf.mode + '   /   Bots · ' + p.data.bots.mode }))],
       policyOptions: (none: string) => [{ value: '', label: none }, ...(policies.data ?? []).map((p) => ({ value: p.id, label: p.name }))],
       dnsOptions: [{ value: '', label: 'Choose a provider…' }, ...(dns.data ?? []).map((p) => ({ value: p.id, label: p.name }))],
     }),
-    [pools.data, profiles.data, policies.data, dns.data],
+    [pools.data, profiles.data, policies.data, dns.data, status],
   )
 }
 
@@ -445,17 +453,16 @@ export function RootField({ value, onChange, label = 'Folder' }: { value: string
   const [browse, setBrowse] = useState(false)
   return (
     <div className="space-y-3">
-      <Choice
-        label={label}
-        value={managed ? 'managed' : 'mount'}
-        onChange={(v) => onChange(v === 'managed' ? managedRoot : '/mounts/')}
+      <SelectField label={label} value={managed ? 'managed' : 'mount'}
+        onChange={v => onChange(v === 'managed' ? managedRoot : '/mounts/')}
         options={[
-          { value: 'managed', title: 'Site folder kept by Wabby', text: 'Upload files or a ZIP in the console; each upload can be a release you can go back from.' },
-          { value: 'mount', title: 'A folder mounted from the server', text: 'A folder you listed under volumes in docker-compose.yaml (below /mounts).' },
+          {value: 'managed', label: 'Managed by Wabby', hint: 'Upload files or a ZIP in the console and keep previous releases.'},
+          {value: 'mount', label: 'Mounted folder', hint: 'Choose a server folder mounted below /mounts.'},
         ]}
       />
       {managed ? (
-        <TextField label="Subfolder (optional)" hint="For example dist, when the pages are not at the top of the site folder." value={value.slice(managedRoot.length).replace(/^\//, '')} onChange={(v) => onChange(v ? `${managedRoot}/${v.replace(/^\/+/, '')}` : managedRoot)} mono />
+        <details open={value !== managedRoot || undefined}><summary>Subfolder {value !== managedRoot ? value.slice(managedRoot.length) : '(optional)'}</summary>
+        <TextField label="Subfolder (optional)" hint="For example dist, when the pages are not at the top of the site folder." value={value.slice(managedRoot.length).replace(/^\//, '')} onChange={(v) => onChange(v ? `${managedRoot}/${v.replace(/^\/+/, '')}` : managedRoot)} mono /></details>
       ) : (
         <div className="flex items-end gap-2">
           <TextField label="Path inside the container" name="root" value={value} onChange={onChange} mono className="min-w-0 flex-1" />

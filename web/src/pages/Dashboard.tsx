@@ -1,3 +1,4 @@
+import { CategoryIcon } from '../CategoryIcon'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
@@ -28,23 +29,19 @@ type Stage = { to: string; icon: LucideIcon; title: string; value: ReactNode; hi
 
 const valueTone = (s: Stage) => cls(s.tone === 'bad' && 'text-bad', s.tone === 'warn' && 'text-warn')
 
-/** The six figures of the dashboard in the order a request meets them: it arrives, HTTPS,
-    Shield, the website, the app behind it, the answer. Each one opens its own page.
-    Each keeps its colour. */
+/** Each metric links to its detailed report. */
 function Figures({ stages }: { stages: Stage[] }) {
-  // Colour-coded tiles: each figure keeps its colour wherever it shows.
-  const tiles = ['bg-[#2563eb]', 'bg-[#16a34a]', 'bg-[#dc2626]', 'bg-[#0891b2]', 'bg-[#7c3aed]', 'bg-[#ea580c]']
   return (
     <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-      {stages.map((s, i) => (
+      {stages.map((s) => (
         <li key={s.title}>
-          <Link to={s.to} className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-muted/40">
+          <Link to={s.to} className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-muted/40">
             <span className="flex items-center gap-2.5">
-              <span className={cls('flex h-9 w-9 items-center justify-center rounded-[11px] text-white', tiles[i % tiles.length])}><s.icon size={17} aria-hidden /></span>
+              <CategoryIcon icon={s.icon} variant="metric" />
               <span className="text-[13px] font-medium text-muted">{s.title}</span>
             </span>
-            <span className={cls('display mt-3 block text-[28px] leading-9 font-bold tnum', valueTone(s))}>{s.value}</span>
-            {s.hint ? <span className="mt-0.5 block text-[12px] text-muted">{s.hint}</span> : null}
+            <span className={cls('display mt-3 block text-[28px] leading-9 font-semibold tnum')}>{s.value}</span>
+            {s.hint ? <span className={cls("mt-1 block text-[12px]", valueTone(s) || "text-muted")}>{s.hint}</span> : null}
             {/* The small graph is a row of its own at the foot of the tile, below the text and
                 never on top of it. */}
             {s.spark ? <span className="pointer-events-none -mx-4 mt-auto -mb-4 block pt-2 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
@@ -96,7 +93,8 @@ export default function Dashboard() {
   const status = useConfigStatus()
   const st = engine.data?.status
   const ups = st?.upstreams ?? []
-  const down = ups.filter((u) => u.checked && !u.healthy).length
+  const down = ups.filter(u => !u.draining && u.checked && !u.healthy).length
+  const healthy = ups.filter(u => !u.draining && u.checked && u.healthy).length
   const t = overview.data?.total
   const enabled = sites.data?.filter((s) => s.data.enabled) ?? []
   const certProblems = certs.data?.filter((c) => certTone(c) !== 'ok').length ?? 0
@@ -111,13 +109,55 @@ export default function Dashboard() {
   const expiring = certs.data?.filter((c) => certTone(c) === 'warn') ?? []
   const todo: Todo[] = [
     ...(engine.data && !engine.data.online ? [{ tone: 'bad' as const, text: 'The engine is not reachable', detail: 'Websites may still be served, but nothing can be published.', to: '/health', action: 'Health' }] : []),
-    ...(down ? [{ tone: 'bad' as const, text: down === 1 ? '1 upstream server is down' : `${down} upstream servers are down`, detail: ups.filter((u) => u.checked && !u.healthy).map((u) => u.url).slice(0, 3).join(', '), to: '/health', action: 'See which' }] : []),
+    ...(down ? [{ tone: 'bad' as const, text: down === 1 ? '1 upstream server is down' : `${down} upstream servers are down`, detail: ups.filter(u => !u.draining && u.checked && !u.healthy).map(u => u.url).slice(0, 3).join(', '), to: '/health?state=down', action: 'View servers' }] : []),
     ...(failedCerts.length ? [{ tone: 'bad' as const, text: failedCerts.length === 1 ? `The certificate for ${failedCerts[0].domains[0]} failed` : `${failedCerts.length} certificates failed`, detail: failedCerts[0].lastError, to: '/certificates', action: 'Certificates' }] : []),
     ...(needsAccount ? [{ tone: 'warn' as const, text: "A website waits for a Let's Encrypt certificate", detail: 'Wabby needs a contact email and your agreement to the terms before it can ask for one.', to: '/certificates?setup=1', action: 'Finish setup' }] : []),
     ...(expiring.length ? [{ tone: 'warn' as const, text: expiring.length === 1 ? `The certificate for ${expiring[0].domains[0]} expires in ${expiring[0].daysLeft} days` : `${expiring.length} certificates expire soon`, to: '/certificates', action: 'Certificates' }] : []),
     ...(unprotected.length ? [{ tone: 'warn' as const, text: unprotected.length === 1 ? `${unprotected[0].name} has no security profile` : `${unprotected.length} websites have no security profile`, detail: unprotected.length === 1 ? 'No firewall, rate limit or bot rule applies to it.' : 'No firewall, rate limit or bot rule applies to them.', to: unprotected.length === 1 ? `/sites/${unprotected[0].id}` : '/security', action: 'Review' }] : []),
   ]
 
+  if (sites.data?.length === 0 && canWrite) {
+    return (
+      <>
+        <PageHeader title="Dashboard" description="Get your first website online." />
+        <Attention items={todo} />
+        <div className="w-hero relative mb-6 overflow-hidden rounded-window shadow-card">
+          <div className="relative z-10 max-w-[60%] p-9">
+            <div className="mb-4 text-[12px] font-bold tracking-widest text-blue-200">GETTING STARTED</div>
+            <h2 className="display text-[29px] font-bold">Create your first website</h2>
+            <p className="mt-3 mb-6 max-w-md leading-6 text-zinc-300">Serve files, host a PHP website or connect a domain to an app. You can review every change before it goes live.</p>
+            <div className="flex flex-wrap items-center gap-5">
+              <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton>
+              <Link to="/routes/new" className="flex items-center gap-2 font-semibold hover:underline"><Waypoints size={16} />New reverse proxy</Link>
+            </div>
+          </div>
+          <div className="w-grid absolute inset-y-0 right-0 flex w-[39%] items-center justify-center" aria-hidden>
+            <svg viewBox="0 0 330 198" className="w-full max-w-[355px]" fill="none" stroke="#89bcff" strokeWidth="1.7">
+              <path d="M64 98H142M181 98H218V39H262M218 98H262M218 98V157H262" strokeDasharray="4 4" />
+              <g transform="translate(48 98)"><circle r="28" fill="#16396c"/><circle r="17"/><ellipse rx="8" ry="17"/><path d="M-17 0H17"/></g>
+              <rect x="119" y="63" width="70" height="70" rx="19" fill="#2868e8" stroke="#8ebfff"/>
+              <path d="M135 84L145 112L154 94L163 112L173 84" stroke="white" strokeWidth="6" strokeLinejoin="round"/>
+              {[39,98,157].map(y => <g key={y} transform={'translate(255 '+y+')'}><rect x="0" y="-15" width="54" height="30" rx="7" fill="#16396c"/><circle cx="12" r="3" fill="#58ebc6" stroke="none"/><path d="M24 0H44"/></g>)}
+            </svg>
+          </div>
+        </div>
+        <div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">Setup guide</h2><Link className="flex items-center gap-2 font-medium text-primary-ink" to="/setup">Full checklist <ArrowRight size={15}/></Link></div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {[
+            { icon: Globe, title: 'Choose a destination', text: 'Connect your domain to a folder or an upstream app.', to: '/sites/new' },
+            { icon: Lock, title: 'Configure HTTPS', text: 'Manage certificates for public or internal domains.', to: '/certificates' },
+            { icon: ShieldCheck, title: 'Review protection', text: 'Compare security profiles before assigning one.', to: '/security/policies' },
+          ].map(({icon: Icon, title, text, to}) => (
+            <Link key={to} to={to} className="group rounded-card border border-line bg-surface p-5 shadow-card hover:border-primary">
+              <div className="mb-4 flex items-center justify-between text-primary-ink"><CategoryIcon icon={Icon} variant="metric" /><ArrowRight size={16} className="transition-transform group-hover:translate-x-1"/></div>
+              <h3 className="font-semibold">{title}</h3><p className="mt-2 text-[13px] leading-5 text-muted">{text}</p>
+            </Link>
+          ))}
+        </div>
+        <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-4"><Cpu size={18} className="text-muted"/>Engine <Badge tone={engine.data?.online ? 'ok' : 'muted'}>{engine.data?.online ? 'Online' : engine.isLoading ? 'Checking' : 'Offline'}</Badge><Link className="ml-auto text-primary-ink" to="/health">Health checks →</Link></div>
+      </>
+    )
+  }
   return (
     <>
       <PageHeader
@@ -138,11 +178,40 @@ export default function Dashboard() {
           { to: '/analytics', icon: BarChart3, title: 'Requests', value: t ? fmtCompact(t.requests) : '—', hint: overview.data ? <Trend now={t!.requests} before={overview.data.previous.requests} /> : undefined, spark: lastHours('requests'), hue: 'primary' },
           { to: '/certificates', icon: Lock, title: 'Certificates', value: certs.data ? certs.data.length : '—', tone: certProblems ? 'warn' : certs.data?.length ? 'ok' : undefined, hint: certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined },
           { to: '/security', icon: ShieldCheck, title: 'Blocked', value: t ? fmtCompact(t.blocked) : '—', hint: overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined, spark: lastHours('blocked'), hue: 'bad' },
-          { to: '/sites', icon: Globe, title: 'Websites', value: sites.data ? enabled.length : '—', hint: sites.data ? `${sites.data.length - enabled.length} disabled` : undefined },
-          { to: '/health', icon: Server, title: 'Upstreams', value: st ? `${ups.length - down} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : 'All reachable') : 'Engine offline' },
+          { to: '/sites', icon: Globe, title: 'Websites', value: sites.data ? sites.data.length : '—', hint: sites.data ? `${enabled.length} enabled · ${enabled.filter(s => s.data.maintenance?.enabled).length} maintenance` : undefined },
+          { to: '/health', icon: Server, title: 'Upstreams', value: st ? `${healthy} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length && healthy === ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : healthy === ups.length ? 'All reachable' : 'Unchecked or draining') : 'Engine offline' },
           { to: '/analytics', icon: Send, title: 'Data sent', value: t ? fmtBytes(t.bytesOut) : '—', hint: t ? `${fmtCompact(t.visitors)} visitor${t.visitors === 1 ? '' : 's'} (estimate)` : undefined, spark: lastHours('bytesOut'), hue: 'accent' },
         ]}
       />
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Card title="Websites" icon={Globe} pad={false} actions={<Link to="/sites" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">All websites <ArrowRight size={14} aria-hidden /></Link>}>
+          <Load q={sites}>
+            {(rows) => (
+              <DataTable
+                rows={rows}
+                pageSize={10}
+                search={rows.length > 10 ? r => [r.name,...r.data.domains].join(" ") : undefined}
+                rowKey={(r) => r.id}
+                empty={<p className="p-6 text-center text-muted">No websites yet.</p>}
+                columns={[
+                  { key: 'name', header: 'Website', sort: r => r.name, cell: (r) => <Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },
+                  { key: 'domain', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span>, hideBelow: 'md' },
+                  { key: 'req', header: 'Requests (24 h)', align: 'right', sort: r => perSite.get(r.id)?.requests ?? 0, cell: r => <Link className="text-primary-ink hover:underline" to={'/analytics?site=' + encodeURIComponent(r.id)}>{fmtNum(perSite.get(r.id)?.requests ?? 0)}</Link> },
+                  { key: 'status', header: 'State', cell: (r) => (r.data.enabled && r.data.maintenance?.enabled ? <Badge tone="warn">Maintenance</Badge> : r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
+                ]}
+              />
+            )}
+          </Load>
+        </Card>
+        <Card title="Security, last 24 hours" icon={ShieldCheck} actions={<Link to="/security" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">Shield <ArrowRight size={14} aria-hidden /></Link>}>
+          <Load q={security}>
+            {(s) => (s.total === 0 ? <p className="py-6 text-center text-muted">No security events. Either nothing suspicious came in, or no website has a security profile yet.</p> : (
+              <Donut label="events" parts={s.types.slice(0, 5).map((x, i) => ({ name: eventTypeLabel[x.key] ?? x.key, value: x.count, color: (['bad', 'warn', 'primary', 'accent', 'violet'] as const)[i] }))} />
+            ))}
+          </Load>
+        </Card>
+      </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card title="Traffic, last 24 hours" icon={BarChart3} actions={<Link to="/analytics" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">Insights <ArrowRight size={14} aria-hidden /></Link>}>
@@ -177,33 +246,6 @@ export default function Dashboard() {
           ) : engine.isLoading ? <p className="text-muted">Loading…</p> : (
             <div className="space-y-2"><Badge tone="bad">Offline</Badge><p className="text-muted">{engine.data?.message ?? 'The engine is not reachable.'}</p></div>
           )}
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card title="Websites" icon={Globe} pad={false} actions={<Link to="/sites" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">All websites <ArrowRight size={14} aria-hidden /></Link>}>
-          <Load q={sites}>
-            {(rows) => (
-              <DataTable
-                rows={rows.slice(0, 8)}
-                rowKey={(r) => r.id}
-                empty={<p className="p-6 text-center text-muted">No websites yet.</p>}
-                columns={[
-                  { key: 'name', header: 'Website', cell: (r) => <Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },
-                  { key: 'domain', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span>, hideBelow: 'md' },
-                  { key: 'req', header: 'Requests (24 h)', align: 'right', cell: (r) => fmtNum(perSite.get(r.id)?.requests ?? 0) },
-                  { key: 'status', header: 'State', cell: (r) => (r.data.enabled ? <Badge tone="ok">Enabled</Badge> : <Badge tone="muted">Disabled</Badge>) },
-                ]}
-              />
-            )}
-          </Load>
-        </Card>
-        <Card title="Security, last 24 hours" icon={ShieldCheck} actions={<Link to="/security" className="flex items-center gap-1 text-[13px] text-primary-ink hover:underline">Shield <ArrowRight size={14} aria-hidden /></Link>}>
-          <Load q={security}>
-            {(s) => (s.total === 0 ? <p className="py-6 text-center text-muted">No security events. Either nothing suspicious came in, or no website has a security profile yet.</p> : (
-              <Donut label="events" parts={s.types.slice(0, 5).map((x, i) => ({ name: eventTypeLabel[x.key] ?? x.key, value: x.count, color: (['bad', 'warn', 'primary', 'accent', 'violet'] as const)[i] }))} />
-            ))}
-          </Load>
         </Card>
       </div>
 

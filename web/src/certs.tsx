@@ -199,12 +199,10 @@ export function ChallengeChoice({ value, onChange, wildcard }: { value: string; 
   useEffect(() => {
     if (wildcard && value !== 'dns-01') onChange('dns-01')
   }, [wildcard, value]) // eslint-disable-line
-  return (
-    <div>
-      <Choice label="How Let's Encrypt checks that the domain is yours" value={(value || 'http-01') as 'http-01' | 'tls-alpn-01' | 'dns-01'} onChange={onChange} columns={3} options={challenges.map((c) => ({ ...c, disabled: wildcard && c.value !== 'dns-01' }))} />
-      {wildcard ? <p className="mt-1.5 text-[12px] text-muted">A wildcard such as *.example.com can only be checked through DNS.</p> : null}
-    </div>
-  )
+  if (wildcard) return <Notice tone="info">Wildcard domains require DNS verification. Choose the provider that manages your domain.</Notice>
+  return <SelectField label="Domain verification" value={value || 'http-01'} onChange={onChange}
+    options={challenges.map(c => ({ value: c.value, label: c.title, hint: c.text }))}
+    hint={challenges.find(c => c.value === (value || 'http-01'))?.text} />
 }
 
 // ---- request a certificate: one window from the domain to the result ----
@@ -346,16 +344,13 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
   }, [suggest, have, certMode, onChange])
   return (
     <>
-      <Choice
-        label="Certificate"
-        value={certMode as 'auto' | 'internal' | 'manual'}
-        onChange={(v) => onChange({ certMode: v })}
+      <SelectField label="Certificate source" value={certMode} onChange={(v) => onChange({ certMode: v })}
         options={[
-          { value: 'auto', title: "Let's Encrypt", text: 'Free public certificate, requested and renewed by Wabby.' },
-          { value: 'internal', title: 'Internal CA', text: 'For names only reachable on your own network. Devices must trust the Wabby CA.' },
-          { value: 'manual', title: 'An existing certificate', text: 'One you requested or imported under Certificates. Wabby picks it by domain name.' },
+          { value: 'auto', label: "Let's Encrypt", hint: 'Wabby requests and renews a public certificate.' },
+          { value: 'internal', label: 'Internal CA', hint: 'For private networks. Devices must trust the Wabby CA.' },
+          { value: 'manual', label: 'Existing certificate', hint: 'Match a certificate by domain name.' },
         ]}
-        columns={3}
+        hint={certMode === 'internal' ? 'Devices must trust the Wabby CA.' : undefined}
       />
       {certMode === 'manual' && have ? <Notice tone="ok">Wabby will use the certificate {haveNames}. Nothing new is requested.</Notice> : null}
       {certMode === 'manual' && !have && certs.data && domains.some((d) => d.trim()) ? <Notice tone="warn">No valid certificate under Certificates covers every domain of this website yet. Request or import one there, or visitors see a certificate warning.</Notice> : null}
@@ -367,7 +362,7 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
           <AccountSetupCard />
         </>
       ) : null}
-      {certMode === 'auto' || certMode === 'internal' ? <SelectField label="Key type" name="keyType" value={keyType || 'ec256'} onChange={(v) => onChange({ keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} className="max-w-sm" /> : null}
+      {certMode === 'auto' || certMode === 'internal' ? <details><summary>Advanced certificate settings</summary><SelectField label="Key type" name="keyType" value={keyType || 'ec256'} onChange={(v) => onChange({ keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} className="max-w-sm" /></details> : null}
     </>
   )
 }

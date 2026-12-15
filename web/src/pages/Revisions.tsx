@@ -56,12 +56,15 @@ export default function Revisions() {
           {(rows) => (
             <DataTable<Revision>
               rows={rows}
+              searchHint="Search revision, author or comment"
+              search={r => [r.name,r.author,r.comment].join(' ')}
+              filters={{ 'All authors': r => r.author, 'All results': r => r.status === 'failed' ? 'Refused' : r.status !== 'applied' ? 'Waiting' : r.warnings?.length ? 'Warnings' : 'Applied' }}
               rowKey={(r) => r.id}
               empty={<EmptyState icon={History} title="Nothing has been published yet">Create a website and use “Review & publish”.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Revision', cell: (r) => <span className="flex items-center gap-2 font-medium tnum">{r.name}{r.active ? <Badge tone="ok">Live</Badge> : null}</span>, width: '140px' },
-                { key: 'when', header: 'Published', cell: (r) => <span title={utc(r.createdAt)}>{fmtDate(r.createdAt)}</span> },
-                { key: 'by', header: 'By', cell: (r) => r.author, hideBelow: 'md' },
+                { key: 'name', header: 'Revision', sort: r => r.name, cell: (r) => <span className="flex items-center gap-2 font-medium tnum">{r.name}{r.active ? <Badge tone="ok">Live</Badge> : null}</span>, width: '140px' },
+                { key: 'when', header: 'Published', sort: r => r.createdAt, cell: (r) => <span title={utc(r.createdAt)}>{fmtDate(r.createdAt)}</span> },
+                { key: 'by', header: 'By', sort: r => r.author, cell: (r) => r.author, hideBelow: 'md' },
                 { key: 'comment', header: 'Comment', cell: (r) => r.comment || <span className="text-muted">—</span> },
                 { key: 'state', header: 'Result', cell: (r) => (r.status === 'applied' ? <Badge tone={r.warnings?.length ? 'warn' : 'ok'} title={r.warnings?.join('\n')}>{r.warnings?.length ? `Applied, ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}` : 'Applied'}</Badge> : r.status === 'failed' ? <Badge tone="bad" title={r.error}>Refused by the engine</Badge> : <Badge tone="info">Waiting for the engine</Badge>) },
                 {
@@ -77,7 +80,7 @@ export default function Revisions() {
           )}
         </Load>
       </Card>
-      <Dialog open={!!compare} onClose={() => setCompare(null)} title={compare?.title ?? ''} width={860} footer={<Button onClick={() => setCompare(null)}>Close</Button>}>
+      <Dialog drawer open={!!compare} onClose={() => setCompare(null)} title={compare?.title ?? ''} width={860} footer={<Button onClick={() => setCompare(null)}>Close</Button>}>
         <Load q={diff}>{(d) => (d.length === 0 ? <p className="py-6 text-center text-muted">No differences.</p> : <DiffList entries={d} />)}</Load>
       </Dialog>
       <ConfirmDialog open={!!back} onClose={() => setBack(null)} danger={false} confirmLabel="Roll back" title={`Roll back to ${back?.name}?`} busy={rollback.isPending} error={rollback.error} onConfirm={() => back && rollback.mutate(back)}>

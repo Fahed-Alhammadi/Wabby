@@ -236,7 +236,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.8.1`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.9.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -266,7 +266,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 | ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Sign-in page with the passkey button](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.8.1 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 0.9.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 

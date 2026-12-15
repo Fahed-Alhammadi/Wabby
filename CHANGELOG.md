@@ -12,6 +12,8 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 0.9.0 (2026-12-15)
+
 **A calmer console, and a header per CDN.** Nothing to do before updating.
 
 - New, Settings, Engine and network: "CDNs with a header of their own". When websites on one server sit behind

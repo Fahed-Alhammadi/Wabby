@@ -108,10 +108,6 @@ var migrations = []string{
 	UPDATE users SET
 		first_name = CASE WHEN instr(name, ' ') > 0 THEN substr(name, 1, instr(name, ' ') - 1) ELSE name END,
 		last_name = CASE WHEN instr(name, ' ') > 0 THEN trim(substr(name, instr(name, ' ') + 1)) ELSE '' END;`,
-	// Git deploy was removed: its settings (with a sealed token and webhook secret) leave the
-	// websites, and the list of handled webhook deliveries goes.
-	`UPDATE resources SET data = json_remove(data, '$.deploy') WHERE kind = 'site' AND json_extract(data, '$.deploy') IS NOT NULL;
-	DROP TABLE IF EXISTS webhook_deliveries;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

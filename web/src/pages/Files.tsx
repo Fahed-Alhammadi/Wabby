@@ -4,6 +4,7 @@ import { FolderOpen } from 'lucide-react'
 import type { Res, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { SiteFiles } from '../parts'
+import { GitDeploy } from '../gitDeploy'
 import { Card, EmptyState, LinkButton, Load, PageHeader, Select } from '../ui'
 
 export default function Files() {
@@ -13,7 +14,7 @@ export default function Files() {
   const siteId = params.get('site') ?? ''
   // Only websites that serve files have a folder. A website that only passes requests to an app has none.
   const servesFiles = (s: Res<Site>) => s.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed'))
-  const withFiles = (sites.data ?? []).filter(servesFiles)
+  const withFiles = (sites.data ?? []).filter((s) => servesFiles(s) || !!s.data.deploy)
   const site = withFiles.find((s) => s.id === siteId)
   useEffect(() => {
     if (sites.data && !site && withFiles.length) setParams({ site: withFiles[0].id }, { replace: true })
@@ -39,6 +40,7 @@ export default function Files() {
               <p className="mb-3 text-[13px] text-muted">No route of <Link className="text-primary-ink hover:underline" to={`/sites/${site.id}#routes`}>{site.name}</Link> serves this folder at the moment, so these files are not visible to visitors.</p>
             ) : null}
             <SiteFiles key={site.id} siteId={site.id} />
+            <GitDeploy key={site.id + site.version} site={site} />
           </>
         ) : null}
       </Load>

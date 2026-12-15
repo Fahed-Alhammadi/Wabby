@@ -8,6 +8,7 @@ import { TrafficChart } from '../charts'
 import { useAuth, useOne, useSave } from '../data'
 import { clone, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
 import { CertFields } from '../certs'
+import { GitDeploy } from '../gitDeploy'
 import { RouteFields, SiteFiles, SiteErrorPageFields, TLSFields, blankRoute, describeRoute, useLookups } from '../parts'
 import {
   Button, Card, Choice, Code, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, KeyValueField, ListField, Load,
@@ -32,7 +33,7 @@ function Inner({ site }: { site: Res<Site> }) {
   const toast = useToast()
   const save = useSave<Site>('sites')
   const hash = loc.hash.slice(1)
-  // #releases and #deploy are old links: versions are part of Files now, and Git deploy is gone.
+  // #releases and #deploy are old links: versions and Git deploy are part of Files now.
   const tab: Tab = hash === 'releases' || hash === 'deploy' ? 'files' : (['overview','settings','routes','https','security','files','logs'] as string[]).includes(hash) ? hash as Tab : 'overview'
   const setTab = (next: Tab) => navigate({ hash: next }, { replace: true })
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
@@ -81,7 +82,7 @@ function Inner({ site }: { site: Res<Site> }) {
       {dirty && !formTabs.includes(tab) && <div className="mb-4"><Notice tone="warn">You have unsaved changes. Return to Configuration or Security to save them before changing routes or leaving this website.</Notice></div>}
       {shown === 'overview' ? <Overview site={site} /> : null}
       {shown === 'routes' ? <Routes site={site} /> : null}
-      {shown === 'files' ? <SiteFiles siteId={site.id} /> : null}
+      {shown === 'files' ? <><SiteFiles siteId={site.id} /><GitDeploy key={site.id + site.version} site={site} /></> : null}
       {tab === 'logs' ? <SiteLogs siteId={site.id} /> : null}
       {formTabs.includes(tab) ? (
         <FormErrors error={save.error}>

@@ -281,6 +281,7 @@ func (m *Manager) housekeeping(ctx context.Context) {
 	m.db.ExecContext(ctx, "DELETE FROM jobs WHERE created_at < ?", cut(30))
 	m.db.ExecContext(ctx, "DELETE FROM notifications WHERE time < ?", cut(90))
 	m.db.ExecContext(ctx, "DELETE FROM deliveries WHERE time < ?", cut(30))
+	m.db.ExecContext(ctx, "DELETE FROM webhook_deliveries WHERE time < ?", cut(7))
 	m.insights.ExecContext(ctx, "DELETE FROM stats_minute WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.MinuteDays).Unix())
 	m.insights.ExecContext(ctx, "DELETE FROM stats_hour WHERE ts < ?", time.Now().AddDate(0, 0, -st.Retention.HourDays).Unix())
 	m.insights.ExecContext(ctx, "DELETE FROM events WHERE time < ?", time.Now().AddDate(0, 0, -st.Retention.EventDays).Unix())

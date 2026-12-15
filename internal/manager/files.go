@@ -3,6 +3,10 @@ package manager
 import (
 	"archive/zip"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,12 +16,14 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -138,7 +144,7 @@ func (m *Manager) removeUnusedSiteFolders(ctx context.Context) {
 	}
 	for _, r := range draft {
 		var s SiteRes
-		if json.Unmarshal(r.Data, &s) != nil || siteUsesFiles(r.Data) || inUse[r.ID] {
+		if json.Unmarshal(r.Data, &s) != nil || s.Deploy != nil || siteUsesFiles(r.Data) || inUse[r.ID] {
 			continue
 		}
 		dir := m.siteDir(r.ID)
@@ -687,6 +693,81 @@ func (m *Manager) fileRoutes() {
 		c.audit("release.delete", kindSite, id, fmt.Sprintf("release %d", n), "Release deleted")
 		return c.noContent()
 	})
+
+	m.route("GET", "/sites/{id}/deploy", roleOperator, "Deployments", "Git settings and the webhook address of a site", func(c *ctx) error {
+		s, err := loadRes[SiteRes](m, c.r.Context(), kindSite, c.param("id"))
+		if err != nil {
+			return errMissing
+		}
+		if s.Deploy == nil {
+			return c.ok(map[string]any{"configured": false})
+		}
+		secret, _ := m.unseal(s.Deploy.WebhookSecret)
+		_, gitErr := exec.LookPath("git")
+		return c.ok(map[string]any{"configured": true, "repo": s.Deploy.Repo, "branch": s.Deploy.Branch, "subdir": s.Deploy.Subdir,
+			"webhookPath": "/api/v1/hooks/deploy/" + s.ID, "webhookSecret": secret, "gitAvailable": gitErr == nil})
+	})
+	m.route("POST", "/sites/{id}/deploy", roleOperator, "Deployments", "Fetch the repository now and create a release", func(c *ctx) error {
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		job, ae := m.startDeploy(c.r.Context(), c.param("id"), c.actor())
+		if ae != nil {
+			return ae
+		}
+		c.audit("deploy.start", kindSite, c.param("id"), "", "Deployment started")
+		return c.json(202, job)
+	})
+	// The webhook is public by nature: the forge calls it. It is protected by the per-site
+	// secret, and the same delivery is accepted only once.
+	m.route("POST", "/hooks/deploy/{id}", rolePublic, "Deployments", "Webhook for GitHub, GitLab, Gitea or Forgejo", func(c *ctx) error {
+		rctx := c.r.Context()
+		body, err := c.readBody(5 << 20)
+		if err != nil {
+			return errBad("The request is too large.")
+		}
+		s, err := loadRes[SiteRes](m, rctx, kindSite, c.param("id"))
+		if err != nil || s.Deploy == nil {
+			return errMissing
+		}
+		secret, _ := m.unseal(s.Deploy.WebhookSecret)
+		ok := false
+		if sig := c.r.Header.Get("X-Hub-Signature-256"); sig != "" && secret != "" {
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(body)
+			ok = hmac.Equal([]byte(sig), []byte("sha256="+hex.EncodeToString(mac.Sum(nil))))
+		} else if tok := c.r.Header.Get("X-Gitlab-Token"); tok != "" && secret != "" {
+			ok = constEq(tok, secret)
+		}
+		if !ok {
+			m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "denied", "Webhook with a wrong or missing signature")
+			return &apiError{Status: 401, Code: "unauthorized", Message: "The signature is not valid."}
+		}
+		// Only a push to the branch Wabby deploys starts a deployment. A CI workflow that builds
+		// main and pushes the result to a deploy branch sends two pushes; the first one is not ours.
+		if ev := c.r.Header.Get("X-GitHub-Event"); ev == "ping" {
+			return c.json(200, map[string]any{"status": "Wabby received the test delivery."})
+		}
+		var push struct {
+			Ref string `json:"ref"`
+		}
+		if json.Unmarshal(body, &push) == nil && push.Ref != "" && push.Ref != "refs/heads/"+s.Deploy.Branch {
+			return c.json(200, map[string]any{"status": "Ignored: a push to " + strings.TrimPrefix(push.Ref, "refs/heads/") + ", not to " + s.Deploy.Branch + "."})
+		}
+		// A delivery is recognised by its content, not by the delivery id header: that header is
+		// outside the signature, so a captured request could be sent again under a new id.
+		sum := sha256.Sum256(body)
+		if _, err := m.db.ExecContext(rctx, "INSERT INTO webhook_deliveries (id, site_id, time) VALUES (?, ?, ?)",
+			s.ID+":"+hex.EncodeToString(sum[:]), s.ID, now()); isUnique(err) {
+			return c.json(200, map[string]any{"status": "This delivery was already handled."})
+		}
+		job, ae := m.startDeploy(rctx, s.ID, "webhook")
+		if ae != nil {
+			return ae
+		}
+		m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "ok", "Deployment started by webhook")
+		return c.json(202, map[string]any{"job": job.ID})
+	})
 }
 
 func pathErr(err error) string {
@@ -914,3 +995,96 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// startDeploy fetches a site's repository and turns it into a release. Nothing from the
+// repository is executed: no hooks, no build step, no submodules.
+func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job, *apiError) {
+	s, err := loadRes[SiteRes](m, ctx, kindSite, siteID)
+	if err != nil {
+		return nil, errMissing
+	}
+	if s.Deploy == nil {
+		return nil, errConflict("This site has no repository configured.")
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		return nil, errUnavailable("Git is not installed in the console, so repositories cannot be fetched.")
+	}
+	var busy int
+	m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE kind = 'deploy.git' AND status = 'running' AND target_id = ?", siteID).Scan(&busy)
+	if busy > 0 {
+		return nil, errConflict("A deployment of this site is already running.")
+	}
+	dep := *s.Deploy
+	token, _ := m.unseal(dep.Token)
+	job, err := m.startJob("deploy.git", siteID, author, "", func(ctx context.Context, j *jobRun) error {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		work, err := os.MkdirTemp(filepath.Join(m.opt.DataDir, "tmp"), "git-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(work)
+		j.logf("Fetching %s (branch %s)", dep.Repo, dep.Branch)
+		j.progress(10, "Fetching the repository")
+		args := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "core.symlinks=false",
+			"-c", "core.hooksPath=/dev/null", "-c", "credential.helper="}
+		if m.opt.GitTestCA != "" {
+			args = append(args, "-c", "http.sslCAInfo="+m.opt.GitTestCA)
+		}
+		args = append(args, "clone", "--depth", "1", "--single-branch", "--no-tags",
+			"--no-recurse-submodules", "--branch", dep.Branch, "--", dep.Repo, filepath.Join(work, "repo"))
+		cmd := exec.CommandContext(ctx, gitPath, args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_ASKPASS=/bin/false", "LC_ALL=C"}
+		if token != "" {
+			// The token travels in the environment, not on the command line, so it does not
+			// show up in the process list or in the job log.
+			cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
+				"GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := string(out)
+			if token != "" {
+				msg = strings.ReplaceAll(msg, token, "***")
+			}
+			j.logf("%s", truncate(strings.TrimSpace(msg), 2000))
+			return errors.New("the repository could not be fetched; the job log has git's answer")
+		}
+		rev, _ := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "rev-parse", "--short", "HEAD").Output()
+		commit := strings.TrimSpace(string(rev))
+		// With core.symlinks=false git writes a link as a small text file holding its target.
+		// Such a file is not content: leave links out of the release altogether.
+		if ls, err := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "ls-files", "-s", "-z").Output(); err == nil {
+			for _, entry := range strings.Split(string(ls), "\x00") {
+				meta, name, ok := strings.Cut(entry, "\t")
+				if ok && strings.HasPrefix(meta, "120000 ") && filepath.IsLocal(name) {
+					os.Remove(filepath.Join(work, "repo", filepath.FromSlash(name)))
+				}
+			}
+		}
+		src := filepath.Join(work, "repo", filepath.FromSlash(dep.Subdir))
+		if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
+			return fmt.Errorf("the folder %q does not exist in the repository", dep.Subdir)
+		}
+		j.progress(60, "Creating the release")
+		n, err := m.newRelease(ctx, siteID, author, "Commit "+commit, "git", func(dst string) error { return copyTree(src, dst) })
+		if err != nil {
+			return err
+		}
+		j.logf("Release %d created from commit %s", n, commit)
+		if dep.AutoActivate {
+			j.progress(90, "Making the release live")
+			if err := m.activateRelease(ctx, siteID, n); err != nil {
+				return fmt.Errorf("release %d was created but could not be made live: %v", n, err)
+			}
+			j.logf("Release %d is live", n)
+		}
+		m.notify(ctx, "info", "deploy", fmt.Sprintf("%s deployed (release %d)", s.Name, n), "Commit "+commit, "")
+		return nil
+	})
+	if err != nil {
+		return nil, &apiError{Status: 500, Code: "internal", Message: "The deployment could not be started."}
+	}
+	return job, nil
+}

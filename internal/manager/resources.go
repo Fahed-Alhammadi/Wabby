@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -58,6 +59,7 @@ type SiteRes struct {
 	ErrorPage           *config.ErrorPage   `json:"errorPage,omitempty"`
 	Own                 *SiteOwn            `json:"own,omitempty"`
 	Notes               string              `json:"notes"`
+	Deploy              *DeployRes          `json:"deploy,omitempty"`
 }
 
 // SiteOwn says for which choices a website goes its own way. Where a field is false the
@@ -93,6 +95,16 @@ func (s *SiteRes) effective(d SiteDefaults) (config.SiteTLS, *config.ErrorPage) 
 		page = d.ErrorPage
 	}
 	return tls, page
+}
+
+// DeployRes connects a site to a Git repository that holds its ready-to-serve files.
+type DeployRes struct {
+	Repo          string `json:"repo"`
+	Branch        string `json:"branch"`
+	Subdir        string `json:"subdir"`
+	Token         string `json:"token"`
+	WebhookSecret string `json:"webhookSecret"`
+	AutoActivate  bool   `json:"autoActivate"`
 }
 
 // RedirectRes sends whole domains somewhere else.
@@ -190,7 +202,7 @@ type kindDef struct {
 }
 
 var kinds = []kindDef{
-	{kindSite, "sites", "Site", true, []string{"deploy.token", "deploy.webhookSecret"}}, // Git deploy was removed; kept so an old copy is never shown
+	{kindSite, "sites", "Site", true, []string{"deploy.token", "deploy.webhookSecret"}},
 	{kindRedirect, "redirects", "Redirect", true, nil},
 	{kindPool, "pools", "Upstream pool", true, []string{"tls.clientKeyPem"}},
 	{kindStream, "streams", "Stream", true, nil},
@@ -485,6 +497,27 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		}
 		if s.Routes == nil {
 			s.Routes = []config.Route{}
+		}
+		if d := s.Deploy; d != nil {
+			d.Repo = strings.TrimSpace(d.Repo)
+			if d.Repo == "" {
+				s.Deploy = nil
+			} else {
+				u, err := url.Parse(d.Repo)
+				if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+					f = append(f, fe("deploy.repo", "Enter an https:// repository address without a username or password in it."))
+				}
+				if d.Branch == "" {
+					d.Branch = "main"
+				}
+				if !safeRef(d.Branch) {
+					f = append(f, fe("deploy.branch", "This branch name is not allowed."))
+				}
+				d.Subdir = strings.Trim(filepath.ToSlash(filepath.Clean("/"+d.Subdir)), "/")
+				if d.WebhookSecret == "" {
+					d.WebhookSecret = m.seal(randomToken(24))
+				}
+			}
 		}
 		name, v = s.Name, &s
 	case kindRedirect:

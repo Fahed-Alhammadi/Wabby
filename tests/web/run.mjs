@@ -313,11 +313,17 @@ step('a website has file tabs, a reverse proxy does not', async () => {
   await page.getByRole('button', { name: 'Upload folder' }).waitFor()
   // The folder on the server carries the website's name.
   await page.getByText('sites/shop', { exact: true }).waitFor()
-  // Versions sit under the files, in the same view; Git deploy is gone.
+  // Versions and Git deploy sit under the files, in the same view.
   await page.getByRole('heading', { name: 'Versions' }).waitFor()
   await page.getByRole('button', { name: 'Save a copy of the live site' }).click()
   await page.getByText(/Version \d+ saved/).waitFor()
-  check(!(await page.getByRole('radio', { name: 'Git deploy' }).count()), 'Git deploy is still offered')
+  await page.getByRole('heading', { name: 'Git deploy' }).waitFor()
+  await page.getByLabel('Repository address').fill('https://example.com/shop.git')
+  await page.getByLabel('Folder in the repository').fill('dist')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Git settings saved.').waitFor()
+  await page.getByRole('button', { name: 'Deploy now' }).waitFor()
+  await page.getByText(/\/api\/v1\/hooks\/deploy\//).first().waitFor()
   await page.goto(page.url().replace(/#.*$/, '') + '#deploy')
   await page.getByRole('heading', { name: 'Versions' }).waitFor()
 

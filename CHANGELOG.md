@@ -12,20 +12,16 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-**Before you update:** Git deploy is gone. A website that was deployed from a Git repository keeps
-its files and versions and goes on serving the live one, but pushes no longer reach it. Upload a
-ZIP as a new version instead, by hand or from a script with an API token. Remove the Wabby webhook
-from the repository; it now answers "not found".
-
 - **Files and versions in one place.** A website's Files tab shows its files, and below them its
   versions (until now "Releases", a tab of its own). Changes to the files are live at once, as before;
-  a version is a complete copy of the site you upload as a ZIP or save before a big change, and make
-  live or go back to in one step. Old links to `#releases` open the Files tab.
-- **Git deploy and the Deployments page are removed.** Wabby is a gateway: it serves and protects
-  websites, and leaves building and fetching them to the tools made for it. The image no longer
-  contains `git`, so Wabby starts no other programs at all. On update, the Git settings of every
-  website (with the repository token and webhook secret) are deleted from the database. Sending a
-  ZIP with an API token (`POST /api/v1/sites/{id}/releases?activate=1`) still works for scripts.
+  a version is a complete copy of the site you upload as a ZIP, save before a big change, or get from
+  Git deploy, and make live or go back to in one step. Old links to `#releases` and `#deploy` open the
+  Files tab.
+- **The Deployments page is gone.** Git deploy is now a card in each website's Files tab, under
+  Versions, since every deploy makes a new version. It works as before.
+- **Git deploy webhook checks the branch.** A push to another branch is answered "Ignored" and
+  GitHub's test delivery starts nothing. Before, every push started a deployment of the configured
+  branch.
 - **Statuses with icons.** Every status in the console (HTTPS, state, health, certificates, firewall,
   backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
   One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the

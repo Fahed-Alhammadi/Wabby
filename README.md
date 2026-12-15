@@ -71,6 +71,7 @@ to write.
 - PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Edit, upload and delete a website's files in the browser, live at once
 - Versions: upload a whole site as a ZIP, make it live in one step, and go back to an older version just as fast (also from a script, with an API token)
+- Git deploy: fetch a website from a Git repository over HTTPS, by hand or on every push with a webhook; each deploy is a new version
 
 **HTTPS**
 - Certificates from Let's Encrypt (or another ACME service), requested and renewed automatically
@@ -330,7 +331,7 @@ Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
 - **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator and with Chrome's built-in test authenticator, not yet with a phone or a security key.
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
-- **Wabby never builds or fetches a website.** No `npm`, no Git: a site that needs a build is built elsewhere and uploaded as a ZIP. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
+- **Wabby never runs a build** (no `npm install`, no `npm run build`): it would run inside the gateway. Git deploy copies files that are ready to serve, so commit the built folder (for example `dist`), or upload the build as a ZIP. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
 - **One engine.** No clustering or shared state between several engines.
 - **The cache** is not shared between engines. Without the disk level it is empty after a restart.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.

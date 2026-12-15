@@ -66,7 +66,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |
-| File manager, ZIP upload, versions (releases in the API) | tested | `TestSiteFilesAndReleases`, `TestReleaseUploadWithToken`; Git deploy removed, its settings deleted on update: `TestGitDeployRemoved` |
+| File manager, ZIP upload, versions (releases in the API) | tested | `TestSiteFilesAndReleases`, `TestReleaseUploadWithToken` |
+| Git deploy | tested | `TestGitDeploy` against a local HTTPS Git server: fetch with a token, release made live and served, links and files outside the chosen folder left out, token never in the log or the API, webhook signature and repeated delivery, refused addresses and branch names, missing folder. By hand on 13 December 2026 against a public repository. Not tried against a private repository on a real forge. |
 | Certificates: internal CA, import, renewal logic, validation of requests | tested | `TestCertificates` |
 | Certificates: issuing from an ACME service | **works with Let's Encrypt and Cloudflare DNS-01** | On 13 December 2026 a running Wabby 0.2.2 issued a wildcard certificate (a domain and `*.` of it, ECDSA P-384) from the Let's Encrypt production service through DNS-01 at Cloudflare; it shows as valid for 89 days. HTTP-01, TLS-ALPN-01, the other 29 DNS services, renewal near expiry and other ACME services have not been run against the real thing. The request path is covered by tests up to the call into lego. |
 | DNS-01 through a DNS provider (30 types) | **not tested end to end** | `TestDNSProviderTypesBuild` builds every type from the fields the interface asks for (Azure DNS excepted: its setup contacts Azure). `TestDNSProviderFields` covers saving, sealing and hiding the credentials. No type has added a record at the real service. |
@@ -119,7 +120,7 @@ Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
-Listed in the README under Known limitations: no build or Git fetch (by design), clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
+Listed in the README under Known limitations: no build step (by design), clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
 
 ## CI and release
 

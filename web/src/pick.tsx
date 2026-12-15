@@ -62,11 +62,20 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
       if (e.type === 'scroll' && pop.current?.contains(e.target as Node)) return
       close()
     }
+    // The browser's own light dismiss does not fire inside a modal dialog (the editor drawers),
+    // so a press anywhere outside the list and its button closes it here too.
+    const outside = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (pop.current?.contains(t) || button.current?.contains(t)) return
+      close()
+    }
     window.addEventListener('resize', gone)
     window.addEventListener('scroll', gone, true)
+    document.addEventListener('pointerdown', outside, true)
     return () => {
       window.removeEventListener('resize', gone)
       window.removeEventListener('scroll', gone, true)
+      document.removeEventListener('pointerdown', outside, true)
     }
   }, [open])
   useEffect(() => {

@@ -16,6 +16,8 @@ Sections marked **Before you update** need an action from you. Each version also
   backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
   One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the
   Internal CA, an arrow down is a server that is down. Problems also show their words in amber or red.
+- **Fixed: a dropdown list in an editor panel stayed open** after a click elsewhere in the panel
+  (for example Kind when editing a redirect). It now closes like it does on the pages.
 
 ## 0.9.1 (2026-12-15)
 

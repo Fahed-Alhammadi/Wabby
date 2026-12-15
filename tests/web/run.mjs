@@ -35,7 +35,7 @@ async function visitAs(host, path = '/', headers = {}) {
 async function menu(name) {
   const nav = page.getByRole('navigation', { name: 'Main' })
   const link = nav.getByRole('link', { name, exact: true })
-  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', 'Audit log': 'Administration' }[name]
+  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', Redirects: 'Hosting', 'Audit log': 'Administration' }[name]
   if (group && !(await link.isVisible())) await nav.getByRole('button', { name: group, exact: true }).click()
   await link.click()
 }
@@ -235,6 +235,28 @@ step('a certificate request asks for everything in one window', async () => {
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('link', { name: 'DNS providers' }).click()
   await page.getByRole('cell', { name: 'Cloudflare' }).first().waitFor()
+})
+
+step('a dropdown in an editor drawer closes when you click elsewhere', async () => {
+  await menu('Redirects')
+  await page.getByRole('button', { name: 'New redirect' }).first().click()
+  const drawer = page.getByRole('dialog')
+  const kind = drawer.getByRole('combobox', { name: 'Kind' })
+  const list = page.getByRole('listbox')
+  // Open, then click empty space inside the drawer: the list closes and nothing is chosen.
+  await kind.click()
+  await list.waitFor()
+  await drawer.getByRole('heading', { name: 'New redirect' }).click()
+  await list.waitFor({ state: 'hidden' })
+  // Choose an option, open again, click elsewhere: the list closes and keeps the choice.
+  await kind.click()
+  await page.getByRole('option', { name: /^302/ }).click()
+  await kind.click()
+  await list.waitFor()
+  await drawer.getByRole('heading', { name: 'New redirect' }).click({ position: { x: 5, y: 5 } })
+  await list.waitFor({ state: 'hidden' })
+  check((await kind.innerText()).includes('302'), 'the choice was lost')
+  await drawer.getByRole('button', { name: 'Cancel' }).click()
 })
 
 step('a security profile is changed from the list of websites', async () => {

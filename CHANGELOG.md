@@ -48,6 +48,23 @@ Sections marked **Before you update** need an action from you. Each version also
   old behaviour), start a new file at a size, and how many files to keep. With a day limit a
   new file starts every day, so old requests really go. The size and file count moved here from
   Engine and network.
+- **The firewall also looks at app answers.** Security profiles have a new part, App answers, for
+  proxy and PHP routes (files Wabby serves itself are not touched):
+  - *Hide the server software* removes `Server`, `X-AspNet-Version`, `X-AspNetMvc-Version` and
+    `X-Generator`. No delay.
+  - *Hide app error pages* replaces an app's own 500 to 599 answer with Wabby's error answer and the
+    same code, so stack traces and SQL errors never reach visitors. No delay.
+  - *Check answers for data leaks* (off, monitor or block) runs the Core Rule Set's response rules
+    (SQL errors, PHP source, directory listings, Java, IIS and Ruby errors, web shells) over HTML,
+    JSON, XML and text answers up to a limit (1 MB by default). Blocked answers become a 502. Answers
+    are held until checked, so it is off by default. Streams, WebSockets, downloads, partial and
+    non-gzip compressed answers are never held.
+  The Strict profile of a new install has the first two on. Existing installs: turn them on under
+  Security profiles.
+- **Fixed: an update started the engine with no sites.** The saved configuration was checked by
+  encoding it again with the new version; a field added since then changed the bytes, the check
+  failed, and every website answered "not found" until the console sent the configuration again.
+  The check now runs over the bytes as they were saved.
 - **Built by CI: deploy sites that need a build.** Wabby still never runs a build itself (it would run
   inside the gateway). Deployments has a new "Built by CI" card that writes a GitHub Actions workflow
   for the chosen website, build command and folder, in two ways: upload the built ZIP with an API

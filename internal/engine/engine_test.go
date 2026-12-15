@@ -3,7 +3,10 @@ package engine
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -333,48 +336,59 @@ func TestProxyUpgradeAndStreaming(t *testing.T) {
 	})
 	up := httptest.NewServer(mux)
 	defer up.Close()
-	te.apply(snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", up.URL)))
+	// The same again with every response setting on: the answer guard must let an upgrade, a
+	// stream and a large body through as before.
+	for _, guarded := range []bool{false, true} {
+		snap := snapshot("r1", []config.Site{site("p", []string{"p.test"}, proxyRoute("r", "/", "p"))}, pool("p", up.URL))
+		if guarded {
+			prof := config.SecurityProfile{ID: "g", Name: "g", WAF: config.WAF{Mode: "off"}, Bots: config.BotPolicy{Mode: "off"}, Geo: config.GeoPolicy{Mode: "off"},
+				Responses: config.ResponsePolicy{HideServer: true, HideErrors: true, Inspect: "block"}}
+			snap.Profiles = []config.SecurityProfile{prof}
+			snap.Sites[0].ProfileID = "g"
+		}
+		te.apply(snap)
 
-	t.Run("upgrade", func(t *testing.T) {
-		c, err := net.Dial("tcp", te.Addr("http"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer c.Close()
-		c.SetDeadline(time.Now().Add(5 * time.Second))
-		io.WriteString(c, "GET /ws HTTP/1.1\r\nHost: p.test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
-		br := bufio.NewReader(c)
-		resp, err := http.ReadResponse(br, nil)
-		if err != nil || resp.StatusCode != 101 {
-			t.Fatalf("upgrade: %v %v", resp, err)
-		}
-		io.WriteString(c, "hello\n")
-		line, _ := br.ReadString('\n')
-		if line != "echo:hello\n" {
-			t.Fatalf("echo: %q", line)
-		}
-	})
-	t.Run("server-sent events are not buffered", func(t *testing.T) {
-		req, _ := http.NewRequest("GET", "http://p.test/sse", nil)
-		start := time.Now()
-		resp, err := te.client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		br := bufio.NewReader(resp.Body)
-		line, _ := br.ReadString('\n')
-		if line != "data: 0\n" || time.Since(start) > 140*time.Millisecond {
-			t.Fatalf("first event %q after %v: the stream was buffered", line, time.Since(start))
-		}
-	})
-	t.Run("large upload", func(t *testing.T) {
-		const size = 20 << 20
-		resp, body := te.do("POST", "http://p.test/upload", io.LimitReader(zeroReader{}, size))
-		if resp.StatusCode != 200 || body != fmt.Sprint(size) {
-			t.Fatalf("%d %q", resp.StatusCode, body)
-		}
-	})
+		t.Run(fmt.Sprintf("upgrade guarded=%v", guarded), func(t *testing.T) {
+			c, err := net.Dial("tcp", te.Addr("http"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(5 * time.Second))
+			io.WriteString(c, "GET /ws HTTP/1.1\r\nHost: p.test\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+			br := bufio.NewReader(c)
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil || resp.StatusCode != 101 {
+				t.Fatalf("upgrade: %v %v", resp, err)
+			}
+			io.WriteString(c, "hello\n")
+			line, _ := br.ReadString('\n')
+			if line != "echo:hello\n" {
+				t.Fatalf("echo: %q", line)
+			}
+		})
+		t.Run(fmt.Sprintf("server-sent events are not buffered guarded=%v", guarded), func(t *testing.T) {
+			req, _ := http.NewRequest("GET", "http://p.test/sse", nil)
+			start := time.Now()
+			resp, err := te.client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			br := bufio.NewReader(resp.Body)
+			line, _ := br.ReadString('\n')
+			if line != "data: 0\n" || time.Since(start) > 140*time.Millisecond {
+				t.Fatalf("first event %q after %v: the stream was buffered", line, time.Since(start))
+			}
+		})
+		t.Run(fmt.Sprintf("large upload guarded=%v", guarded), func(t *testing.T) {
+			const size = 20 << 20
+			resp, body := te.do("POST", "http://p.test/upload", io.LimitReader(zeroReader{}, size))
+			if resp.StatusCode != 200 || body != fmt.Sprint(size) {
+				t.Fatalf("%d %q", resp.StatusCode, body)
+			}
+		})
+	}
 }
 
 type zeroReader struct{}
@@ -877,8 +891,35 @@ func TestLastGoodSurvivesRestart(t *testing.T) {
 	}
 	te2.Shutdown(context.Background())
 
-	// A damaged file must not be trusted: the engine starts with no sites instead.
+	// A file saved by an older version lacks the fields added since. Its own hash still holds,
+	// so the update must start with the sites.
 	path := filepath.Join(dir, "state", "snapshot.json")
+	var file struct {
+		Hash     string         `json:"hash"`
+		SavedAt  time.Time      `json:"savedAt"`
+		Snapshot map[string]any `json:"snapshot"`
+	}
+	raw, _ := os.ReadFile(path)
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	delete(file.Snapshot["global"].(map[string]any), "http3") // a field newer versions always write
+	older, _ := json.Marshal(file.Snapshot)
+	sum := sha256.Sum256(older)
+	file.Hash = hex.EncodeToString(sum[:])
+	raw, _ = json.Marshal(file)
+	os.WriteFile(path, raw, 0o600)
+	te5 := startTestEngine(t, dir)
+	te5.ca = te.ca
+	if st := te5.Status(); st.Revision != "r7" || !st.LastGoodSaved {
+		t.Fatalf("a file from an older version was not loaded: %+v", st)
+	}
+	if _, body := te5.get("https://a.test/"); body != "A" {
+		t.Fatalf("site after the update: %q", body)
+	}
+	te5.Shutdown(context.Background())
+
+	// A damaged file must not be trusted: the engine starts with no sites instead.
 	b, _ := os.ReadFile(path)
 	os.WriteFile(path, []byte(strings.Replace(string(b), "a.test", "b.test", 1)), 0o600)
 	te3 := startTestEngine(t, dir)

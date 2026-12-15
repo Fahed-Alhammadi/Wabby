@@ -26,6 +26,7 @@ type shieldRT struct {
 type profileRT struct {
 	cfg       *config.SecurityProfile
 	waf       *wafRT
+	resp      *respWAF // nil unless answers are checked
 	botDeny   []string
 	botAllow  []string
 	countries map[string]bool
@@ -68,6 +69,13 @@ func (e *Engine) buildShield(snap *config.Snapshot) (*shieldRT, error) {
 				return nil, fmt.Errorf("security profile %s: %v", pc.Name, err)
 			}
 			p.waf = w
+		}
+		if pc.Responses.Inspect == "detect" || pc.Responses.Inspect == "block" {
+			w, err := buildRespWAF(pc)
+			if err != nil {
+				return nil, fmt.Errorf("security profile %s: %v", pc.Name, err)
+			}
+			p.resp = w
 		}
 		s.profiles[pc.ID] = p
 	}

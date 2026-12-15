@@ -344,16 +344,32 @@ type Sticky struct {
 
 // SecurityProfile bundles the Shield settings a site or route uses.
 type SecurityProfile struct {
-	ID            string       `json:"id"`
-	Name          string       `json:"name"`
-	WAF           WAF          `json:"waf"`
-	RateLimits    []RateLimit  `json:"rateLimits,omitempty"`
-	MaxConnsPerIP int          `json:"maxConnsPerIp,omitempty"`
-	Bots          BotPolicy    `json:"bots"`
-	Geo           GeoPolicy    `json:"geo"`
-	Headers       HeaderPolicy `json:"headers"`
-	AutoBan       *AutoBan     `json:"autoBan,omitempty"`
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	WAF           WAF            `json:"waf"`
+	RateLimits    []RateLimit    `json:"rateLimits,omitempty"`
+	MaxConnsPerIP int            `json:"maxConnsPerIp,omitempty"`
+	Bots          BotPolicy      `json:"bots"`
+	Geo           GeoPolicy      `json:"geo"`
+	Headers       HeaderPolicy   `json:"headers"`
+	AutoBan       *AutoBan       `json:"autoBan,omitempty"`
+	Responses     ResponsePolicy `json:"responses"`
 }
+
+// ResponsePolicy is what Shield does with the answers of apps (proxy and PHP routes).
+type ResponsePolicy struct {
+	// HideServer removes headers that name the server software and its version.
+	HideServer bool `json:"hideServer"`
+	// HideErrors replaces an app's own 5xx answer (stack traces, SQL errors) with Wabby's.
+	HideErrors bool `json:"hideErrors"`
+	// Inspect checks answers for data leaks with the Core Rule Set's response rules:
+	// off, detect or block. Answers are held until they are checked.
+	Inspect           string `json:"inspect,omitempty"`
+	InspectLimitBytes int64  `json:"inspectLimitBytes,omitempty"`
+}
+
+// DefaultInspectLimit is how much of an answer is held and checked when no limit is set.
+const DefaultInspectLimit = 1 << 20
 
 // WAF configures the Coraza web application firewall with the OWASP Core Rule Set.
 type WAF struct {

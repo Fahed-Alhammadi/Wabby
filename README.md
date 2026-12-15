@@ -82,6 +82,7 @@ to write.
 
 **Protect**
 - Web application firewall with the OWASP Core Rule Set (Coraza), in monitor or blocking mode
+- App answers, per security profile: hide the server software headers, replace an app's own server error page (stack traces, SQL errors) with Wabby's, and optionally check answers for data leaks with the rule set's response rules (monitor or block)
 - Rate limits, connection limits, automatic bans
 - IP allow and block lists, country rules (with your own country database), bot and AI-crawler rules
 - Sign-in protection in front of any website: username and password, or a forward-auth service such as Authelia or Authentik
@@ -334,7 +335,7 @@ Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/
 - **The cache** is not shared between engines. Without the disk level it is empty after a restart.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.
 - **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Security profiles, Countries to use that instead. A country is a hint, never proof.
-- **The firewall** inspects request headers and bodies, not responses.
+- **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers, not yet with real apps.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
 - **No Kubernetes, no Docker label discovery.** Routes are created in the console, by import or through the API.
 - **No Windows code signing or native packages.** Wabby ships as container images.

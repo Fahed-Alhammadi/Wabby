@@ -710,6 +710,14 @@ func (v *validator) pool(f string, p *Pool) {
 }
 
 func (v *validator) profile(f string, p *SecurityProfile) {
+	switch p.Responses.Inspect {
+	case "", "off", "detect", "block":
+	default:
+		v.add(f+".responses.inspect", "must be off, detect or block")
+	}
+	if l := p.Responses.InspectLimitBytes; l != 0 && (l < 4<<10 || l > 16<<20) {
+		v.add(f+".responses.inspectLimitBytes", "must be between 4 KiB and 16 MiB")
+	}
 	switch p.WAF.Mode {
 	case "off", "detect", "block":
 	default:

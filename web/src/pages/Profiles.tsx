@@ -22,6 +22,7 @@ export const blankProfile: Profile = {
   geo: { mode: 'off', countries: [], unknown: 'allow' },
   headers: { contentTypeOptions: true, referrerPolicy: 'strict-origin-when-cross-origin', frameOptions: 'SAMEORIGIN', csp: '', cspReportOnly: false, permissionsPolicy: '', cors: null },
   autoBan: null,
+  responses: { hideServer: false, hideErrors: false, inspect: 'off', inspectLimitBytes: 0 },
 }
 
 type Section = 'waf' | 'rates' | 'bots' | 'geo' | 'headers'
@@ -62,6 +63,8 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
   const bots = (x: Partial<Profile['bots']>) => set({ bots: { ...p.bots, ...x } })
   const geo = (x: Partial<Profile['geo']>) => set({ geo: { ...p.geo, ...x } })
   const hdr = (x: Partial<Profile['headers']>) => set({ headers: { ...p.headers, ...x } })
+  const rs = { hideServer: false, hideErrors: false, inspect: 'off', inspectLimitBytes: 0, ...p.responses }
+  const resp = (x: Partial<typeof rs>) => set({ responses: { ...rs, ...x } })
   if (section === 'waf') {
     return (
       <div className="space-y-4">
@@ -97,6 +100,29 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
             <ListField label="Rules switched off everywhere" hint="Rule numbers, one per line. Prefer an exclusion for one path." value={(p.waf.disabledRules ?? []).map(String)} onChange={(v) => waf({ disabledRules: v.map(Number).filter((n) => n > 0) })} rows={2} />
           </>
         ) : null}
+        <div className="space-y-4 border-t border-line pt-4">
+          <div>
+            <h3 className="font-semibold">App answers</h3>
+            <p className="mt-1 text-[13px] text-muted">What apps send back, on proxy and PHP routes. Files Wabby serves itself are not changed.</p>
+          </div>
+          <Toggle label="Hide the server software" hint="Removes the Server, X-AspNet-Version, X-AspNetMvc-Version and X-Generator headers, which tell attackers what to try. No delay." checked={rs.hideServer} onChange={(v) => resp({ hideServer: v })} />
+          <Toggle label="Hide app error pages" hint="When an app answers with a server error (500 to 599), visitors get Wabby's own error answer with the same code instead of the app's (the website's error page for browsers, if it has one), so stack traces and SQL errors never reach them. No delay. Turn it off while you debug the app." checked={rs.hideErrors} onChange={(v) => resp({ hideErrors: v })} />
+          <div>
+            <h4 className="mb-2 text-[13px] font-medium">Check answers for data leaks</h4>
+            <Segmented label="Check answers for data leaks" value={rs.inspect === 'detect' || rs.inspect === 'block' ? rs.inspect : 'off'} onChange={(inspect) => resp({ inspect })}
+              options={[{ value: 'off', label: 'Off' }, { value: 'detect', label: 'Monitor' }, { value: 'block', label: 'Block' }]} />
+            <p className="mt-2 text-[13px] text-muted">
+              {rs.inspect === 'block' ? 'An answer with a leak is replaced with an error page (502).' : rs.inspect === 'detect' ? 'Leaks are recorded as security events; the answer goes out unchanged.' : 'Answers are not checked.'}
+              {' '}The Core Rule Set's response rules look for SQL and database errors, PHP source code, directory listings, Java, IIS and Ruby errors, and web shells.
+            </p>
+          </div>
+          {rs.inspect === 'detect' || rs.inspect === 'block' ? (
+            <>
+              <NumberField label="Check answers up to" suffix="KB" min={4} max={16384} hint="Larger answers are sent on unchecked." value={Math.round((rs.inspectLimitBytes || 1048576) / 1024)} onChange={(v) => resp({ inspectLimitBytes: v * 1024 })} className="max-w-64" />
+              <Notice tone="info">Each checked answer is held until all of it has arrived, so pages start to show a little later. Only HTML, JSON, XML and text answers are checked; downloads, streams, WebSockets, partial answers and answers compressed other than with gzip are never held.</Notice>
+            </>
+          ) : null}
+        </div>
         <Toggle label="Ban addresses that keep getting blocked" hint="An address that is refused again and again is shut out completely for a while." checked={!!p.autoBan} onChange={(v) => set({ autoBan: v ? { threshold: 20, windowSec: 60, banSec: 600 } : null })} />
         {p.autoBan ? (
           <div className="ml-12 grid gap-4 sm:grid-cols-3">

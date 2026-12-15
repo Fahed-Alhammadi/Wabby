@@ -933,6 +933,7 @@ func (m *Manager) seed(ctx context.Context) error {
 	strict.MaxConnsPerIP = 50
 	strict.Headers.FrameOptions = "SAMEORIGIN"
 	strict.AutoBan = &config.AutoBan{Threshold: 10, WindowSec: 600, BanSec: 86400}
+	strict.Responses = config.ResponsePolicy{HideServer: true, HideErrors: true}
 	t := now()
 	for _, p := range []config.SecurityProfile{monitor, balanced, strict} {
 		if _, err := m.db.ExecContext(ctx, "INSERT OR IGNORE INTO resources (kind, id, name, data, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",

@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -128,14 +129,24 @@ func New(opt Options) (*Engine, error) {
 	}
 
 	snap := config.Empty()
-	var saved savedSnapshot
+	// The check runs over the bytes as they were saved. Encoding the decoded snapshot again would
+	// give other bytes as soon as a newer version has added a field, and an update would then
+	// start with no sites until the console sends the configuration again.
+	var saved struct {
+		Hash     string          `json:"hash"`
+		Snapshot json.RawMessage `json:"snapshot"`
+	}
 	err := readJSON(filepath.Join(opt.StateDir, "snapshot.json"), &saved)
 	switch {
-	case err == nil && saved.Snapshot != nil:
-		if h, _ := saved.Snapshot.Hash(); h != saved.Hash {
+	case err == nil && len(saved.Snapshot) > 0 && string(saved.Snapshot) != "null":
+		sum := sha256.Sum256(saved.Snapshot)
+		loaded := config.Empty()
+		if hex.EncodeToString(sum[:]) != saved.Hash {
 			e.log.Error("last good configuration failed its integrity check; starting with no sites")
+		} else if uerr := json.Unmarshal(saved.Snapshot, loaded); uerr != nil {
+			e.log.Error("cannot read last good configuration; starting with no sites", "error", uerr)
 		} else {
-			snap = saved.Snapshot
+			snap = loaded
 			e.lastGoodSaved.Store(true)
 		}
 	case err != nil && !errors.Is(err, os.ErrNotExist):

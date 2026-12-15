@@ -175,6 +175,7 @@ export type Profile = {
   geo: { mode: string; countries?: string[]; unknown?: string }
   headers: { contentTypeOptions: boolean; referrerPolicy?: string; frameOptions?: string; csp?: string; cspReportOnly?: boolean; permissionsPolicy?: string; cors?: { allowOrigins: string[]; allowMethods?: string[]; allowHeaders?: string[]; allowCredentials?: boolean; maxAgeSec?: number } | null }
   autoBan?: { threshold: number; windowSec: number; banSec: number } | null
+  responses?: { hideServer: boolean; hideErrors: boolean; inspect?: string; inspectLimitBytes?: number }
 }
 export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
 export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string; skipFirewall?: boolean }

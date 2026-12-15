@@ -158,6 +158,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.Del("X-Powered-By")
+		if route.policy.hideServer() {
+			for _, name := range serverHeaders {
+				h.Del(name)
+			}
+		}
 	})
 
 	if route.maxBody > 0 && r.Body != nil && r.Body != http.NoBody {
@@ -168,6 +173,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(rec, r.Body, route.maxBody)
 	}
 	if !route.policy.check(rec, r, info) {
+		return
+	}
+	if g := route.policy.guard(rec, r, info, route.cfg.Action.Type); g != nil {
+		route.handler.ServeHTTP(g, r)
+		g.finish()
 		return
 	}
 	route.handler.ServeHTTP(rec, r)

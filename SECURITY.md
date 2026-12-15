@@ -88,7 +88,7 @@ Out of scope:
 - **A compromised host or Docker daemon.** Whoever is root on the host can read the volumes, including the master key.
 - **Code execution inside the engine.** The engine and the console are separate programs, but they share one container and one user. An attacker who can run code in the engine can read the console's files, including the key that seals stored secrets. Keep Wabby up to date.
 - **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in.
-- **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
+- **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. With "Check answers for data leaks" it also looks at what apps send back, but only answers up to its limit and never streams or downloads. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.
 - **Bot rules** match the user agent a client claims. A client that lies passes them.
 - **The firewall does not inspect requests to Wabby's own console.** On a website that leads to the console, the firewall of its security profile is off, because the console's forms look like attacks to it. The console checks its own input, sign-in and request origin; rate limits, IP rules and sign-in protection on that website still apply.

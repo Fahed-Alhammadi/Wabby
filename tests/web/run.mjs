@@ -634,6 +634,22 @@ step('Insights: the small graphs and the legend never cover text, at any width',
   }
 })
 
+step('security profile: app answers are hidden and checked', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/security/policies'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('cell', { name: 'Balanced', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit security profile' })
+  await dialog.getByRole('switch', { name: 'Hide the server software' }).click()
+  await dialog.getByRole('switch', { name: 'Hide app error pages' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Check answers for data leaks' }).getByRole('radio', { name: 'Block' }).click()
+  await dialog.getByText('Each checked answer is held').waitFor()
+  await dialog.getByLabel('Check answers up to').fill('256')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  const p = await page.evaluate(() => fetch('/api/v1/profiles/balanced').then((r) => r.json()))
+  const r = p.data.responses
+  check(r && r.hideServer && r.hideErrors && r.inspect === 'block' && r.inspectLimitBytes === 256 * 1024, 'saved: ' + JSON.stringify(r))
+})
+
 step('Built by CI: a workflow to copy, and a release downloaded from an address', async () => {
   const go = (to) => page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')) }, to)
   const sites = await page.evaluate(() => fetch('/api/v1/sites').then((r) => r.json()))

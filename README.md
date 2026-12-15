@@ -27,8 +27,8 @@ Wabby puts your websites and apps online from your own server. You start it with
 console in a browser, and set up websites, HTTPS and protection from there. There are no configuration files
 to write.
 
-> **Status:** version 0.7, early. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)),
-> but it has not run in production for long. Read [Known limitations](#known-limitations) before you rely on it.
+> **Status:** version 1.0. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)) and runs
+> on the author's own server. Read [Known limitations](#known-limitations) for what has not been tried yet.
 
 ## Why Wabby
 
@@ -238,7 +238,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:0.9.1`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.0.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -325,18 +325,18 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 ## Known limitations
 
-Wabby is at version 0.7. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)), but it has not run in production for long. Treat it that way.
+Wabby is at version 1.0. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) and runs on the author's own server, but not yet on many others.
 
-- **Tried against the real services only in part:** a wildcard certificate was issued from Let's Encrypt through DNS-01 at Cloudflare. HTTP-01, the other DNS services, automatic renewal near expiry and email delivery are implemented with the libraries above and covered up to the network boundary, but have not been run against the real services yet.
+- **Tried against the real services in part:** on the author's server, Let's Encrypt issued certificates through HTTP-01 and through DNS-01 at Cloudflare (with a wildcard), and renewed them automatically. The other DNS services and email delivery are covered up to the network boundary, but have not been run against the real services yet.
 - **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
-- **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator and with Chrome's built-in test authenticator, not yet with a phone or a security key.
+- **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator, Chrome's built-in test authenticator, and a real device on the author's server.
 - **Key types:** Let's Encrypt does not issue for ECDSA P-521 or RSA above 4096 bits, so Wabby does not offer them. Imported certificates can have any key type.
-- **Wabby never runs a build** (no `npm install`, no `npm run build`): it would run inside the gateway. Git deploy copies files that are ready to serve, so commit the built folder (for example `dist`), or upload the build as a ZIP. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
+- **Wabby never runs a build** (no `npm install`, no `npm run build`): it would run inside the gateway. Git deploy copies files that are ready to serve, so commit the built folder (for example `dist`), or upload the build as a ZIP. Git deploy was run against a real GitHub repository; its webhook has been tested with a local Git server, not yet with GitHub sending it. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
 - **One engine.** No clustering or shared state between several engines.
 - **The cache** is not shared between engines. Without the disk level it is empty after a restart.
 - **App guides** are written from each app's documentation. Not every one has been run against the real app.
 - **Country rules** use the country database in the image (DB-IP "IP to Country Lite"), which is as new as the Wabby release. It is a free edition with reduced accuracy; upload another `.mmdb` database under Security profiles, Countries to use that instead. A country is a hint, never proof.
-- **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers, not yet with real apps.
+- **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers and with real apps on the author's server.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
 - **No Kubernetes, no Docker label discovery.** Routes are created in the console, by import or through the API.
 - **No Windows code signing or native packages.** Wabby ships as container images.

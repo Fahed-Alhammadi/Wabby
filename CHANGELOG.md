@@ -12,27 +12,16 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-- **Files and versions in one place.** A website's Files tab shows its files, and below them its
-  versions (until now "Releases", a tab of its own). Changes to the files are live at once, as before;
-  a version is a complete copy of the site you upload as a ZIP, save before a big change, or get from
-  Git deploy, and make live or go back to in one step. Old links to `#releases` and `#deploy` open the
-  Files tab.
-- **The Deployments page is gone.** Git deploy is now a card in each website's Files tab, under
-  Versions, since every deploy makes a new version. It works as before.
-- **Git deploy webhook checks the branch.** A push to another branch is answered "Ignored" and
-  GitHub's test delivery starts nothing. Before, every push started a deployment of the configured
-  branch.
-- **Statuses with icons.** Every status in the console (HTTPS, state, health, certificates, firewall,
-  backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
-  One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the
-  Internal CA, an arrow down is a server that is down. Problems also show their words in amber or red.
-- **Fixed: a dropdown list in an editor panel stayed open** after a click elsewhere in the panel
-  (for example Kind when editing a redirect). It now closes like it does on the pages.
-- **A click on the dark area closes a window or an editor panel.** If you changed something in an
-  editor panel and did not save it, it asks "Discard changes?" first (Escape and the close button
-  too). With a list open, the first click only closes the list.
-- **Fixed: a new form could open with values from the last one** you cancelled. Each editor panel
-  now starts fresh.
+## 1.0.0 (2026-12-15)
+
+**Wabby 1.0: data that survives restarts, a cache on disk, a firewall that also checks app answers,
+passkeys behind a secure address, and files, versions and Git deploy in one place.**
+
+Nothing to do before you update. The Deployments page is gone: Git deploy is now in each website's
+Files tab, and its webhook address stays the same.
+
+### New
+
 - **Nothing is lost on a restart or an update any more.** Before, these lived only in the engine's
   memory:
   - "Where visitors come from" and the top lists on Insights (pages, visitors, browsers, referrers,
@@ -71,10 +60,6 @@ Sections marked **Before you update** need an action from you. Each version also
     non-gzip compressed answers are never held.
   The Strict profile of a new install has the first two on. Existing installs: turn them on under
   Security profiles.
-- **Fixed: an update started the engine with no sites.** The saved configuration was checked by
-  encoding it again with the new version; a field added since then changed the bytes, the check
-  failed, and every website answered "not found" until the console sent the configuration again.
-  The check now runs over the bytes as they were saved.
 - **A secure address for the console, for passkeys.** Passkeys need a name and HTTPS, and the
   console alone listens on plain HTTP. On the Account page, Passkeys has "Set up a secure address"
   (administrators): give a name that points to the server, choose the certificate, and publish.
@@ -83,6 +68,37 @@ Sections marked **Before you update** need an action from you. Each version also
   the console still sees the visitor's real address and that HTTPS was used: sign-in lockout,
   sessions and the Secure cookie work as they should. Only administrators can create or change
   such a website. Not yet tried with a real phone or security key.
+
+### Changed
+
+- **Files and versions in one place.** A website's Files tab shows its files, and below them its
+  versions (until now "Releases", a tab of its own). Changes to the files are live at once, as before;
+  a version is a complete copy of the site you upload as a ZIP, save before a big change, or get from
+  Git deploy, and make live or go back to in one step. Old links to `#releases` and `#deploy` open the
+  Files tab.
+- **The Deployments page is gone.** Git deploy is now a card in each website's Files tab, under
+  Versions, since every deploy makes a new version. It works as before.
+- **Git deploy webhook checks the branch.** A push to another branch is answered "Ignored" and
+  GitHub's test delivery starts nothing. Before, every push started a deployment of the configured
+  branch.
+- **Statuses with icons.** Every status in the console (HTTPS, state, health, certificates, firewall,
+  backups, jobs, notices, users) is now a small coloured tile with its own icon, followed by the words.
+  One meaning has one icon and one colour on every page: an open lock is HTTP only, a landmark is the
+  Internal CA, an arrow down is a server that is down. Problems also show their words in amber or red.
+- **A click on the dark area closes a window or an editor panel.** If you changed something in an
+  editor panel and did not save it, it asks "Discard changes?" first (Escape and the close button
+  too). With a list open, the first click only closes the list.
+
+### Fixed
+
+- **Fixed: a dropdown list in an editor panel stayed open** after a click elsewhere in the panel
+  (for example Kind when editing a redirect). It now closes like it does on the pages.
+- **Fixed: a new form could open with values from the last one** you cancelled. Each editor panel
+  now starts fresh.
+- **Fixed: an update started the engine with no sites.** The saved configuration was checked by
+  encoding it again with the new version; a field added since then changed the bytes, the check
+  failed, and every website answered "not found" until the console sent the configuration again.
+  The check now runs over the bytes as they were saved.
 
 ## 0.9.1 (2026-12-15)
 

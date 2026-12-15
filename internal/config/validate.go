@@ -511,7 +511,7 @@ func (v *validator) root(f, root string, opt Options) {
 
 func (v *validator) action(f string, a *Action, pools map[string]bool, opt Options) {
 	set := 0
-	for _, ok := range []bool{a.Static != nil, a.Proxy != nil, a.Redirect != nil, a.Fixed != nil, a.FastCGI != nil} {
+	for _, ok := range []bool{a.Static != nil, a.Proxy != nil, a.Redirect != nil, a.Fixed != nil, a.FastCGI != nil, a.Console != nil} {
 		if ok {
 			set++
 		}
@@ -619,8 +619,12 @@ func (v *validator) action(f string, a *Action, pools map[string]bool, opt Optio
 		} else if _, _, err := net.SplitHostPort(addr); err != nil {
 			v.add(f+".fastcgi.address", "must be host:port or unix:/path")
 		}
+	case ActionConsole:
+		if a.Console == nil {
+			v.add(f+".console", "required for type console")
+		}
 	default:
-		v.add(f+".type", "must be static, proxy, redirect, fixed or fastcgi")
+		v.add(f+".type", "must be static, proxy, redirect, fixed, fastcgi or console")
 	}
 }
 

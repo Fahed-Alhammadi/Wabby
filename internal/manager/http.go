@@ -252,7 +252,19 @@ func sameOrigin(r *http.Request) bool {
 
 // clientIP is the address of the caller. Forwarded headers count only when the direct peer is a
 // proxy the administrator listed.
+// viaEngineKey marks requests that came in on the console's private socket: the engine
+// forwarded them and set X-Real-IP and X-Forwarded-Proto itself.
+type viaEngineKey struct{}
+
+func viaEngine(r *http.Request) bool { v, _ := r.Context().Value(viaEngineKey{}).(bool); return v }
+
 func (m *Manager) clientIP(r *http.Request) string {
+	if viaEngine(r) {
+		if a, err := netip.ParseAddr(r.Header.Get("X-Real-IP")); err == nil {
+			return a.Unmap().String()
+		}
+		return "unknown"
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -293,6 +305,9 @@ func (m *Manager) isTrusted(a netip.Addr) bool {
 func (m *Manager) isHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
+	}
+	if viaEngine(r) {
+		return r.Header.Get("X-Forwarded-Proto") == "https"
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if a, err := netip.ParseAddr(host); err == nil && m.isTrusted(a.Unmap()) {

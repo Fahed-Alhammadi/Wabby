@@ -634,6 +634,34 @@ step('Insights: the small graphs and the legend never cover text, at any width',
   }
 })
 
+step('passkeys at an IP address: the console gets a secure address of its own', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/account'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('button', { name: 'Set up a secure address' }).click()
+  const dialog = page.getByRole('dialog', { name: 'A secure address for the console' })
+  await dialog.getByLabel('Name').fill('192.0.2.1')
+  await dialog.getByText('Write a full name such as wabby.example.com').waitFor()
+  check(await dialog.getByRole('button', { name: 'Create the website' }).isDisabled(), 'an IP address can be used as the name')
+  await dialog.getByLabel('Name').fill('https://Console.Example.test/')
+  await dialog.getByRole('combobox', { name: 'Certificate source' }).click()
+  await page.getByRole('option', { name: /Internal CA/ }).click()
+  await dialog.getByRole('button', { name: 'Create the website' }).click()
+  await dialog.getByText('In the draft, not published yet').waitFor()
+  await dialog.getByText('https://console.example.test').first().waitFor()
+  await dialog.getByRole('button', { name: 'Review & publish' }).click()
+  const review = page.getByRole('dialog', { name: 'Review and publish' })
+  await review.getByRole('button', { name: 'Publish', exact: true }).click()
+  await dialog.getByText('Published', { exact: true }).waitFor()
+  const open = dialog.getByRole('link', { name: /Open https:\/\/console\.example\.test/ })
+  await open.waitFor()
+  check((await open.getAttribute('href')).endsWith('/settings/account'), 'the link does not lead to the Account page')
+  const sites = await page.evaluate(() => fetch('/api/v1/sites').then((r) => r.json()))
+  const site = sites.find((x) => x.data.domains[0] === 'console.example.test')
+  check(site && site.data.type === 'console' && site.data.routes[0].action.type === 'console' && site.data.tls.enabled && site.data.certMode === 'internal',
+    'console website: ' + JSON.stringify(site && site.data))
+  await dialog.getByText('Close', { exact: true }).click()
+  await page.getByText('The console has one:').waitFor()
+})
+
 step('on a phone the menu is a drawer and has one button', async () => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.getByRole('button', { name: 'Open menu' }).waitFor()

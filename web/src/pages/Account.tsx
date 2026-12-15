@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import qrcode from 'qrcode-generator'
-import { Fingerprint, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { ExternalLink, Fingerprint, Globe, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { ApiError, api, del, get, post, put, upload } from '../api'
 import { Avatar, displayName, squarePicture } from '../avatar'
 import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
@@ -9,6 +9,7 @@ import { applyTheme, useAuth } from '../data'
 import { ago, download, fmtDate } from '../lib'
 import { Badge, Button, Card, Code, CopyButton, DefList, Dialog, FormErrors, Load, Notice, PageHeader, SaveError, SelectField, TextField, errText, useToast } from '../ui'
 import { Status } from '../status'
+import { ConsoleAddressDialog, useConsoleSite } from '../consoleAddress'
 import { roleLabel } from './Users'
 
 type Passkey = { id: string; name: string; rpId: string; synced: boolean; createdAt: string; lastUsedAt: string }
@@ -31,7 +32,9 @@ function QR({ text }: { text: string }) {
 }
 
 export default function Account() {
-  const { user, role } = useAuth()
+  const { user, role, isAdmin } = useAuth()
+  const { site: consoleSite, url: consoleURL } = useConsoleSite()
+  const [secureAddress, setSecureAddress] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
   const [profile, setProfile] = useState({ firstName: user.firstName, lastName: user.lastName, email: user.email, theme: user.theme || 'system' })
@@ -155,7 +158,14 @@ export default function Account() {
         <Card title="Passkeys" icon={Fingerprint} actions={pkProblem ? null : <Button small icon={Plus} onClick={() => (addPasskey.reset(), setPkAdd({ name: browserName(navigator.userAgent), password: '' }))}>Add a passkey</Button>}>
           <div className="space-y-3">
             <p className="text-muted">Sign in with your fingerprint, your face or the PIN of your device instead of the password. A passkey is checked on the device, so no two-factor code is asked after it.</p>
-            {pkProblem ? <Notice tone="info">{pkProblem}</Notice> : null}
+            {pkProblem ? (
+              <Notice tone="info" actions={isAdmin ? <Button small icon={Globe} onClick={() => setSecureAddress(true)}>{consoleSite ? 'Show the secure address' : 'Set up a secure address'}</Button> : undefined}>
+                {pkProblem}{' '}
+                {consoleSite
+                  ? <>The console has one: <a className="inline-flex items-center gap-1 font-mono text-primary-ink hover:underline" href={`${consoleURL}/settings/account`} target="_blank" rel="noreferrer">{consoleURL} <ExternalLink size={12} aria-hidden /></a></>
+                  : isAdmin ? 'Wabby can give the console a name and HTTPS itself.' : 'An administrator can set up a secure address for the console.'}
+              </Notice>
+            ) : null}
             <Load q={passkeys}>
               {(rows) => rows.length === 0 ? <p className="text-[13px] text-muted">No passkeys yet.</p> : (
                 <ul className="divide-y divide-line/60 rounded-input border border-line">
@@ -244,6 +254,7 @@ export default function Account() {
           </div>
         </FormErrors>
       </Dialog>
+      {isAdmin ? <ConsoleAddressDialog open={secureAddress} onClose={() => setSecureAddress(false)} /> : null}
       <Dialog open={!!pkAdd} onClose={() => setPkAdd(null)} title="Add a passkey" footer={<><Button onClick={() => setPkAdd(null)}>Cancel</Button><Button variant="primary" icon={Fingerprint} busy={addPasskey.isPending} disabled={user.hasPassword && !pkAdd?.password} onClick={() => addPasskey.mutate()}>Continue</Button></>}>
         {pkAdd ? (
           <FormErrors error={addPasskey.error}>

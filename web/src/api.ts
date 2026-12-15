@@ -129,12 +129,13 @@ export type User = {
 export type Match = { path: string; pathType: 'prefix' | 'exact' | 'regex'; methods?: string[]; headers?: { name: string; value?: string }[] }
 export type HeaderOps = { set?: Record<string, string>; remove?: string[] }
 export type Action = {
-  type: 'static' | 'proxy' | 'redirect' | 'fixed' | 'fastcgi'
+  type: 'static' | 'proxy' | 'redirect' | 'fixed' | 'fastcgi' | 'console'
   static?: { root: string; index?: string[]; spa?: boolean; errorDocument?: string; cacheControl?: string; precompressed?: boolean; compress?: boolean; stripPrefix?: boolean }
   proxy?: { poolId: string; stripPrefix?: boolean; hostPolicy?: string; customHost?: string; connectTimeoutSec?: number; responseHeaderTimeoutSec?: number; idleTimeoutSec?: number; retries?: number; cache?: { ttlSec: number } | null }
   redirect?: { to: string; code: number; preservePath?: boolean; preserveQuery?: boolean }
   fixed?: { status: number; body?: string; contentType?: string }
   fastcgi?: { address: string; scriptRoot: string; root: string; index?: string; env?: Record<string, string>; timeoutSec?: number }
+  console?: Record<string, never>
 }
 export type Route = {
   id?: string; name?: string; priority?: number; match: Match; action: Action
@@ -147,7 +148,7 @@ export type ErrorPage = { html?: string }
 export type SiteOwn = { https: boolean; errorPage: boolean }
 export type SiteDefaults = { redirectHttp: boolean; hsts: boolean; hstsMaxAgeSec: number; errorPage: ErrorPage | null }
 export type Site = {
-  id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed'; domains: string[]; tls: SiteTLS
+  id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed' | 'console'; domains: string[]; tls: SiteTLS
   certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; keyType?: string; routes: Route[]
   profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
   maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: ErrorPage | null

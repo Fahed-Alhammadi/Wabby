@@ -11,7 +11,7 @@ import { Dropdown } from '../pick'
 import { Badge, Card, DataTable, EmptyState, LinkButton, Load, PageHeader, RowMenu, Select, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
 
-export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reverse proxy', php: 'PHP', mixed: 'Mixed' }
+export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reverse proxy', php: 'PHP', mixed: 'Mixed', console: 'Wabby console' }
 
 export default function Sites() {
   const { canWrite } = useAuth()

@@ -26,6 +26,9 @@ type Options struct {
 	SitesDir      string // website files; the engine sees the same folder under the same path
 	MountsDir     string // folders the user mounted read-only for the engine
 	ControlSocket string // the engine's private socket
+	// ConsoleSocket is where the engine forwards requests for a website of the type "Wabby
+	// console". Empty: console.sock next to the control socket.
+	ConsoleSocket string
 	LogDir        string // the engine's log folder (read-only use)
 	// BuiltinGeoIP is the country database that comes with the image; empty when there is none.
 	BuiltinGeoIP   string
@@ -54,10 +57,12 @@ type Manager struct {
 	engine    *control.Client
 	trusted   []netip.Prefix
 
-	mux    *http.ServeMux
-	routes []routeInfo
-	srv    *http.Server
-	ln     net.Listener
+	mux     *http.ServeMux
+	routes  []routeInfo
+	srv     *http.Server
+	ln      net.Listener
+	sockLn  net.Listener
+	sockSrv *http.Server
 
 	hub          *hub
 	limiter      *loginLimiter
@@ -162,6 +167,9 @@ func (m *Manager) Start() error {
 	m.srv = &http.Server{Handler: m.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
 		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(m.log.Handler(), slog.LevelDebug)}
 	go m.srv.Serve(ln)
+	if err := m.listenConsoleSocket(); err != nil {
+		m.log.Error("the console cannot be reached through a website", "error", err)
+	}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -229,6 +237,12 @@ func (m *Manager) Close() error {
 		cancel()
 		m.srv.Close()
 	}
+	if m.sockSrv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		m.sockSrv.Shutdown(ctx)
+		cancel()
+		m.sockSrv.Close()
+	}
 	m.hub.closeAll()
 	m.wg.Wait()
 	if m.insights != nil {
@@ -246,4 +260,34 @@ func (m *Manager) kick() {
 	case m.kickCh <- struct{}{}:
 	default:
 	}
+}
+
+// listenConsoleSocket opens the private socket the engine forwards console requests to. Only
+// the same user (the engine) can connect, so the headers the engine sets are believed there.
+func (m *Manager) listenConsoleSocket() error {
+	path := m.opt.ConsoleSocket
+	if path == "" {
+		if m.opt.ControlSocket == "" {
+			return nil
+		}
+		path = filepath.Join(filepath.Dir(m.opt.ControlSocket), "console.sock")
+	}
+	os.Remove(path) // left by a console that did not stop cleanly
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+	m.sockLn = ln
+	srv := &http.Server{Handler: m.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
+		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(m.log.Handler(), slog.LevelDebug),
+		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
+			return context.WithValue(ctx, viaEngineKey{}, true)
+		}}
+	m.sockSrv = srv
+	go srv.Serve(ln)
+	return nil
 }

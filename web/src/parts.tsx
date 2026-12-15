@@ -447,7 +447,7 @@ export function PoolFields({ value: p, set }: { value: Pool; set: (patch: Partia
 
 export const blankRoute = (type: Route['action']['type'] = 'proxy'): Route => ({
   name: '', match: { path: '/', pathType: 'prefix' },
-  action: type === 'static' ? { type, static: { root: managedRoot, index: ['index.html'], compress: true } } : type === 'proxy' ? { type, proxy: { poolId: '' } } : type === 'redirect' ? { type, redirect: { to: '', code: 302, preservePath: true, preserveQuery: true } } : type === 'fastcgi' ? { type, fastcgi: { address: 'php:9000', scriptRoot: '/var/www/html', root: managedRoot, index: 'index.php' } } : { type, fixed: { status: 404, body: '', contentType: 'text/plain; charset=utf-8' } },
+  action: type === 'static' ? { type, static: { root: managedRoot, index: ['index.html'], compress: true } } : type === 'proxy' ? { type, proxy: { poolId: '' } } : type === 'redirect' ? { type, redirect: { to: '', code: 302, preservePath: true, preserveQuery: true } } : type === 'fastcgi' ? { type, fastcgi: { address: 'php:9000', scriptRoot: '/var/www/html', root: managedRoot, index: 'index.php' } } : type === 'console' ? { type, console: {} } : { type, fixed: { status: 404, body: '', contentType: 'text/plain; charset=utf-8' } },
 })
 
 export function describeRoute(r: Route, poolName: (id: string) => string): string {
@@ -458,6 +458,7 @@ export function describeRoute(r: Route, poolName: (id: string) => string): strin
     case 'redirect': return `Redirect to ${a.redirect?.to} (${a.redirect?.code})`
     case 'fastcgi': return `PHP at ${a.fastcgi?.address}`
     case 'fixed': return `Fixed answer ${a.fixed?.status}`
+    case 'console': return 'The Wabby console'
   }
 }
 
@@ -523,6 +524,7 @@ function MountBrowser({ open, onClose, onPick }: { open: boolean; onClose: () =>
 }
 
 export function RouteFields({ value: r, onChange, index }: { value: Route; onChange: (r: Route) => void; index: number }) {
+  const { isAdmin } = useAuth()
   const look = useLookups()
   const a = r.action
   const setAction = (patch: any) => onChange({ ...r, action: { ...a, [a.type]: { ...(a as any)[a.type], ...patch } } })
@@ -540,8 +542,10 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
         options={[
           { value: 'proxy', label: 'Pass to an upstream (reverse proxy)' }, { value: 'static', label: 'Serve files' }, { value: 'fastcgi', label: 'Run PHP (FastCGI)' },
           { value: 'redirect', label: 'Redirect' }, { value: 'fixed', label: 'Answer with a fixed status' },
+          ...(isAdmin || a.type === 'console' ? [{ value: 'console', label: 'Open the Wabby console' }] : []),
         ]}
       />
+      {a.type === 'console' ? <Notice tone="info">Requests go to this console, so it can be opened at this website's address with HTTPS, which passkeys need. Only administrators can set this up.</Notice> : null}
       {a.type === 'proxy' && a.proxy ? (
         <>
           <SelectField label="Upstream pool" name={pre + 'action.proxy.poolId'} value={a.proxy.poolId} onChange={(v) => setAction({ poolId: v })} options={look.poolOptions} hint={look.pools.length === 0 ? 'Create a pool under Upstreams first.' : undefined} />

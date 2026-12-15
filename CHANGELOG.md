@@ -48,6 +48,14 @@ Sections marked **Before you update** need an action from you. Each version also
   old behaviour), start a new file at a size, and how many files to keep. With a day limit a
   new file starts every day, so old requests really go. The size and file count moved here from
   Engine and network.
+- **A secure address for the console, for passkeys.** Passkeys need a name and HTTPS, and the
+  console alone listens on plain HTTP. On the Account page, Passkeys has "Set up a secure address"
+  (administrators): give a name that points to the server, choose the certificate, and publish.
+  Wabby creates a website of the new type "Wabby console" whose route opens the console itself.
+  The engine forwards it over a private socket (`console.sock` next to the control socket), so
+  the console still sees the visitor's real address and that HTTPS was used: sign-in lockout,
+  sessions and the Secure cookie work as they should. Only administrators can create or change
+  such a website. Not yet tried with a real phone or security key.
 
 ## 0.9.1 (2026-12-15)
 

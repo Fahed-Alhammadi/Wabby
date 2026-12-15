@@ -36,6 +36,9 @@ type Options struct {
 	LogDir        string
 	ControlSocket string
 	SiteRoots     []string
+	// ConsoleSocket is where the console listens for requests the engine forwards to it.
+	// Empty: console.sock next to the control socket.
+	ConsoleSocket string
 	// CacheDir is the folder for the response cache on disk; empty means memory only.
 	CacheDir        string
 	PublicHTTPSPort int
@@ -513,4 +516,12 @@ func controlListener(name, addr string, err error) control.ListenerStatus {
 		st.Error = err.Error()
 	}
 	return st
+}
+
+// consoleSocket is the private socket of the console, next to the control socket by default.
+func (e *Engine) consoleSocket() string {
+	if e.opt.ConsoleSocket != "" {
+		return e.opt.ConsoleSocket
+	}
+	return filepath.Join(filepath.Dir(e.opt.ControlSocket), "console.sock")
 }

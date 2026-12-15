@@ -20,6 +20,9 @@ const (
 	ActionRedirect = "redirect"
 	ActionFixed    = "fixed"
 	ActionFastCGI  = "fastcgi"
+	// ActionConsole sends requests to the Wabby console itself, over a private socket. It gives
+	// the console a name and HTTPS, which passkeys need.
+	ActionConsole = "console"
 )
 
 // Path match types.
@@ -210,7 +213,11 @@ type Action struct {
 	Redirect *RedirectAction `json:"redirect,omitempty"`
 	Fixed    *FixedAction    `json:"fixed,omitempty"`
 	FastCGI  *FastCGIAction  `json:"fastcgi,omitempty"`
+	Console  *ConsoleAction  `json:"console,omitempty"`
 }
+
+// ConsoleAction has no options: the engine knows where the console listens.
+type ConsoleAction struct{}
 
 // StaticAction serves files from a folder.
 type StaticAction struct {

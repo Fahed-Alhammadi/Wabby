@@ -195,6 +195,11 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				}
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
+			case config.ActionConsole:
+				h := newConsoleHandler(e.consoleSocket())
+				rt.closers = append(rt.closers, h.close)
+				r.handler = h
+				r.maxBody = 0 // the console has its own limits, which the settings change
 			case config.ActionRedirect:
 				r.handler = &redirectHandler{cfg: rc.Action.Redirect}
 			case config.ActionFixed:

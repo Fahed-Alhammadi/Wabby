@@ -4,12 +4,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -1344,5 +1347,84 @@ func TestSplitAddress(t *testing.T) {
 		if _, _, ok := splitAddress(bad); ok {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestConsoleThroughAWebsite(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	site := map[string]any{"name": "Wabby console", "enabled": true, "type": "console", "domains": []string{"console.test"}, "accessLog": true,
+		"tls": map[string]any{"enabled": true, "redirectHttp": true}, "certMode": "internal",
+		"routes": []map[string]any{{"match": map[string]any{"path": "/", "pathType": "prefix"},
+			"action": map[string]any{"type": "console", "console": map[string]any{}}}}}
+	siteID := r.create("sites", site)
+	r.publish()
+	r.m.certificateTick(context.Background())
+	waitFor(t, "the engine to get the certificate", func() bool { return len(r.eng.Status().Certificates) == 1 })
+
+	// A browser at https://console.test, as the engine sees it.
+	jar, _ := cookiejar.New(nil)
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", r.eng.Addr("https"))
+	}, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	defer tr.CloseIdleConnections()
+	browser := &http.Client{Transport: tr, Jar: jar, Timeout: 10 * time.Second}
+	send := func(method, path string, body any, hdr ...string) (*http.Response, []byte) {
+		t.Helper()
+		var rd io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequest(method, "https://console.test/api/v1"+path, rd)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://console.test")
+		for i := 0; i+1 < len(hdr); i += 2 {
+			req.Header.Set(hdr[i], hdr[i+1])
+		}
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return resp, out
+	}
+	// A forged address from the visitor is not believed; the engine's own is.
+	resp, body := send("POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword},
+		"X-Real-IP", "203.0.113.66", "X-Forwarded-For", "203.0.113.66")
+	if resp.StatusCode != 200 {
+		t.Fatalf("sign-in through the website: %d %s", resp.StatusCode, body)
+	}
+	secure := false
+	for _, c := range resp.Cookies() {
+		secure = secure || c.Secure
+	}
+	if !secure {
+		t.Error("the session cookie over HTTPS through the website is not Secure")
+	}
+	var login struct{ CSRF string }
+	json.Unmarshal(body, &login)
+	resp, body = send("GET", "/auth/sessions", nil)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"ip":"127.0.0.1"`) || strings.Contains(string(body), "203.0.113.66") {
+		t.Errorf("sessions through the website: %d %s", resp.StatusCode, body)
+	}
+	// Passkeys can be offered at this address: HTTPS and a name.
+	resp, body = send("POST", "/auth/passkeys/options", map[string]string{"password": testPassword}, "X-CSRF-Token", login.CSRF)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"id":"console.test"`) {
+		t.Errorf("passkey options through the website: %d %s", resp.StatusCode, body)
+	}
+
+	// Only an administrator may set such a website up.
+	r.call("POST", "/users", map[string]any{"username": "op", "password": "operator password 123", "role": "operator"}, nil)
+	r.loginAs("op", "operator password 123")
+	if msg := r.fail(403, "POST", "/sites", map[string]any{"data": site}); !strings.Contains(msg, "administrator") {
+		t.Errorf("operator creating a console website: %s", msg)
+	}
+	var cur Resource
+	r.call("GET", "/sites/"+siteID, nil, &cur)
+	if msg := r.fail(403, "PUT", "/sites/"+siteID, map[string]any{"version": cur.Version, "data": cur.Data}); !strings.Contains(msg, "administrator") {
+		t.Errorf("operator changing the console website: %s", msg)
 	}
 }

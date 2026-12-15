@@ -99,8 +99,10 @@ Out of scope:
 Wabby is self-hosted, so the administrator's setup matters as much as the code:
 
 - **Keep the console private.** Bind its port to `127.0.0.1` or a private address (`"127.0.0.1:8090:8090"` in
-  `docker-compose.yaml`) and reach it through a VPN or an SSH tunnel, or put it behind HTTPS (Wabby can proxy
-  its own console).
+  `docker-compose.yaml`) and reach it through a VPN or an SSH tunnel, or give it a name with HTTPS (Account →
+  Passkeys → "Set up a secure address": the engine forwards that website to the console over a private socket).
+  A console website puts the sign-in page on that name; add IP rules or a security profile to it if only you
+  need it. Only administrators can create one.
 - **Set a long, unique `WABBY_ADMIN_PASSWORD`** in `.env` before the first start.
 - **Turn on two-factor sign-in** for every administrator, or sign in with a passkey. A passkey cannot be given away to a fake sign-in page.
 - **Keep the hardened container settings** from `docker-compose.yaml` (`cap_drop: [ALL]`, the three `cap_add`

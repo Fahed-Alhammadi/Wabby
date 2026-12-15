@@ -835,6 +835,9 @@ func (m *Manager) resourceRoutes() {
 			if err := c.bind(&in); err != nil {
 				return err
 			}
+			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
+				return errForbidden("Only an administrator can open the console through a website.")
+			}
 			r, ae := m.saveResource(c.r.Context(), def, "", in, c.actor())
 			if ae != nil {
 				return ae
@@ -847,6 +850,9 @@ func (m *Manager) resourceRoutes() {
 			var in resourceInput
 			if err := c.bind(&in); err != nil {
 				return err
+			}
+			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
+				return errForbidden("Only an administrator can open the console through a website.")
 			}
 			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor())
 			if ae != nil {
@@ -1012,4 +1018,25 @@ func validID(id string) bool {
 		}
 	}
 	return true
+}
+
+// opensConsole says whether a website sends any request to the console itself. Only an
+// administrator may set that up: it puts the sign-in page on a public name.
+func opensConsole(data json.RawMessage) bool {
+	var site struct {
+		Routes []struct {
+			Action struct {
+				Type string `json:"type"`
+			} `json:"action"`
+		} `json:"routes"`
+	}
+	if json.Unmarshal(data, &site) != nil {
+		return false
+	}
+	for _, r := range site.Routes {
+		if r.Action.Type == config.ActionConsole {
+			return true
+		}
+	}
+	return false
 }

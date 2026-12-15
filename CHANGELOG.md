@@ -12,6 +12,12 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.0.1 (2026-12-15)
+
+**A deleted website takes its folder with it, and the first upload is version 1.**
+
+### Fixed
+
 - **Fixed: a deleted website's folder stayed in the sites folder.** Deleting a website now deletes
   its files and versions too (a switch, on by default, in both places you can delete a website; the
   website's own page never offered it before). The folder goes when you publish the deletion, not

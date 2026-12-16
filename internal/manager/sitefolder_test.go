@@ -23,6 +23,15 @@ func TestFolderName(t *testing.T) {
 		"مدونتي":                "مدونتي",
 		"blog_v2":               "blog_v2",
 		strings.Repeat("a", 90): strings.Repeat("a", 64),
+		strings.Repeat("𠀀", 64): strings.Repeat("𠀀", 50), // 4 bytes each: kept under 200 bytes
+		"shop\u202egnp.exe":     "shop-gnp.exe",          // a right-to-left override cannot disguise the name
+		"a\u200bb":              "a-b",                   // nor an invisible space
+		"...":                   "",
+		". .":                   "",
+		"a..b":                  "a..b",
+		"~":                     "",
+		"$(reboot)":             "reboot",
+		"*?<>|\"":               "",
 	} {
 		if got := folderName(in); got != want {
 			t.Errorf("folderName(%q) = %q, want %q", in, got, want)

@@ -74,12 +74,13 @@ func (m *Manager) siteDir(id string) string { return filepath.Join(m.opt.SitesDi
 // folderName turns a website's name into its folder name, as close to the name as typed as a
 // folder allows: letters of any language, digits, spaces, dots, dashes and underscores stay, in
 // their case; anything else (slashes, control characters, ...) becomes one dash. Spaces, dots and
-// dashes at either end go, so the name is never hidden, "." or "..".
+// dashes at either end go, so the name is never hidden, "." or "..". It stays under 200 bytes, well
+// below the 255 a folder name may have, leaving room for a "-2".
 func folderName(name string) string {
 	var b strings.Builder
 	dash, n := false, 0
 	for _, r := range strings.TrimSpace(name) {
-		if n >= 64 {
+		if n >= 64 || b.Len()+utf8.RuneLen(r) > 200 {
 			break
 		}
 		switch {

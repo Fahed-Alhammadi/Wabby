@@ -159,7 +159,7 @@ func TestOldSiteFolderStays(t *testing.T) {
 	id := r.create("sites", staticSite("Old", "old.test"))
 	sites := r.opt.SitesDir
 	// Put it back the way an older version left it.
-	if err := os.Rename(filepath.Join(sites, "old"), filepath.Join(sites, id)); err != nil {
+	if err := os.Rename(filepath.Join(sites, "Old"), filepath.Join(sites, id)); err != nil {
 		t.Fatal(err)
 	}
 	r.m.db.Exec("DELETE FROM site_folders WHERE site_id = ?", id)
@@ -175,7 +175,7 @@ func TestOldSiteFolderStays(t *testing.T) {
 	if list.Folder != id {
 		t.Errorf("folder %q, want the id", list.Folder)
 	}
-	if _, err := os.Stat(filepath.Join(sites, "old")); err == nil {
+	if _, err := os.Stat(filepath.Join(sites, "Old")); err == nil {
 		t.Errorf("a second folder was made for the old website")
 	}
 }
@@ -201,26 +201,26 @@ func TestDeletedSiteFolderGoesOnPublish(t *testing.T) {
 	gone := r.create("sites", staticSite("Gone", "gone.test"))
 	kept := r.create("sites", staticSite("Kept", "kept.test"))
 	r.publish()
-	if !exists("gone") || !exists("kept") {
+	if !exists("Gone") || !exists("Kept") {
 		t.Fatalf("folders missing after publishing")
 	}
 
 	r.call("DELETE", "/sites/"+gone+"?deleteFiles=1", nil, nil)
 	r.call("DELETE", "/sites/"+kept, nil, nil)
-	if !exists("gone") {
+	if !exists("Gone") {
 		t.Errorf("the folder went before the deletion was published, while the website still runs")
 	}
 	// Housekeeping before publishing leaves it too.
 	r.m.removeDeletedSiteFolders(context.Background())
-	if !exists("gone") {
+	if !exists("Gone") {
 		t.Errorf("housekeeping removed the folder of a website that still runs")
 	}
 
 	r.publish()
-	if exists("gone") {
+	if exists("Gone") {
 		t.Errorf("the folder is still there after publishing the deletion")
 	}
-	if !exists("kept") {
+	if !exists("Kept") {
 		t.Errorf("files the person chose to keep were removed")
 	}
 	var n int
@@ -236,7 +236,7 @@ func TestDeletedSiteFolderGoesOnPublish(t *testing.T) {
 	r.call("POST", "/config/discard", nil, nil)
 	r.publish()
 	r.m.removeDeletedSiteFolders(context.Background())
-	if !exists("back") {
+	if !exists("Back") {
 		t.Errorf("a discarded deletion still removed the folder")
 	}
 }

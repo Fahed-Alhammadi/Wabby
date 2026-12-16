@@ -12,12 +12,17 @@ import (
 
 func TestFolderName(t *testing.T) {
 	for in, want := range map[string]string{
-		"My Blog":               "my-blog",
-		"  Shop -- 2026!  ":     "shop-2026",
+		"My Blog":               "My Blog",
+		"My   \t Blog":          "My Blog",
+		"uaealhamadi.com":       "uaealhamadi.com",
+		"  Shop -- 2026!  ":     "Shop -- 2026",
 		"../../etc/passwd":      "etc-passwd",
-		"مدونتي":                "",
-		"CON":                   "con",
-		strings.Repeat("a", 90): strings.Repeat("a", 48),
+		"a\x00b/c\\d":           "a-b-c-d",
+		".hidden":               "hidden",
+		"..":                    "",
+		"مدونتي":                "مدونتي",
+		"blog_v2":               "blog_v2",
+		strings.Repeat("a", 90): strings.Repeat("a", 64),
 	} {
 		if got := folderName(in); got != want {
 			t.Errorf("folderName(%q) = %q, want %q", in, got, want)
@@ -37,20 +42,26 @@ func TestSiteFolders(t *testing.T) {
 	}
 
 	blog := r.create("sites", staticSite("My Blog", "blog.test"))
-	if !exists("my-blog", "current", "index.html") {
+	if !exists("My Blog", "current", "index.html") {
 		t.Fatalf("no folder named after the website; the sites folder holds %v", dirNames(sites))
 	}
 	if exists(blog) {
 		t.Errorf("a folder named by the id was made as well")
 	}
-	// The same folder name again gets a number; a name without usable letters falls back to the id.
-	r.create("sites", staticSite("My  blog!", "blog2.test"))
-	if !exists("my-blog-2", "current") {
-		t.Errorf("the second website did not get my-blog-2: %v", dirNames(sites))
+	// A name held by another folder gets a number; any language works; a name with nothing usable
+	// falls back to the id.
+	os.MkdirAll(filepath.Join(sites, "Notes"), 0o755) // left over, belongs to no website
+	r.create("sites", staticSite("Notes", "notes.test"))
+	if !exists("Notes-2", "current") {
+		t.Errorf("a name held by a leftover folder did not get Notes-2: %v", dirNames(sites))
 	}
-	arabic := r.create("sites", staticSite("مدونتي", "ar.test"))
-	if !exists(arabic, "current") {
-		t.Errorf("a name without Latin letters should use the id: %v", dirNames(sites))
+	r.create("sites", staticSite("مدونتي", "ar.test"))
+	if !exists("مدونتي", "current") {
+		t.Errorf("an Arabic name did not become the folder name: %v", dirNames(sites))
+	}
+	symbols := r.create("sites", staticSite("!!!", "sym.test"))
+	if !exists(symbols, "current") {
+		t.Errorf("a name with nothing usable should use the id: %v", dirNames(sites))
 	}
 
 	// Published, the engine serves from the named folder.
@@ -79,7 +90,7 @@ func TestSiteFolders(t *testing.T) {
 		t.Fatalf("folder upload: %d %s", code, raw)
 	}
 	for _, p := range []string{"site/index.html", "site/css/app.css", "site/img/a/b.txt"} {
-		if !exists("my-blog", "current", filepath.FromSlash(p)) {
+		if !exists("My Blog", "current", filepath.FromSlash(p)) {
 			t.Errorf("%s is missing after the folder upload", p)
 		}
 	}
@@ -92,14 +103,14 @@ func TestSiteFolders(t *testing.T) {
 	fw.Write([]byte("x"))
 	mw.Close()
 	r.do("POST", "/sites/"+blog+"/files/upload?path=.", &mp, "Content-Type", mw.FormDataContentType())
-	if exists("escape.txt") || exists("..", "escape.txt") || exists("my-blog", "escape.txt") {
+	if exists("escape.txt") || exists("..", "escape.txt") || exists("My Blog", "escape.txt") {
 		t.Errorf("an upload left the release folder")
 	}
 
 	// The files list names the folder.
 	var list struct{ Folder string }
 	r.call("GET", "/sites/"+blog+"/files", nil, &list)
-	if list.Folder != "my-blog" {
+	if list.Folder != "My Blog" {
 		t.Errorf("the files list names folder %q", list.Folder)
 	}
 
@@ -111,7 +122,7 @@ func TestSiteFolders(t *testing.T) {
 	r.call("GET", "/sites/"+blog, nil, &site)
 	site.Data["name"] = "Journal"
 	r.call("PUT", "/sites/"+blog, map[string]any{"version": site.Version, "data": site.Data}, nil)
-	if !exists("my-blog", "current", "site", "index.html") || exists("journal") {
+	if !exists("My Blog", "current", "site", "index.html") || exists("Journal") {
 		t.Errorf("renaming moved the files: %v", dirNames(sites))
 	}
 
@@ -120,14 +131,14 @@ func TestSiteFolders(t *testing.T) {
 		t.Fatalf("delete: %d %s", code, raw)
 	}
 	r.publish()
-	if exists("my-blog") {
+	if exists("My Blog") {
 		t.Errorf("the folder is still there after deleting the website with its files")
 	}
-	if !exists("my-blog-2") {
+	if !exists("Notes-2") {
 		t.Errorf("deleting one website removed another's folder")
 	}
 	r.create("sites", staticSite("My Blog", "blog3.test"))
-	if !exists("my-blog", "current") {
+	if !exists("My Blog", "current") {
 		t.Errorf("the freed folder name was not used again: %v", dirNames(sites))
 	}
 }

@@ -1,11 +1,46 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { FolderOpen } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FolderOpen, FolderX, Trash2 } from 'lucide-react'
+import { del, get } from '../api'
 import type { Res, Site } from '../api'
 import { useAuth, useList } from '../data'
+import { fmtBytes, fmtTime } from '../lib'
 import { SiteFiles } from '../parts'
 import { GitDeploy } from '../gitDeploy'
-import { Card, EmptyState, LinkButton, Load, PageHeader, Select } from '../ui'
+import { Card, ConfirmDialog, DataTable, EmptyState, IconButton, LinkButton, Load, PageHeader, Select, useToast } from '../ui'
+
+type Leftover = { name: string; size: number; files: number; modified: string }
+
+/** Folders in the sites folder that belong to no website, with a way to delete them. Hidden when there are none. */
+function LeftoverFolders() {
+  const { canFiles } = useAuth()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['leftover-folders'], queryFn: () => get<Leftover[]>('/site-folders/leftover'), refetchOnMount: 'always' })
+  const [remove, setRemove] = useState<Leftover | null>(null)
+  const rm = useMutation({
+    mutationFn: (name: string) => del(`/site-folders/leftover/${encodeURIComponent(name)}`),
+    onSuccess: () => (toast(`Folder ${remove?.name} deleted.`), setRemove(null), qc.invalidateQueries({ queryKey: ['leftover-folders'] })),
+  })
+  if (!q.data?.length) return null
+  return (
+    <Card title="Folders without a website" icon={FolderX} pad={false} className="mt-4">
+      <p className="border-b border-line px-5 py-3 text-[13px] text-muted">These folders are in the sites folder but belong to no website, for example from a website deleted with its files kept. While one has a website's name, a new website with that name gets a number. Delete the ones you no longer need.</p>
+      <DataTable rows={q.data} rowKey={(r) => r.name} columns={[
+        { key: 'name', header: 'Folder', cell: (r) => <span className="font-mono">{r.name}</span> },
+        { key: 'files', header: 'Files', cell: (r) => r.files },
+        { key: 'size', header: 'Size', cell: (r) => fmtBytes(r.size) },
+        { key: 'modified', header: 'Changed', cell: (r) => fmtTime(r.modified), hideBelow: 'md' },
+        { key: 'actions', header: '', cell: (r) => canFiles ? <IconButton icon={Trash2} label={`Delete folder ${r.name}`} onClick={() => setRemove(r)} /> : null },
+      ]} />
+      <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} onConfirm={() => remove && rm.mutate(remove.name)} busy={rm.isPending} error={rm.error}
+        title="Delete folder?" name={remove?.name}>
+        {remove ? `Its ${remove.files} files (${fmtBytes(remove.size)}) are deleted. This cannot be undone.` : null}
+      </ConfirmDialog>
+    </Card>
+  )
+}
 
 export default function Files() {
   const sites = useList<Site>('sites')
@@ -44,6 +79,7 @@ export default function Files() {
           </>
         ) : null}
       </Load>
+      <LeftoverFolders />
     </>
   )
 }

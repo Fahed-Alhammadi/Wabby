@@ -16,6 +16,13 @@ Sections marked **Before you update** need an action from you. Each version also
   a website was deleted and created again before publishing: the old website still held its folder
   until the publish. Now the new website gets the plain name back once the old folder is removed,
   as long as it still holds only the starter page. A folder you have put files in never moves.
+- **Changed: a website's folder has the name you typed.** "uaealhamadi.com" is now the folder
+  `uaealhamadi.com`, not `uaealhamadi-com`. Letters of any language, digits, spaces, dots, dashes
+  and underscores are kept; other characters become a dash. Websites you already have keep their
+  folder.
+- **New: Files lists the folders that belong to no website**, with their size and a Delete button.
+  They are left over from a website deleted with its files kept (the default before 1.0.1). While
+  one has a website's name, a new website with that name gets a number; delete it to free the name.
 
 - **README:** Known limitations lists only real limits now; key types, the country database and the
   app guides are described where they belong. Plans for several engines and Docker labels are in the

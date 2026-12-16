@@ -2,7 +2,7 @@
 // Each step is one thing a person does in the interface; a failing step stops the run and saves
 // a picture of the page (set WABBY_WEB_SHOTS to a folder to keep it).
 import { chromium } from 'playwright-core'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 
 const base = process.env.WABBY_WEB_BASE
 const sites = process.env.WABBY_WEB_SITES
@@ -312,7 +312,7 @@ step('a website has file tabs, a reverse proxy does not', async () => {
   await page.getByRole('tab', { name: 'Files' }).click()
   await page.getByRole('button', { name: 'Upload folder' }).waitFor()
   // The folder on the server carries the website's name.
-  await page.getByText('sites/shop', { exact: true }).waitFor()
+  await page.getByText('sites/Shop', { exact: true }).waitFor()
   // Versions and Git deploy sit under the files, in the same view.
   await page.getByRole('heading', { name: 'Versions' }).waitFor()
   await page.getByRole('button', { name: 'Save a copy of the live site' }).click()
@@ -668,6 +668,23 @@ step('the Deployments page is gone from the menu and sends old links to Files', 
   await page.evaluate(() => { history.pushState({}, '', '/deployments'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.waitForURL((u) => u.pathname === '/files')
   await page.getByRole('heading', { name: 'Versions' }).waitFor()
+})
+
+step('a folder without a website is listed on Files and can be deleted', async () => {
+  const dir = process.env.WABBY_WEB_SITES_DIR + '/left over.com'
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(dir + '/index.html', 'old')
+  // Open Files afresh inside the app (a full page load waits on the live stream).
+  await page.evaluate(() => { history.pushState({}, '', '/sites'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
+  await page.evaluate(() => { history.pushState({}, '', '/files'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByRole('heading', { name: 'Folders without a website' }).waitFor()
+  await page.getByText('left over.com', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Delete folder left over.com' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('heading', { name: 'Folders without a website' }).waitFor({ state: 'detached' })
+  check(!existsSync(dir), 'the folder is still on disk')
 })
 
 step('passkeys at an IP address: the console gets a secure address of its own', async () => {

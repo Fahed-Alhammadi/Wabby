@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -70,24 +71,36 @@ func (m *Manager) siteFolder(id string) string {
 
 func (m *Manager) siteDir(id string) string { return filepath.Join(m.opt.SitesDir, m.siteFolder(id)) }
 
-// folderName turns a website's name into a folder name: lower case letters, digits and dashes.
+// folderName turns a website's name into its folder name, as close to the name as typed as a
+// folder allows: letters of any language, digits, spaces, dots, dashes and underscores stay, in
+// their case; anything else (slashes, control characters, ...) becomes one dash. Spaces, dots and
+// dashes at either end go, so the name is never hidden, "." or "..".
 func folderName(name string) string {
 	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
-		switch {
-		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		case b.Len() > 0 && !dash:
-			b.WriteByte('-')
-			dash = true
-		}
-		if b.Len() >= 48 {
+	dash, n := false, 0
+	for _, r := range strings.TrimSpace(name) {
+		if n >= 64 {
 			break
 		}
+		switch {
+		case unicode.IsSpace(r):
+			if strings.HasSuffix(b.String(), " ") {
+				continue // runs of spaces become one
+			}
+			b.WriteByte(' ')
+			dash = false
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_':
+			b.WriteRune(r)
+			dash = r == '-'
+		case !dash:
+			b.WriteByte('-')
+			dash = true
+		default:
+			continue
+		}
+		n++
 	}
-	return strings.Trim(b.String(), "-")
+	return strings.Trim(b.String(), " .-")
 }
 
 // nameSiteFolder gives a website without files yet a folder named after it. The name stays when
@@ -128,6 +141,52 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 			return
 		}
 	}
+}
+
+type leftoverFolder struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Files    int    `json:"files"`
+	Modified string `json:"modified"`
+}
+
+// leftoverFolders lists the folders in the sites folder that no website uses: left behind by a
+// website deleted with its files kept (before 1.0.1 that was the default), or put there by hand.
+// A folder still waiting to go with a deleted website is not one: it belongs to that website
+// until the deletion is published.
+func (m *Manager) leftoverFolders(ctx context.Context) []leftoverFolder {
+	out := []leftoverFolder{}
+	used := map[string]bool{}
+	if rows, err := m.db.QueryContext(ctx, "SELECT folder FROM site_folders"); err == nil {
+		for rows.Next() {
+			var f string
+			if rows.Scan(&f) == nil {
+				used[f] = true
+			}
+		}
+		rows.Close()
+	}
+	sites, _ := m.listResources(ctx, m.db, kindSite)
+	for _, r := range sites {
+		used[r.ID] = true // older websites keep the folder named by their id
+	}
+	entries, err := os.ReadDir(m.opt.SitesDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if !e.IsDir() || used[n] || strings.HasPrefix(n, ".") {
+			continue
+		}
+		size, files := treeSize(filepath.Join(m.opt.SitesDir, n))
+		mod := ""
+		if fi, err := e.Info(); err == nil {
+			mod = fi.ModTime().UTC().Format(time.RFC3339)
+		}
+		out = append(out, leftoverFolder{Name: n, Size: size, Files: files, Modified: mod})
+	}
+	return out
 }
 
 // removeDeletedSiteFolders removes the folders of websites deleted with their files, once the
@@ -465,6 +524,27 @@ func dirSize(root *os.Root, rel string) (size int64, files int) {
 }
 
 func (m *Manager) fileRoutes() {
+	m.route("GET", "/site-folders/leftover", roleOperator, "Files", "Folders in the sites folder that belong to no website", func(c *ctx) error {
+		return c.ok(m.leftoverFolders(c.r.Context()))
+	})
+	m.route("DELETE", "/site-folders/leftover/{name}", roleOperator, "Files", "Delete a folder that belongs to no website", func(c *ctx) error {
+		if c.user == nil || !c.user.CanManageFiles {
+			return errForbidden("Your account may not change site files.")
+		}
+		name := c.param("name")
+		m.editMu.Lock()
+		defer m.editMu.Unlock()
+		for _, f := range m.leftoverFolders(c.r.Context()) {
+			if f.Name == name {
+				if err := os.RemoveAll(filepath.Join(m.opt.SitesDir, name)); err != nil {
+					return errUnavailable("The folder could not be deleted: %v", err)
+				}
+				c.audit("file.leftover.delete", "folder", name, name, fmt.Sprintf("Folder without a website deleted (%d files)", f.Files))
+				return c.noContent()
+			}
+		}
+		return errMissing
+	})
 	m.route("GET", "/system/mounts", roleViewer, "Files", "Folders under /mounts that a website can be served from", func(c *ctx) error {
 		rel, ae := cleanRel(c.query("path"))
 		if ae != nil {

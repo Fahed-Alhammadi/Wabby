@@ -12,6 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **README:** Known limitations keeps only answer checking and dropped underscore headers. The
+  roadmap no longer lists several engines, Docker labels or Kubernetes.
+
 ## 1.0.4 (2026-12-16)
 
 **The Git deploy webhook works at the website's own address, so the console can stay private.**

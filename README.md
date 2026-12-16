@@ -29,7 +29,7 @@ console in a browser, and set up websites, HTTPS and protection from there. Ther
 to write.
 
 > **Status:** version 1.0. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)) and runs
-> on the author's own server. Read [Known limitations](#known-limitations) for what has not been tried yet.
+> on the author's own server. Read [Known limitations](#known-limitations) before you rely on it.
 
 ## Why Wabby
 
@@ -213,7 +213,7 @@ secrets:
 - **A certificate:** HTTPS → Certificates → Request certificate. One window asks for the domains, who issues it and, for a wildcard, the DNS provider. A website with HTTPS gets its certificate by itself.
 - **Several websites at once:** the Websites list has the security profile as a dropdown in every row. Change it there, then publish once.
 - **Protection:** start a new app with the *Monitor* profile, look at Security events for a few days, then switch to *Balanced*. A false alarm can be excluded from the event itself.
-- **Sign in with a passkey:** open the console over HTTPS, go to your name → Account → Passkeys → Add a passkey. If you open it by IP address or plain HTTP, the same card has "Set up a secure address": Wabby makes a website with a name and a certificate that opens the console itself. From then on the sign-in page has "Sign in with a passkey". See [Known limitations](#known-limitations) for where passkeys work.
+- **Sign in with a passkey:** open the console over HTTPS, go to your name → Account → Passkeys → Add a passkey. If you open it by IP address or plain HTTP, the same card has "Set up a secure address": Wabby makes a website with a name and a certificate that opens the console itself. From then on the sign-in page has "Sign in with a passkey". Passkeys work only over HTTPS and by a name (or on `localhost`), not by IP address or plain HTTP.
 - **Behind a CDN:** Settings → Engine and network → Proxies in front of Wabby. Enter the CDN's address ranges and, if it has one, its header with the visitor's address. Websites behind different CDNs: add each CDN with its own header under *CDNs with a header of their own*. See the [guide](docs/guides/behind-a-cdn.md).
 - **Forgot the password:** this also turns off two-factor sign-in and removes the passkeys of that user.
 
@@ -328,15 +328,8 @@ To work on the web interface with live reload, keep that running and start `pnpm
 
 Wabby is at version 1.0. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) and runs on the author's own server, but not yet on many others.
 
-- **Tried against the real services in part:** on the author's server, Let's Encrypt issued certificates through HTTP-01 and through DNS-01 at Cloudflare (with a wildcard), and renewed them automatically. The other DNS services and email delivery are covered up to the network boundary, but have not been run against the real services yet.
-- **DNS providers:** the 30 in the list. Each one is built from its fields in the tests, but none has added a record at the real service yet. A provider that is missing can be reached through the "Own script" entry.
-- **Passkeys** need the console opened over HTTPS and by a name (or on `localhost`). Browsers refuse them over plain HTTP and for an IP address, so `http://YOUR_SERVER:8090` cannot use them; the "Set up a secure address" wizard gives the console a name with HTTPS (you need a DNS name pointing at the server). A passkey belongs to the address it was made at. If the console moves to another name, sign in with the password and add a new passkey. Tested with a software authenticator, Chrome's built-in test authenticator, and a real device on the author's server.
-- **Wabby never runs a build** (no `npm install`, no `npm run build`): it would run inside the gateway. Git deploy copies files that are ready to serve, so commit the built folder (for example `dist`), or upload the build as a ZIP. Git deploy was run against a real GitHub repository, and a push sent by GitHub to the website's own webhook address deployed on a real server. A script or CI job can send it with an API token (`POST /api/v1/sites/{id}/releases?activate=1`).
-- **The cache** is empty after a restart unless the disk level is on (Settings, Cache).
 - **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers and with real apps on the author's server.
 - **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
-- **One engine, no Kubernetes, no Docker label discovery.** One Wabby serves on one server; routes are created in the console or through the API. See the [roadmap](ROADMAP.md).
-- **No Windows code signing or native packages.** Wabby ships as container images.
 
 ## Security
 

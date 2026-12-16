@@ -121,7 +121,7 @@ Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
-Listed in the README under Known limitations: no build step (by design), clustering, response-body inspection in the firewall, Docker label discovery, Kubernetes.
+No build step (by design, see ROADMAP.md, Not planned), several engines for one configuration, Docker label discovery, Kubernetes.
 
 ## CI and release
 

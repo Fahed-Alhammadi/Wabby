@@ -297,6 +297,8 @@ step('a security profile is changed from the list of websites', async () => {
   await pick.click()
   await page.getByRole('option', { name: 'Monitor only' }).click()
   await page.getByText(/Shop gets the profile Monitor only when you publish/).waitFor()
+  // The list refreshes from the draft a moment after the notice; wait for it rather than read once.
+  await pick.filter({ hasText: 'Monitor only' }).waitFor({ timeout: 5000 }).catch(() => {})
   check((await pick.innerText()).includes('Monitor only'), 'the list does not show the new profile')
   check(page.url().endsWith('/sites'), 'choosing a profile opened the website')
   // The Let's Encrypt account has its own menu entry and is gone from Settings.

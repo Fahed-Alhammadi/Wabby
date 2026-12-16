@@ -129,7 +129,7 @@ First run on 13 December 2026, after the repository was created:
 
 - `ci.yaml`: passed on the first push (Go tests with the race detector, the web build, compose check, shellcheck, image build and the container smoke test on linux/amd64).
 - `pages.yaml`: published the website.
-- `container.yaml`: tag `v0.1.0` built linux/amd64 and linux/arm64 with SBOM and provenance, ran the smoke test on the candidate and gave it the tags `0.1.0`, `0.1`, `0` and `latest`. The image can be pulled without signing in.
+- `container.yaml`: tag `v0.1.0` built linux/amd64 and linux/arm64 with SBOM and provenance, ran the smoke test on the candidate and gave it the tags `0.1.0`, `0.1`, `0` and `latest`. The image can be pulled without signing in. Since 1.0.4 (not yet run on GitHub): the web and Go stages build on `$BUILDPLATFORM` and Go cross-compiles (checked locally: both images built, both passed `tests/smoke.sh`); the release first waits for a passed CI run on main for the tagged commit (job `ci-passed`, checked against real commits), checks the tag against `Makefile` and `version.go`, and moves `X.Y`, `X` and `latest` only to the newest release (checked with made-up tags).
 - The published image `ghcr.io/fahed-alhammadi/wabby:0.1.0` was pulled from GHCR on a Mac (linux/arm64) and passed `tests/smoke.sh`.
 
 A later CI run found a data race: a request finishing during shutdown could log after the access logger was closed. Fixed, with `TestAccessLoggerLogAfterClose`.

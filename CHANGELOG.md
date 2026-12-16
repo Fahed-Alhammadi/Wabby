@@ -12,6 +12,12 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **Releases:** the image's web interface and programs are now built on the build machine's own
+  processor for both x64 and arm64, instead of under emulation for arm64, which took most of a
+  release's 20 minutes. The image is the same for you. A release is now built only from a commit
+  whose tests passed on main, the tag must match the version in the code, and a fix for an older
+  version no longer moves `latest`.
+
 ## 1.0.3 (2026-12-16)
 
 **Automatic bans stay after a restart.**

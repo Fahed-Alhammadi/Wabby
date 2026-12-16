@@ -1,6 +1,11 @@
 # Wabby: one image with the engine (the public side) and the console (web interface and API).
 # They run as two separate processes, started and kept running by `wabby` (cmd/wabby).
-FROM node:26-alpine AS web
+#
+# The web interface and the programs are built on the build machine's own platform
+# ($BUILDPLATFORM) and only the final stage is per platform: the web files are the same
+# everywhere, and Go builds for another processor directly (CGO is off; SQLite is pure Go).
+# Building them under emulation took most of a release's 20 minutes.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
 # pnpm in the version package.json names ("packageManager"). Installed with npm, because newer
@@ -10,7 +15,7 @@ COPY web ./
 # vite.config.ts writes the build to ../internal/manager/webui/dist
 RUN pnpm build
 
-FROM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -20,7 +25,9 @@ COPY internal ./internal
 COPY --from=web /src/internal/manager/webui/dist ./internal/manager/webui/dist
 ARG VERSION=1.0.3
 ARG BUILD=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+# Set by BuildKit to the platform being built (linux/amd64 or linux/arm64).
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=${VERSION} -X github.com/fahed-alhammadi/wabby/internal/version.Build=${BUILD}" \
       -o /out/ ./cmd/wabby ./cmd/wabby-engine ./cmd/wabby-console ./cmd/wabby-cli
 

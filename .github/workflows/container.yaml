@@ -9,7 +9,38 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  # A release is built only from a commit whose CI passed on main. It waits for that run instead
+  # of running the tests again; a failed or missing run stops the release before anything is built.
+  ci-passed:
+    name: CI passed on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for i in $(seq 1 60); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?head_sha=$SHA&event=push" \
+              --jq '[.workflow_runs[]] | if any(.conclusion == "success") then "passed"
+                    elif any(.status != "completed") then "running"
+                    elif length > 0 then "failed" else "none" end')"
+            case "$state" in
+              passed) echo "CI passed on $SHA"; exit 0 ;;
+              failed) echo "::error::CI failed on $SHA. Fix it, push, and tag the commit whose CI passed."; exit 1 ;;
+              none) if [ "$i" -ge 10 ]; then
+                      echo "::error::No CI run on main for $SHA. Push the commit to main before tagging it."; exit 1
+                    fi ;;
+            esac
+            echo "CI on $SHA: $state, checking again in 30 s"
+            sleep 30
+          done
+          echo "::error::CI on $SHA did not finish in 30 minutes"; exit 1
+
   publish:
+    needs: ci-passed
     runs-on: ubuntu-latest
     timeout-minutes: 60 # a stuck step ends here instead of holding a runner for six hours
     permissions:
@@ -21,6 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # every release tag, to tell whether this one is the newest
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -31,7 +63,16 @@ jobs:
         env:
           REF: ${{ github.ref_name }}
         run: |
-          echo "version=${REF#v}" >> "$GITHUB_OUTPUT"
+          version="${REF#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $REF"; exit 1; }
+          # The tag must match the version written in the code, or the image would call itself
+          # something else in places (a forgotten version bump).
+          make_v="$(sed -n 's/^VERSION ?= //p' Makefile)"
+          go_v="$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)"
+          if [ "$make_v" != "$version" ] || [ "$go_v" != "$version" ]; then
+            echo "::error::Tag $REF does not match the code (Makefile $make_v, version.go $go_v). Bump the version first."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           # The month picks the release of the built-in country database and renews its cached layer.
           echo "geoip=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
@@ -64,6 +105,8 @@ jobs:
           subject-name: ghcr.io/fahed-alhammadi/wabby
           subject-digest: ${{ steps.image.outputs.digest }}
 
+      # 1.2.3 always gets its own tag. 1.2, 1 and latest move to it only when it is the newest
+      # release among them, so a fix for an older version never takes latest away from a newer one.
       - name: Give the tested digest its release tags
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -72,5 +115,10 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $VERSION"; exit 1; }
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest"; exit 1; }
-          docker buildx imagetools create \
-            --tag "$IMAGE:$VERSION" --tag "$IMAGE:${VERSION%.*}" --tag "$IMAGE:${VERSION%%.*}" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          newest() { git tag -l "$1" | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1; }
+          tags=(--tag "$IMAGE:$VERSION")
+          [ "$(newest "v${VERSION%.*}.*")" = "$VERSION" ] && tags+=(--tag "$IMAGE:${VERSION%.*}")
+          [ "$(newest "v${VERSION%%.*}.*")" = "$VERSION" ] && tags+=(--tag "$IMAGE:${VERSION%%.*}")
+          [ "$(newest 'v*')" = "$VERSION" ] && tags+=(--tag "$IMAGE:latest")
+          echo "Tags: ${tags[*]}"
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"

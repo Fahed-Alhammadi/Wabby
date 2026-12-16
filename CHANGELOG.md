@@ -12,6 +12,14 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.0.2 (2026-12-16)
+
+**Website folders keep the name you typed, and left-over folders can be cleaned up from Files.**
+
+**Before you update:** nothing to do. Websites you already have keep their folder. If your sites
+folder has numbered folders such as `example-com-2` left from earlier deletions, open Files after
+the update: they are listed under "Folders without a website", where you can delete them.
+
 - **Fixed: a website created again under the same name got the folder "name-2".** This happened when
   a website was deleted and created again before publishing: the old website still held its folder
   until the publish. Now the new website gets the plain name back once the old folder is removed,
@@ -23,7 +31,8 @@ Sections marked **Before you update** need an action from you. Each version also
 - **New: Files lists the folders that belong to no website**, with their size and a Delete button.
   They are left over from a website deleted with its files kept (the default before 1.0.1). While
   one has a website's name, a new website with that name gets a number; delete it to free the name.
-
+- **Folder names are kept safe:** never hidden, never `.` or `..`, no slashes, invisible characters
+  or right-to-left tricks, and under 200 bytes.
 - **README:** Known limitations lists only real limits now; key types, the country database and the
   app guides are described where they belong. Plans for several engines and Docker labels are in the
   new [ROADMAP.md](ROADMAP.md).

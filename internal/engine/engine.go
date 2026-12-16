@@ -53,6 +53,8 @@ type Engine struct {
 	log      *slog.Logger
 	instance string
 
+	stopSaving chan struct{}
+
 	rt         atomic.Pointer[runtime]
 	certs      *certStore
 	challenges *challengeStore
@@ -105,6 +107,7 @@ func New(opt Options) (*Engine, error) {
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.streams = newStreamManager(e)
+	e.stopSaving = make(chan struct{})
 	if opt.CacheDir != "" {
 		if err := e.cache.open(opt.CacheDir, e.log); err != nil {
 			e.log.Error("the cache folder cannot be used; answers are cached in memory only", "error", err)
@@ -264,6 +267,9 @@ func (e *Engine) SetIPRules(rules []config.IPRule) error {
 
 // Start binds the public listeners and the control socket.
 func (e *Engine) Start() error {
+	if e.opt.StateDir != "" {
+		go e.keepBansSaved(banSaveInterval)
+	}
 	g := e.rt.Load().snap.Global
 	errLog := log.New(&slogWriter{e.log}, "", 0)
 	connState := func(_ net.Conn, s http.ConnState) {
@@ -393,6 +399,8 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 	if !e.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+	close(e.stopSaving)
+	e.saveState() // first, in case waiting for requests below runs out of time
 	for _, s := range []*http.Server{e.httpSrv, e.httpsSrv} {
 		if s == nil {
 			continue

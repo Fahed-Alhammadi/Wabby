@@ -592,6 +592,7 @@ type banList struct {
 	mu       sync.Mutex
 	bans     map[netip.Addr]time.Time
 	offences map[netip.Addr]*offence
+	changes  uint64 // counts bans added or lifted, so they are saved soon after
 }
 
 type offence struct {
@@ -655,6 +656,7 @@ func (b *banList) offence(ip netip.Addr, cfg *config.AutoBan) bool {
 		}
 	}
 	b.bans[ip] = now.Add(time.Duration(cfg.BanSec) * time.Second)
+	b.changes++
 	return true
 }
 
@@ -690,6 +692,7 @@ func (b *banList) unban(ip netip.Addr) {
 	b.mu.Lock()
 	delete(b.bans, ip)
 	delete(b.offences, ip)
+	b.changes++
 	b.mu.Unlock()
 }
 

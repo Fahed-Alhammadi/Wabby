@@ -82,7 +82,9 @@ func main() {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 	log.Info("shutting down, waiting for running requests")
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	// Under 8 s: the container's launcher kills the engine after that (cmd/wabby), and Docker
+	// itself after 10 s. Requests still running then are cut off either way.
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	if err := e.Shutdown(ctx); err != nil {
 		log.Warn("shutdown was not clean", "error", err)

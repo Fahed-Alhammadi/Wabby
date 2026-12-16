@@ -12,6 +12,12 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **Fixed: automatic bans were lost when the container restarted.** The engine saved them only
+  as the last step of stopping, after waiting for open connections. A connection that stays open
+  (the console's live view, a websocket) kept it waiting until the container killed it, before
+  the bans were saved. Now they are saved a few seconds after each change, and again as soon as
+  the engine starts stopping. Nothing needs to be turned on.
+
 ## 1.0.2 (2026-12-16)
 
 **Website folders keep the name you typed, and left-over folders can be cleaned up from Files.**

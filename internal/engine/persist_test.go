@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -148,4 +150,77 @@ func TestAccessLogFilesOlderThanTheLimitAreRemoved(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir2, "access.log.1")); err == nil {
 		t.Error("a new file was started without an age limit")
 	}
+}
+
+// bansOnDisk reads the saved bans the way the next start does.
+func bansOnDisk(t *testing.T, dir string) *banList {
+	t.Helper()
+	b := newBanList()
+	b.load(filepath.Join(dir, "state", bansFile))
+	return b
+}
+
+// A ban is written to disk a few seconds after it happens, so it survives an engine that is
+// killed or loses power and never gets to shut down.
+func TestAutomaticBansAreSavedWithoutAShutdown(t *testing.T) {
+	old := banSaveInterval
+	banSaveInterval = 50 * time.Millisecond
+	t.Cleanup(func() { banSaveInterval = old })
+	te := newTestEngine(t)
+	cfg := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 600}
+	bad := netip.MustParseAddr("198.51.100.20")
+	te.bans.offence(bad, cfg)
+	deadline := time.Now().Add(3 * time.Second)
+	for !bansOnDisk(t, te.dir).banned(bad) {
+		if time.Now().After(deadline) {
+			t.Fatal("the ban was not saved while the engine runs")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Lifting a ban is saved too.
+	te.bans.unban(bad)
+	deadline = time.Now().Add(3 * time.Second)
+	for bansOnDisk(t, te.dir).banned(bad) {
+		if time.Now().After(deadline) {
+			t.Fatal("the lifted ban is still on disk")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Stopping saves the bans before waiting for running requests: a connection that never ends
+// used to keep the engine waiting until the container killed it, and the bans were lost.
+func TestAutomaticBansAreSavedBeforeWaitingForRequests(t *testing.T) {
+	old := banSaveInterval
+	banSaveInterval = time.Hour // only the shutdown saves here
+	t.Cleanup(func() { banSaveInterval = old })
+	te := newTestEngine(t)
+	bad := netip.MustParseAddr("198.51.100.21")
+	te.bans.offence(bad, &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 600})
+
+	// A request that never finishes arriving keeps the connection busy.
+	c, err := net.Dial("tcp", te.Addr("http"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.Write([]byte("GET / HTTP/1.1\r\nHost: slow.test\r\n"))
+	time.Sleep(100 * time.Millisecond)
+
+	done := make(chan struct{})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		te.Shutdown(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for !bansOnDisk(t, te.dir).banned(bad) {
+		if time.Now().After(deadline) {
+			t.Fatal("the bans were not saved while the engine waits for a running request")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.Close()
+	<-done
 }

@@ -70,6 +70,13 @@ type savedBan struct {
 	Until time.Time `json:"until"`
 }
 
+// changed reports the change counter, to tell whether the bans need saving.
+func (b *banList) changed() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.changes
+}
+
 func (b *banList) save(path string) error {
 	now := time.Now()
 	b.mu.Lock()
@@ -104,7 +111,35 @@ func (b *banList) load(path string) int {
 	return n
 }
 
-// saveState is called when the engine stops.
+// banSaveInterval is how often a change to the automatic bans is written to disk.
+var banSaveInterval = 5 * time.Second
+
+// keepBansSaved writes the automatic bans to disk a few seconds after they change, so a restart
+// keeps them even when the engine is stopped hard (killed, power lost) and never reaches saveState.
+func (e *Engine) keepBansSaved(every time.Duration) {
+	path := filepath.Join(e.opt.StateDir, bansFile)
+	saved := e.bans.changed()
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-e.stopSaving:
+			return
+		case <-t.C:
+		}
+		if n := e.bans.changed(); n != saved {
+			if err := e.bans.save(path); err != nil {
+				e.log.Error("cannot save the automatic bans", "error", err)
+				continue
+			}
+			saved = n
+		}
+	}
+}
+
+// saveState is called when the engine stops: once as soon as it starts stopping (before waiting
+// for running requests, which a long-lived connection can drag out until the engine is killed),
+// and once more at the end.
 func (e *Engine) saveState() {
 	if err := e.stats.save(filepath.Join(e.opt.StateDir, pendingStatsFile)); err != nil {
 		e.log.Error("cannot save the statistics not collected yet", "error", err)

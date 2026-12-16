@@ -28,7 +28,7 @@ console in a browser, and set up websites, HTTPS and protection from there. Ther
 to write.
 
 > **Status:** version 1.0. It is tested (see [the implementation status](docs/IMPLEMENTATION_STATUS.md)) and runs
-> on the author's own server. Read [Known limitations](#known-limitations) before you rely on it.
+> on the author's own server.
 
 ## Why Wabby
 
@@ -53,7 +53,6 @@ to write.
 - [Tech stack](#tech-stack)
 - [Project structure](#project-structure)
 - [Build from source](#build-from-source)
-- [Known limitations](#known-limitations)
 - [Security](#security)
 - [Support](#support)
 - [Contributing](#contributing)
@@ -322,13 +321,6 @@ WABBY_ADMIN_PASSWORD='YOUR_OWN_LONG_PASSWORD' make run
 The console is then at `http://127.0.0.1:8090`, websites at ports 8080 and 8443. The password is only needed the first time.
 
 To work on the web interface with live reload, keep that running and start `pnpm dev` in `web/` (it forwards `/api` to `http://127.0.0.1:8090`; set `WABBY_DEV_API` for another address).
-
-## Known limitations
-
-Wabby is at version 1.0. It is tested (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) and runs on the author's own server, but not yet on many others.
-
-- **Checking answers** (off by default) holds each HTML, JSON, XML or text answer until all of it has arrived, up to a limit (1 MB by default), so pages start to show a little later. Larger answers, streams, downloads, partial answers and answers compressed other than with gzip pass unchecked. Tested with made-up leaking answers and with real apps on the author's server.
-- **Request headers with an underscore in the name are dropped** (as Nginx does), because apps read `X_Forwarded_User` and `X-Forwarded-User` as the same header.
 
 ## Security
 

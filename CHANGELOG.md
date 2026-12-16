@@ -12,8 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-- **README:** Known limitations keeps only answer checking and dropped underscore headers. The
-  roadmap is removed, with its links in the README and on the website.
+- **README:** the Known limitations section and the roadmap are removed, with their links in the
+  README and on the website. What is tested and what is not stays in the
+  [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
 ## 1.0.4 (2026-12-16)
 

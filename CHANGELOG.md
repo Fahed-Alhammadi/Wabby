@@ -13,7 +13,7 @@ Sections marked **Before you update** need an action from you. Each version also
 ## Unreleased
 
 - **README:** Known limitations keeps only answer checking and dropped underscore headers. The
-  roadmap no longer lists several engines, Docker labels or Kubernetes.
+  roadmap is removed, with its links in the README and on the website.
 
 ## 1.0.4 (2026-12-16)
 
@@ -71,8 +71,8 @@ the update: they are listed under "Folders without a website", where you can del
 - **Folder names are kept safe:** never hidden, never `.` or `..`, no slashes, invisible characters
   or right-to-left tricks, and under 200 bytes.
 - **README:** Known limitations lists only real limits now; key types, the country database and the
-  app guides are described where they belong. Plans for several engines and Docker labels are in the
-  new [ROADMAP.md](ROADMAP.md).
+  app guides are described where they belong. Plans for several engines and Docker labels moved to
+  a roadmap file.
 
 ## 1.0.1 (2026-12-15)
 

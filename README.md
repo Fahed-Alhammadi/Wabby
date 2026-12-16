@@ -18,7 +18,6 @@
   <a href="#features">Features</a> ·
   <a href="docs/guides/apps.md">App guides</a> ·
   <a href="CHANGELOG.md">What's new</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 

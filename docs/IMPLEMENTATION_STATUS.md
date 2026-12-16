@@ -121,7 +121,7 @@ Run locally on linux/arm64 and by CI on linux/amd64.
 
 ## Not built
 
-No build step (by design, see ROADMAP.md, Not planned), several engines for one configuration, Docker label discovery, Kubernetes.
+No build step (by design: it would run other people's code next to the certificates and passwords), several engines for one configuration, Docker label discovery, Kubernetes.
 
 ## CI and release
 

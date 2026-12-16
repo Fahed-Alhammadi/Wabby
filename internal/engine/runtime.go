@@ -70,6 +70,7 @@ type siteRT struct {
 	tlsOverride *tls.Config
 	hsts        string
 	maint       *maintenanceRT
+	hook        *deployHookRT
 }
 
 type routeRT struct {
@@ -216,6 +217,10 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			site.routes = append(site.routes, r)
 		}
 		sortRoutes(site.routes)
+		if sc.DeployHook != nil {
+			site.hook = newDeployHook(e, shield, sc)
+			rt.closers = append(rt.closers, site.hook.handler.close)
+		}
 		for _, d := range sc.Domains {
 			if strings.HasPrefix(d, "*.") {
 				rt.wildcard[d[2:]] = site

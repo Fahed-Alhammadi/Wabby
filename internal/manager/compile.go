@@ -180,6 +180,11 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: tls, ProfileID: sr.ProfileID,
 			AccessPolicyID: sr.AccessPolicyID, ResponseHeaders: sr.ResponseHeaders, AllowEncodedSlashes: sr.AllowEncodedSlashes, AccessLog: sr.AccessLog,
 			Maintenance: sr.Maintenance, ErrorPage: page}
+		if sr.Deploy != nil {
+			if secret, err := m.unseal(sr.Deploy.WebhookSecret); err == nil && secret != "" {
+				site.DeployHook = &config.DeployHook{Token: deployHookToken(secret)}
+			}
+		}
 		for _, rt := range sr.Routes {
 			if a := rt.Action.Static; a != nil && strings.HasPrefix(a.Root, managedRoot) {
 				cp := *a

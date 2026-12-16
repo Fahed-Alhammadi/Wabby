@@ -126,7 +126,22 @@ type Site struct {
 	AccessLog           bool              `json:"accessLog"`
 	Maintenance         *Maintenance      `json:"maintenance,omitempty"`
 	ErrorPage           *ErrorPage        `json:"errorPage,omitempty"`
+	DeployHook          *DeployHook       `json:"deployHook,omitempty"`
 }
+
+// DeployHook lets a website connected to Git take the push webhook of GitHub, GitLab, Gitea or
+// Forgejo at its own address: POST https://<domain>/.well-known/wabby/deploy/<token>. The
+// engine answers only that one path, checks the request and passes it to the console's
+// webhook of this site. Everything else of the console stays where it is.
+type DeployHook struct {
+	Token string `json:"token"`
+}
+
+// DeployHookPrefix is the path under which a website takes its deploy webhook.
+const DeployHookPrefix = "/.well-known/wabby/deploy/"
+
+// MaxDeployHookBytes limits the body of a deploy webhook (the console allows the same).
+const MaxDeployHookBytes = 5 << 20
 
 // Maintenance closes a site for visitors with a "back soon" page (503), while the addresses
 // in AllowCIDRs still reach it.

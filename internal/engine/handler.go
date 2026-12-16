@@ -118,6 +118,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.errPage = site.cfg.ErrorPage
+	// The deploy webhook works also while the website is in maintenance.
+	if h := site.hook; h != nil && r.URL.Path == h.path {
+		e.serveDeployHook(rec, r, info, site, h)
+		return
+	}
 	if m := site.maint; m != nil && !m.open(info.ClientIP) {
 		info.Shield = "maintenance"
 		m.serve(rec, r, site.cfg.ErrorPage)

@@ -184,6 +184,9 @@ func Validate(s *Snapshot, opt Options) error {
 				}
 			}
 		}
+		if h := site.DeployHook; h != nil && !deployTokenRe.MatchString(h.Token) {
+			v.add(f+".deployHook.token", "must be 16 to 64 lowercase hex characters")
+		}
 		if p := site.ErrorPage; p != nil && len(p.HTML) > MaxErrorPageBytes {
 			v.add(f+".errorPage.html", "must be at most 64 KB")
 		}
@@ -311,6 +314,8 @@ func ParseCIDR(s string) (netip.Prefix, error) {
 	a = a.Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
+
+var deployTokenRe = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
 
 func (v *validator) siteTLS(f string, t *SiteTLS) {
 	switch t.MinVersion {

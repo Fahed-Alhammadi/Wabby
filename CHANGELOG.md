@@ -12,6 +12,24 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.0.4 (2026-12-16)
+
+**The Git deploy webhook works at the website's own address, so the console can stay private.**
+
+- **Git deploy: the webhook works at the website's own address.** The Git deploy card now shows
+  `https://<your domain>/.well-known/wabby/deploy/<code>`, so GitHub, GitLab, Gitea or Forgejo can
+  reach it while the console stays on your own network. The engine passes only this one address
+  to the console's webhook of that website. The firewall and the bot rules of the security profile
+  do not read it (they refused GitHub's JSON, which is full of links), so the website can stay on
+  Strict. IP rules, automatic bans, country rules and rate limits still apply. The address works
+  once the website is published. The console address keeps working, and so does a route you made
+  by hand for it.
+- **The webhook is hard to flood.** The engine refuses anything that cannot be a delivery (not
+  POST, not JSON, no signature, over 5 MB) without asking the console, allows 30 deliveries a
+  minute per address and 120 per website, and counts refused deliveries and wrong signatures
+  towards the automatic ban. The console reads at most two deliveries at a time and answers the
+  rest with 429.
+
 - **Releases:** the image's web interface and programs are now built on the build machine's own
   processor for both x64 and arm64, instead of under emulation for arm64, which took most of a
   release's 20 minutes. The image is the same for you. A release is now built only from a commit

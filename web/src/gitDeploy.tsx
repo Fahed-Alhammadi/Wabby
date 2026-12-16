@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GitBranch, Save } from 'lucide-react'
 import { get, post } from './api'
@@ -15,10 +15,11 @@ export function GitDeploy({ site }: { site: Res<Site> }) {
   const save = useSave<Site>('sites')
   const [d, setD] = useState(() => site.data.deploy ?? { repo: '', branch: 'main', subdir: '', token: '', webhookSecret: '', autoActivate: true })
   const [job, setJob] = useState<string | null>(null)
-  const info = useQuery({ queryKey: ['deploy', site.id, site.version], queryFn: () => get<{ configured: boolean; webhookPath?: string; webhookSecret?: string; gitAvailable?: boolean }>(`/sites/${site.id}/deploy`), enabled: canFiles })
+  const info = useQuery({ queryKey: ['deploy', site.id, site.version], queryFn: () => get<{ configured: boolean; webhookPath?: string; webhookAddress?: string; webhookSecret?: string; gitAvailable?: boolean }>(`/sites/${site.id}/deploy`), enabled: canFiles })
   const run = useMutation({ mutationFn: () => post<Job>(`/sites/${site.id}/deploy`), onSuccess: (j) => setJob(j.id), onError: (e) => toast(errText(e), 'bad') })
   if (!canFiles) return null
-  const hook = info.data?.webhookPath ? window.location.origin + info.data.webhookPath : ''
+  const viaConsole = info.data?.webhookPath ? window.location.origin + info.data.webhookPath : ''
+  const hook = info.data?.webhookAddress || viaConsole
   return (
     <FormErrors error={save.error}>
       <Card title="Git deploy" icon={GitBranch} className="mt-4">
@@ -39,8 +40,16 @@ export function GitDeploy({ site }: { site: Res<Site> }) {
         </FormSection>
         {info.data?.configured ? (
           <FormSection title="Deploy on push" description="Add this as a webhook in GitHub, GitLab, Gitea or Forgejo, for push events, with content type JSON. Only a push to the branch above starts a deployment.">
-            <DefList items={[['Address', <span className="flex flex-wrap items-center gap-2"><Code>{hook}</Code><CopyButton text={hook} /></span>], ['Secret', <span className="flex flex-wrap items-center gap-2"><Code>{info.data.webhookSecret}</Code><CopyButton text={info.data.webhookSecret ?? ''} /></span>]]} />
-            <p className="text-[13px] text-muted">The repository service must be able to reach the console at this address. Requests without the right signature are refused.</p>
+            <DefList items={[
+              ['Address', <span className="flex min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"><Code>{hook}</Code><CopyButton text={hook} /></span>],
+              ['Secret', <span className="flex min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"><Code>{info.data.webhookSecret}</Code><CopyButton text={info.data.webhookSecret ?? ''} /></span>],
+              ...(info.data.webhookAddress ? [['Through the console', <span className="flex min-w-0 flex-wrap items-center gap-2 [overflow-wrap:anywhere]"><Code>{viaConsole}</Code><CopyButton text={viaConsole} /></span>] as [string, ReactNode]] : []),
+            ]} />
+            {info.data.webhookAddress ? (
+              <p className="text-[13px] text-muted">The address is on this website, so the console does not have to be reachable from the internet. It works once the website is published. Only this one address is passed to the console, the firewall of the security profile does not read it, and requests without the right signature are refused. Country rules still apply: GitHub sends from the United States.</p>
+            ) : (
+              <p className="text-[13px] text-muted">The repository service must be able to reach the console at this address. Give the website a domain to get an address on the website itself. Requests without the right signature are refused.</p>
+            )}
           </FormSection>
         ) : null}
       </Card>

@@ -39,6 +39,7 @@ type policyRT struct {
 	routeID string
 	profile *profileRT
 	access  *accessRT
+	hook    bool // the deploy webhook: no bot rules, no firewall (see deployhook.go)
 }
 
 func lowerAll(in []string) []string {
@@ -126,14 +127,21 @@ func (p *policyRT) emit(r *http.Request, info *reqInfo, typ, action, severity, r
 // deny answers a blocked request and counts it toward an automatic ban.
 func (p *policyRT) deny(w http.ResponseWriter, r *http.Request, info *reqInfo, shield string, code int, msg string) {
 	info.Shield = shield
-	if p.profile != nil && p.profile.cfg.AutoBan != nil && shield != "auth" && info.ClientIP.IsValid() {
+	if shield != "auth" {
+		p.strike(r, info)
+	}
+	plainError(w, r, code, msg)
+}
+
+// strike counts a blocked request towards the automatic ban of the profile.
+func (p *policyRT) strike(r *http.Request, info *reqInfo) {
+	if p.profile != nil && p.profile.cfg.AutoBan != nil && info.ClientIP.IsValid() {
 		ab := p.profile.cfg.AutoBan
 		if p.s.e.bans.offense(info.ClientIP, ab) {
 			p.emit(r, info, "ban", "block", "warning", "",
 				fmt.Sprintf("Client banned for %d seconds after %d blocked requests", ab.BanSec, ab.Threshold), false)
 		}
 	}
-	plainError(w, r, code, msg)
 }
 
 // check runs the chain. It returns false when it has already answered the request.
@@ -158,6 +166,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 		return false
 	case "allow":
 		allowed = true
+		info.ipAllowed = true
 	}
 	if !allowed {
 		if e.bans.banned(ip) {
@@ -192,7 +201,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 			}
 		}
 		// 3. Bots, by User-Agent. This is a courtesy filter: the header is trivially forged.
-		if b := prof.cfg.Bots; b.Mode != "off" && !allowed {
+		if b := prof.cfg.Bots; b.Mode != "off" && !allowed && !p.hook {
 			if why := p.botMatch(r.UserAgent()); why != "" {
 				if b.Mode == "block" {
 					p.emit(r, info, "bot", "block", "notice", why, "Blocked by the bot policy: "+why, true)
@@ -252,7 +261,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 			}
 		}
 		// 5. Cross-origin preflight is answered here, before any sign-in is asked for.
-		if c := prof.cfg.Headers.CORS; c != nil && r.Method == http.MethodOptions &&
+		if c := prof.cfg.Headers.CORS; c != nil && !p.hook && r.Method == http.MethodOptions &&
 			r.Header.Get("Origin") != "" && r.Header.Get("Access-Control-Request-Method") != "" {
 			h := w.Header()
 			if corsOrigin(c, r.Header.Get("Origin")) != "" {
@@ -281,7 +290,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	}
 
 	// 7. Web application firewall.
-	if p.profile != nil && p.profile.waf != nil && !trusted {
+	if p.profile != nil && p.profile.waf != nil && !trusted && !p.hook {
 		if !p.profile.waf.check(w, r, info, p) {
 			return false
 		}

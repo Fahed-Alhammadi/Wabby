@@ -28,6 +28,7 @@ type reqInfo struct {
 	ID             string
 	ClientIP       netip.Addr
 	PeerTrusted    bool
+	ipAllowed      bool // a manual allow rule matched: no rate limits for this client
 	HTTPS          bool
 	Host           string
 	SiteID         string

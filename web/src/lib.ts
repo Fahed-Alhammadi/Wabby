@@ -137,7 +137,7 @@ export const countryName = (() => {
 })()
 
 export const eventTypeLabel: Record<string, string> = {
-  waf: 'Firewall rule', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection',
+  waf: 'Firewall rule', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection', hook: 'Deploy webhook',
   ban: 'Automatic ban', upstream: 'Upstream', certificate: 'Certificate', config: 'Configuration', listener: 'Listener',
 }
 

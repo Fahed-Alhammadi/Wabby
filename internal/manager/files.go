@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -26,6 +27,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/fahed-alhammadi/wabby/internal/config"
 )
 
 // A managed site's files live in numbered release folders:
@@ -909,7 +912,8 @@ func (m *Manager) fileRoutes() {
 		secret, _ := m.unseal(s.Deploy.WebhookSecret)
 		_, gitErr := exec.LookPath("git")
 		return c.ok(map[string]any{"configured": true, "repo": s.Deploy.Repo, "branch": s.Deploy.Branch, "subdir": s.Deploy.Subdir,
-			"webhookPath": "/api/v1/hooks/deploy/" + s.ID, "webhookSecret": secret, "gitAvailable": gitErr == nil})
+			"webhookPath": "/api/v1/hooks/deploy/" + s.ID, "webhookSecret": secret, "gitAvailable": gitErr == nil,
+			"webhookAddress": m.siteHookAddress(s, secret)})
 	})
 	m.route("POST", "/sites/{id}/deploy", roleOperator, "Deployments", "Fetch the repository now and create a release", func(c *ctx) error {
 		if c.user == nil || !c.user.CanManageFiles {
@@ -925,8 +929,17 @@ func (m *Manager) fileRoutes() {
 	// The webhook is public by nature: the forge calls it. It is protected by the per-site
 	// secret, and the same delivery is accepted only once.
 	m.route("POST", "/hooks/deploy/{id}", rolePublic, "Deployments", "Webhook for GitHub, GitLab, Gitea or Forgejo", func(c *ctx) error {
+		// At most two deliveries are read at a time: a flood of fake ones is answered at once
+		// and cannot keep the console busy for the people using it.
+		select {
+		case hookSlots <- struct{}{}:
+			defer func() { <-hookSlots }()
+		default:
+			c.w.Header().Set("Retry-After", "5")
+			return &apiError{Status: 429, Code: "busy", Message: "Wabby is handling other deliveries. Try again shortly."}
+		}
 		rctx := c.r.Context()
-		body, err := c.readBody(5 << 20)
+		body, err := c.readBody(config.MaxDeployHookBytes)
 		if err != nil {
 			return errBad("The request is too large.")
 		}
@@ -972,6 +985,40 @@ func (m *Manager) fileRoutes() {
 		m.auditRaw(rctx, "webhook", "", c.ip, "deploy.webhook", kindSite, s.ID, s.Name, "ok", "Deployment started by webhook")
 		return c.json(202, map[string]any{"job": job.ID})
 	})
+}
+
+// hookSlots limits how many webhook deliveries the console reads at the same time.
+var hookSlots = make(chan struct{}, 2)
+
+// siteHookAddress is the webhook address at the website's own first domain (not a wildcard),
+// or "" when the website has none.
+func (m *Manager) siteHookAddress(s *SiteRes, secret string) string {
+	if secret == "" {
+		return ""
+	}
+	for _, d := range s.Domains {
+		if strings.HasPrefix(d, "*.") {
+			continue
+		}
+		scheme, port, def := "http", m.opt.PublicHTTPPort, 80
+		if s.TLS.Enabled {
+			scheme, port, def = "https", m.opt.PublicHTTPSPort, 443
+		}
+		host := d
+		if port != 0 && port != def {
+			host = net.JoinHostPort(d, strconv.Itoa(port))
+		}
+		return scheme + "://" + host + config.DeployHookPrefix + deployHookToken(secret)
+	}
+	return ""
+}
+
+// deployHookToken is the last part of a website's own webhook address. It comes from the
+// webhook secret, so a new secret also moves the address, and it tells nothing about the secret.
+func deployHookToken(secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("wabby deploy webhook address"))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 
 func pathErr(err error) string {

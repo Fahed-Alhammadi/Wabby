@@ -12,6 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.0.3 (2026-12-16)
+
+**Automatic bans stay after a restart.**
+
 - **Fixed: automatic bans were lost when the container restarted.** The engine saved them only
   as the last step of stopping, after waiting for open connections. A connection that stays open
   (the console's live view, a websocket) kept it waiting until the container killed it, before

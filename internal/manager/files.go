@@ -104,6 +104,12 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 	if base == "" {
 		return
 	}
+	// The plain name held by a website that is deleted but not yet published: wait for it.
+	wants := ""
+	var leaving int
+	if m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM site_folders WHERE folder = ? AND remove = 1", base).Scan(&leaving); leaving > 0 {
+		wants = base
+	}
 	for i := 1; i < 1000; i++ {
 		f := base
 		if i > 1 {
@@ -112,7 +118,11 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 		if _, err := os.Lstat(filepath.Join(m.opt.SitesDir, f)); err == nil {
 			continue
 		}
-		if _, err := m.db.ExecContext(ctx, "INSERT INTO site_folders (site_id, folder) VALUES (?, ?)", siteID, f); err == nil {
+		w := wants
+		if f == base {
+			w = ""
+		}
+		if _, err := m.db.ExecContext(ctx, "INSERT INTO site_folders (site_id, folder, wants) VALUES (?, ?, ?)", siteID, f, w); err == nil {
 			return
 		} else if !isUnique(err) {
 			return
@@ -123,10 +133,11 @@ func (m *Manager) nameSiteFolder(ctx context.Context, siteID, name string) {
 // removeDeletedSiteFolders removes the folders of websites deleted with their files, once the
 // website is in neither the draft nor the running configuration, so nothing still serves them.
 // A rollback to a revision that has the website again finds its folder gone.
-func (m *Manager) removeDeletedSiteFolders(ctx context.Context) {
+// It reports whether it removed one, so a folder name became free.
+func (m *Manager) removeDeletedSiteFolders(ctx context.Context) (removed bool) {
 	rows, err := m.db.QueryContext(ctx, "SELECT site_id FROM site_folders WHERE remove = 1")
 	if err != nil {
-		return
+		return false
 	}
 	var ids []string
 	for rows.Next() {
@@ -137,13 +148,13 @@ func (m *Manager) removeDeletedSiteFolders(ctx context.Context) {
 	}
 	rows.Close()
 	if len(ids) == 0 {
-		return
+		return false
 	}
 	live := map[string]bool{}
 	if rev, err := m.activeRevision(ctx); err == nil && rev != nil {
 		d, err := rev.load()
 		if err != nil {
-			return // unsure what runs: keep everything for now
+			return false // unsure what runs: keep everything for now
 		}
 		for _, r := range d.Resources[kindSite] {
 			live[r.ID] = true
@@ -161,7 +172,66 @@ func (m *Manager) removeDeletedSiteFolders(ctx context.Context) {
 		m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
 		m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", id)
 		m.log.Info("removed the folder of a deleted website", "site", id, "folder", filepath.Base(dir))
+		removed = true
 	}
+	return removed
+}
+
+// reclaimFolderNames gives a website its plain folder name back when it got "name-2" only
+// because a deleted website still held "name" (deleted and created again before publishing;
+// site_folders.wants). Only a folder that still holds nothing but the untouched starter page is
+// renamed: once it has files, they never move, and the wish is dropped. It reports whether a
+// folder was renamed; the engine then needs the configuration again, since it knows each website
+// by its folder's path.
+func (m *Manager) reclaimFolderNames(ctx context.Context) (renamed bool) {
+	rows, err := m.db.QueryContext(ctx, "SELECT site_id, folder, wants FROM site_folders WHERE remove = 0 AND wants != ''")
+	if err != nil {
+		return false
+	}
+	type row struct{ id, folder, wants string }
+	var all []row
+	for rows.Next() {
+		var x row
+		if rows.Scan(&x.id, &x.folder, &x.wants) == nil {
+			all = append(all, x)
+		}
+	}
+	rows.Close()
+	for _, x := range all {
+		base := x.wants
+		var taken int
+		m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM site_folders WHERE folder = ?", base).Scan(&taken)
+		if taken > 0 {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(m.opt.SitesDir, base)); err == nil {
+			continue
+		}
+		if r, err := m.getResource(ctx, m.db, kindSite, x.id); err != nil || folderName(r.Name) != base {
+			continue // not a website named like this any more
+		}
+		from := filepath.Join(m.opt.SitesDir, x.folder)
+		if !onlyStarterPage(from) {
+			m.db.ExecContext(ctx, "UPDATE site_folders SET wants = '' WHERE site_id = ?", x.id)
+			continue
+		}
+		if err := os.Rename(from, filepath.Join(m.opt.SitesDir, base)); err != nil {
+			continue
+		}
+		if _, err := m.db.ExecContext(ctx, "UPDATE site_folders SET folder = ?, wants = '' WHERE site_id = ?", base, x.id); err != nil {
+			os.Rename(filepath.Join(m.opt.SitesDir, base), from)
+			continue
+		}
+		m.log.Info("gave a website its folder name back", "site", x.id, "from", x.folder, "to", base)
+		renamed = true
+	}
+	return renamed
+}
+
+// freeFolderNames removes the folders of deleted websites and gives their names back. It says
+// whether the engine must load the configuration again.
+func (m *Manager) freeFolderNames(ctx context.Context) bool {
+	return m.removeDeletedSiteFolders(ctx) && m.reclaimFolderNames(ctx)
 }
 
 // starterPageRE matches the starter page of any website name, as initSiteFiles wrote it.
@@ -303,6 +373,11 @@ func activeRelease(siteDir string) int {
 func (m *Manager) reapply(ctx context.Context) error {
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
+	return m.reapplyLocked(ctx)
+}
+
+// reapplyLocked is reapply for a caller that holds publishMu.
+func (m *Manager) reapplyLocked(ctx context.Context) error {
 	rev, err := m.activeRevision(ctx)
 	if err != nil {
 		return nil

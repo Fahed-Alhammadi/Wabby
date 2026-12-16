@@ -968,7 +968,9 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 			// The folder is removed once the deletion is published: until then the running
 			// website still serves it. A website that was never published loses it at once.
 			m.db.ExecContext(ctx, "INSERT INTO site_folders (site_id, folder, remove) VALUES (?, ?, 1) ON CONFLICT (site_id) DO UPDATE SET remove = 1", id, m.siteFolder(id))
-			m.removeDeletedSiteFolders(ctx)
+			if m.freeFolderNames(ctx) {
+				m.reapply(ctx)
+			}
 		} else {
 			// Files kept: the folder stays as it is and its name is free for a new website.
 			m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)

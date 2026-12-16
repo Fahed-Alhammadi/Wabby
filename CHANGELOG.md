@@ -12,6 +12,11 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+- **Fixed: a website created again under the same name got the folder "name-2".** This happened when
+  a website was deleted and created again before publishing: the old website still held its folder
+  until the publish. Now the new website gets the plain name back once the old folder is removed,
+  as long as it still holds only the starter page. A folder you have put files in never moves.
+
 - **README:** Known limitations lists only real limits now; key types, the country database and the
   app guides are described where they belong. Plans for several engines and Docker labels are in the
   new [ROADMAP.md](ROADMAP.md).

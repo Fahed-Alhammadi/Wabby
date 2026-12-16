@@ -111,6 +111,9 @@ var migrations = []string{
 	// remove = 1: the website was deleted with its files. Its folder goes once the website is
 	// in neither the draft nor the running configuration. Folders kept until now stay.
 	`ALTER TABLE site_folders ADD COLUMN remove INTEGER NOT NULL DEFAULT 0;`,
+	// wants: the plain folder name a website would have had, when a deleted website still held
+	// it (deleted and created again before publishing). It gets that name once it is free.
+	`ALTER TABLE site_folders ADD COLUMN wants TEXT NOT NULL DEFAULT '';`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

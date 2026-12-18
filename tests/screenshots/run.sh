@@ -57,7 +57,8 @@ node "$HERE/shoot.mjs" "$WORK/out"
 cp "$WORK"/out/*.png "$ROOT/screenshots/web/"
 for p in backups:16-backups certificates:08-certificates dashboard-light:21-dashboard-light dashboard:01-dashboard \
     insights:12-insights new-website:03-new-website revisions:15-revisions security-events:11-security-events \
-    shield:09-shield websites:02-websites upstreams:07-upstreams request-certificate:24-request-certificate; do
+    shield:09-shield websites:02-websites upstreams:07-upstreams request-certificate:24-request-certificate \
+    custom-rules:31-custom-rules ip-lists:30-ip-lists; do
     sips -z 1050 1680 "$ROOT/screenshots/web/${p#*:}.png" --out "$ROOT/Website/assets/${p%%:*}.png" >/dev/null
 done
 sips -z 900 416 "$ROOT/screenshots/web/22-dashboard-phone.png" --out "$ROOT/Website/assets/dashboard-phone.png" >/dev/null

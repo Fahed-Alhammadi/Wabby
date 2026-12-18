@@ -1,3 +1,4 @@
+import { CustomRules } from '../customrules'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -133,7 +134,7 @@ function Inner({ site }: { site: Res<Site> }) {
                   ) : null}
                 </>
               ) : null}
-              {tab === 'security' ? <SecurityForm draft={draft} patch={patch} /> : null}
+              {tab === 'security' ? <SecurityForm draft={draft} patch={patch} siteId={site.id} /> : null}
             </fieldset>
             {canWrite ? (
               <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
@@ -155,13 +156,16 @@ function Inner({ site }: { site: Res<Site> }) {
   )
 }
 
-function SecurityForm({ draft, patch }: { draft: Site; patch: (p: Partial<Site>) => void }) {
+function SecurityForm({ draft, patch, siteId }: { draft: Site; patch: (p: Partial<Site>) => void; siteId: string }) {
   const look = useLookups()
   return (
     <>
-      <FormSection title="Protection" description={<>Profiles bundle the firewall, rate limits, bot and country rules. Edit them under <Link className="text-primary-ink hover:underline" to="/security/policies">Security profiles</Link>.</>}>
+      <FormSection title="Protection" description={<>Profiles bundle the firewall, custom rules, rate limits, bot and country rules. Edit them under <Link className="text-primary-ink hover:underline" to="/security/policies">Security profiles</Link>.</>}>
         <SelectField label="Security profile" name="profileId" value={draft.profileId} onChange={(v) => patch({ profileId: v })} options={look.profileOptions('None')} />
         <SelectField label="Sign-in protection" name="accessPolicyId" hint="Asks for a password before anything of this website is shown." value={draft.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />
+      </FormSection>
+      <FormSection title="Custom rules" description="Rules for this website only. They are checked before the custom rules of its security profile, and apply even without a profile.">
+        <CustomRules value={draft.customRules} onChange={(customRules) => patch({ customRules })} hitKey={`site:${siteId}`} intro="" />
       </FormSection>
       <FormSection title="Response headers" description="Added to every answer of this website. Security headers are set by the profile.">
         <KeyValueField label="Headers" keyLabel="Header" value={draft.responseHeaders} onChange={(v) => patch({ responseHeaders: v })} />

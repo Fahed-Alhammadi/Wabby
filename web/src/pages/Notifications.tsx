@@ -12,7 +12,7 @@ import { Status } from '../status'
 
 type Note = { id: number; time: string; severity: string; kind: string; title: string; body: string; read: boolean }
 type Delivery = { id: number; time: string; channel: string; kind: string; title: string; severity: string; status: string; attempts: number; error: string }
-const kindsOf: Record<string, string> = { certificate: 'Certificates', upstream: 'Upstream servers', engine: 'Engine', security: 'Security', backup: 'Backups', config: 'Configuration', system: 'System', traffic: 'Traffic', deploy: 'Deployments' }
+const kindsOf: Record<string, string> = { certificate: 'Certificates', upstream: 'Upstream servers', engine: 'Engine', security: 'Security', backup: 'Backups', config: 'Configuration', system: 'System', traffic: 'Traffic', deploy: 'Deployments', iplist: 'IP lists' }
 const blank: Channel = { name: '', type: 'ntfy', enabled: true, minSeverity: 'warning', kinds: [], ntfy: { url: 'https://ntfy.sh', topic: '', token: '' }, smtp: null, webhook: null }
 
 export default function Notifications() {

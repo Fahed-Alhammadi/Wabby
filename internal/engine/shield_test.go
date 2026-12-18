@@ -303,7 +303,7 @@ func TestRateLimitAndAutoBan(t *testing.T) {
 }
 
 func TestIPRules(t *testing.T) {
-	s := newIPRuleStore()
+	s := newIPRuleStore(nil)
 	soon := time.Now().Add(-time.Minute)
 	err := s.set([]config.IPRule{
 		{ID: "1", CIDR: "10.0.0.0/8", Action: "deny"},
@@ -324,7 +324,7 @@ func TestIPRules(t *testing.T) {
 		{"203.0.113.9", "x", "deny"}, {"2001:db8::1", "x", "deny"}, {"2001:db9::1", "x", ""},
 	}
 	for _, c := range cases {
-		if got, _ := s.verdict(netip.MustParseAddr(c.ip), c.site); got != c.want {
+		if got, _ := s.verdict(netip.MustParseAddr(c.ip), c.site, ""); got != c.want {
 			t.Errorf("%s on %s: got %q, want %q", c.ip, c.site, got, c.want)
 		}
 	}

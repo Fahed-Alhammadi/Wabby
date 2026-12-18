@@ -46,9 +46,11 @@ await session(big, 'dark', async (page, go, shot) => {
     ['06-reverse-proxies', '/routes'], ['07-upstreams', '/pools'], ['08-certificates', '/certificates'], ['09-shield', '/security'], ['10-security-profiles', '/security/policies'],
     ['11-security-events', '/security/events'], ['12-insights', '/analytics'], ['13-access-logs', '/logs'], ['14-health', '/health'], ['15-revisions', '/revisions'],
     ['16-backups', '/backups'], ['17-settings', '/settings'], ['18-about', '/about'], ['29-whats-new', '/about/whats-new'], ['19-account', '/settings/account'], ['23-dns-providers', '/dns'],
-    ['26-website-defaults', '/settings/websites'],
+    ['26-website-defaults', '/settings/websites'], ['30-ip-lists', '/security/lists'], ['32-ip-rules', '/security/ip'],
   ]
   for (const [n, p] of list) { await go(p); await shot(n) }
+  await go('/security/rules')
+  await page.getByRole('button', { name: /WordPress probes/ }).first().click(); await shot('31-custom-rules')
   await go(`/sites/${id('Shop')}`); await shot('04-website')
   await page.getByRole('tab', { name: 'Configuration' }).click()
   await page.getByRole('radio', { name: /Routes/ }).click(); await shot('05-website-routes')

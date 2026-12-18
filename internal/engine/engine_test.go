@@ -1073,7 +1073,7 @@ func TestHostAndAddressParsing(t *testing.T) {
 		{req("10.0.0.1:5", "10.0.0.3, 10.0.0.2"), "10.0.0.3", true}, // all trusted: the farthest one
 	}
 	for i, c := range cases {
-		got, tr := clientAddr(c.r, trusted, "")
+		got, tr := clientAddr(c.r, prefixTrust(trusted), "")
 		if got.String() != c.want || tr != c.trusted {
 			t.Errorf("case %d: got %s trusted=%v, want %s trusted=%v", i, got, tr, c.want, c.trusted)
 		}
@@ -1106,7 +1106,7 @@ func TestClientAddressHeader(t *testing.T) {
 		{req("10.0.0.1:5", "Cf-Connecting-Ip", "2001:db8::7"), "2001:db8::7", true},
 	}
 	for i, c := range cases {
-		got, tr := clientAddr(c.r, trusted, "Cf-Connecting-Ip")
+		got, tr := clientAddr(c.r, prefixTrust(trusted), "Cf-Connecting-Ip")
 		if got.String() != c.want || tr != c.trusted {
 			t.Errorf("case %d: got %s trusted=%v, want %s trusted=%v", i, got, tr, c.want, c.trusted)
 		}
@@ -1171,7 +1171,7 @@ func TestClientAddressHeaderPerCDN(t *testing.T) {
 		for i := 0; i+1 < len(all); i += 2 {
 			r.Header.Add(all[i], all[i+1])
 		}
-		got, tr := clientAddr(r, trusted, rt.headerFor(peerAddr(r.RemoteAddr)))
+		got, tr := clientAddr(r, prefixTrust(trusted), rt.headerFor(peerAddr(r.RemoteAddr)))
 		if got.String() != c.want || tr != c.trusted {
 			t.Errorf("%s: got %s trusted=%v, want %s trusted=%v", c.remote, got, tr, c.want, c.trusted)
 		}

@@ -4,7 +4,12 @@ When a CDN or another proxy stands in front of Wabby, every request reaches Wabb
 Until Wabby knows that, the access log, the rate limits, the country rules and the automatic bans all see the
 CDN instead of the visitor, and one ban can lock out everybody. The settings below fix it.
 
-Both are under **Settings → Engine and network → Proxies in front of Wabby**. They are part of the
+**The short way (Cloudflare, Fastly, Amazon CloudFront, bunny.net):** go to **Settings → Engine and network →
+CDNs with a header of their own**, choose your CDN under **Add a known CDN**, save and publish. Wabby downloads the
+CDN's address list, keeps it up to date every day (under **Security → IP lists**) and reads the CDN's own header.
+The rest of this guide explains what that does, and how to set it up by hand.
+
+Both settings below are under **Settings → Engine and network → Proxies in front of Wabby**. They are part of the
 configuration, so they take effect when you publish.
 
 ## 1. Trusted proxy addresses
@@ -13,7 +18,9 @@ Enter the address ranges your CDN sends requests from, one per line. Only from t
 believe what a header says about the visitor. From everyone else the header is ignored, so a visitor cannot
 make up an address.
 
-Use the list your CDN publishes, and look at it again now and then, because the ranges change:
+Use the list your CDN publishes. The ranges change now and then, so a list that Wabby downloads itself (under
+**Security → IP lists**, chosen for the CDN under "CDNs with a header of their own") is better than ranges typed in
+here:
 
 - Cloudflare: <https://www.cloudflare.com/ips/>
 - Fastly: <https://api.fastly.com/public-ip-list>
@@ -87,5 +94,6 @@ CDN's ranges in your firewall.
 ## What has been tested
 
 The handling of the header and of the trusted ranges is covered by the engine's tests
-(`TestClientAddress`, `TestClientAddressHeader`, `TestClientAddressHeaderPerCDN`, `TestProxyTrustedProxyChain`). It has not been run behind a
-real CDN yet.
+(`TestClientAddress`, `TestClientAddressHeader`, `TestClientAddressHeaderPerCDN`, `TestProxyTrustedProxyChain`,
+`TestCDNRangesFromAList`). The CDN lists were downloaded from the CDNs' real addresses. It has not been run
+behind a real CDN yet.

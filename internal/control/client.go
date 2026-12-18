@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,17 +47,27 @@ func NewClient(socket string) *Client {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
-	token, err := os.ReadFile(c.tokenPath)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
 	var body io.Reader
+	ctype := ""
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(b)
+		body, ctype = bytes.NewReader(b), "application/json"
+	}
+	return c.send(ctx, method, path, body, ctype, out)
+}
+
+// doRaw sends bytes as they are, for IP lists.
+func (c *Client) doRaw(ctx context.Context, method, path string, data []byte) error {
+	return c.send(ctx, method, path, bytes.NewReader(data), "text/plain; charset=utf-8", nil)
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body io.Reader, ctype string, out any) error {
+	token, err := os.ReadFile(c.tokenPath)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, "http://engine"+path, body)
 	if err != nil {
@@ -64,8 +75,8 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	req.Header.Set(VersionHeader, strconv.Itoa(ProtocolVersion))
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
@@ -113,6 +124,31 @@ func (c *Client) SetCertificates(ctx context.Context, certs []config.Certificate
 		certs = []config.Certificate{}
 	}
 	return c.do(ctx, http.MethodPut, "/v1/certificates", CertificatesRequest{Certificates: certs}, nil)
+}
+
+// IPLists returns the lists the engine holds.
+func (c *Client) IPLists(ctx context.Context) ([]IPListState, error) {
+	var out []IPListState
+	err := c.do(ctx, http.MethodGet, "/v1/iplists", nil, &out)
+	return out, err
+}
+
+// PutIPList sends the text of a list (one address or range per line).
+func (c *Client) PutIPList(ctx context.Context, id string, text []byte) error {
+	return c.doRaw(ctx, http.MethodPut, "/v1/iplists/"+url.PathEscape(id), text)
+}
+
+// DeleteIPList removes a list from the engine.
+func (c *Client) DeleteIPList(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/iplists/"+url.PathEscape(id), nil, nil)
+}
+
+// RuleHits returns how often each custom rule matched since the engine started, by
+// "site:<id>:<rule>" or "profile:<id>:<rule>".
+func (c *Client) RuleHits(ctx context.Context) (map[string]int64, error) {
+	out := map[string]int64{}
+	err := c.do(ctx, http.MethodGet, "/v1/rule-hits", nil, &out)
+	return out, err
 }
 
 // SetIPRules replaces the engine's manual IP rules.

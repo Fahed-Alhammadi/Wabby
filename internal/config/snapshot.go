@@ -50,6 +50,9 @@ type Snapshot struct {
 type ProxyGroup struct {
 	Name   string   `json:"name,omitempty"`
 	Ranges []string `json:"ranges"`
+	// Lists are IP lists (by ID) whose addresses also belong to this CDN, for example
+	// Cloudflare's published ranges, kept up to date by the console.
+	Lists  []string `json:"lists,omitempty"`
 	Header string   `json:"header,omitempty"`
 }
 
@@ -127,6 +130,8 @@ type Site struct {
 	Maintenance         *Maintenance      `json:"maintenance,omitempty"`
 	ErrorPage           *ErrorPage        `json:"errorPage,omitempty"`
 	DeployHook          *DeployHook       `json:"deployHook,omitempty"`
+	// CustomRules run for this website only, before the rules of its security profile.
+	CustomRules []CustomRule `json:"customRules,omitempty"`
 }
 
 // DeployHook lets a website connected to Git take the push webhook of GitHub, GitLab, Gitea or
@@ -369,6 +374,8 @@ type SecurityProfile struct {
 	Headers       HeaderPolicy   `json:"headers"`
 	AutoBan       *AutoBan       `json:"autoBan,omitempty"`
 	Responses     ResponsePolicy `json:"responses"`
+	// CustomRules run for every website on this profile, after the website's own rules.
+	CustomRules []CustomRule `json:"customRules,omitempty"`
 }
 
 // ResponsePolicy is what Shield does with the answers of apps (proxy and PHP routes).
@@ -512,18 +519,77 @@ type Certificate struct {
 	KeyPEM  string   `json:"keyPem"`
 }
 
-// IPRule allows or denies a client address range. SiteID empty means every site.
+// IPRule allows or denies a client address range, or every address of an IP list. SiteID and
+// ProfileID empty means every site.
 type IPRule struct {
-	ID        string     `json:"id"`
-	CIDR      string     `json:"cidr"`
-	Action    string     `json:"action"` // allow or deny
-	SiteID    string     `json:"siteId,omitempty"`
+	ID     string `json:"id"`
+	CIDR   string `json:"cidr,omitempty"`
+	ListID string `json:"listId,omitempty"` // instead of CIDR
+	Action string `json:"action"`           // allow or deny
+	SiteID string `json:"siteId,omitempty"`
+	// ProfileID limits the rule to the websites (and routes) that use this security profile.
+	ProfileID string     `json:"profileId,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Reason    string     `json:"reason,omitempty"`
 	// SkipFirewall, on an allow rule, also lets the address past the web application firewall.
 	// For addresses you trust like your own network; a hacked device there is not checked.
 	SkipFirewall bool `json:"skipFirewall,omitempty"`
+	// Drop, on a deny rule for every site, closes the connection as soon as it is opened, before
+	// TLS and HTTP: the cheapest way to turn away a large block list. It sees only the address
+	// that connects, so it does nothing for visitors that come through a CDN.
+	Drop bool `json:"drop,omitempty"`
 }
+
+// CustomRule is a firewall rule the administrator writes: conditions on the request and what to
+// do when they are true. Rules run in order; the first allow, block or redirect that matches
+// ends the custom rules. A log rule records the match and goes on.
+type CustomRule struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	// Groups: the rule matches when every condition of at least one group is true
+	// (the groups are joined by OR, the conditions in a group by AND).
+	Groups []RuleGroup `json:"groups"`
+	Action string      `json:"action"` // allow, block, log, redirect
+	// Status of a block: 403 (default), 404, 410, 429, or 444 to close the connection without
+	// an answer.
+	Status       int    `json:"status,omitempty"`
+	RedirectTo   string `json:"redirectTo,omitempty"`
+	RedirectCode int    `json:"redirectCode,omitempty"` // 301, 302 (default), 307, 308
+}
+
+// RuleGroup is a set of conditions that must all be true.
+type RuleGroup struct {
+	Conditions []RuleCondition `json:"conditions"`
+}
+
+// RuleCondition tests one part of the request.
+type RuleCondition struct {
+	// Field: path, uri, query, arg, method, ip, country, userAgent, referer, header, host.
+	Field string `json:"field"`
+	// Name of the header (field header) or query parameter (field arg).
+	Name string `json:"name,omitempty"`
+	// Op: equals, notEquals, contains, notContains, startsWith, endsWith, regex, notRegex,
+	// in, notIn, inList, notInList (ip only), exists, notExists (header and arg only).
+	Op string `json:"op"`
+	// Value for the operators that take one; Values for in and notIn.
+	Value  string   `json:"value,omitempty"`
+	Values []string `json:"values,omitempty"`
+	ListID string   `json:"listId,omitempty"`
+	// CaseSensitive: by default text is compared without regard to case, so /Admin does not
+	// slip past a rule written for /admin.
+	CaseSensitive bool `json:"caseSensitive,omitempty"`
+}
+
+// Limits of custom rules.
+const (
+	MaxCustomRules     = 100
+	MaxRuleGroups      = 10
+	MaxRuleConditions  = 20
+	MaxRuleValues      = 500
+	MaxRuleValueLength = 2048
+)
 
 // Canonical returns the deterministic JSON form of the snapshot.
 func (s *Snapshot) Canonical() ([]byte, error) {

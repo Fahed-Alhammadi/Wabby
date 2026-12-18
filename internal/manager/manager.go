@@ -81,6 +81,9 @@ type Manager struct {
 	engineStarted time.Time
 	certsDirty    atomic.Bool
 	rulesDirty    atomic.Bool
+	listsDirty    atomic.Bool
+	listSyncMu    sync.Mutex // one list download at a time
+	lists         listCache
 	publishMu     sync.Mutex
 	editMu        sync.Mutex
 	kickCh        chan struct{}
@@ -190,6 +193,7 @@ func (m *Manager) Start() error {
 	m.background("deliveries", 10*time.Second, m.deliveryTick)
 	m.background("housekeeping", 10*time.Minute, m.housekeeping)
 	m.background("alerts", 30*time.Second, m.alertTick)
+	m.background("iplists", time.Minute, m.listTick)
 	return nil
 }
 

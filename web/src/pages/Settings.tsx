@@ -11,12 +11,15 @@ import { invalidateConfig, useAuth } from '../data'
 import { ago, clone, cls, fmtBytes, fmtDate, fmtNum, roleRank } from '../lib'
 import {
   Button, Card, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, FormSection, IconButton, ListField, Load, Notice, NumberField, PageHeader,
-  SaveError, SecretField, SelectField, TextField, Toggle, useToast,
+  SaveError, SecretField, SelectField, TextField, Toggle, useToast, errText, Field,
 } from '../ui'
 import { Status } from '../status'
 import { roleLabel } from './Users'
 import type { SiteDefaults } from '../api'
 import { DefaultTLSFields, ErrorPageFields } from '../parts'
+import type { IPList, IPListPreset } from '../api'
+import { ListPicker, useIPLists } from '../iplists'
+import { Dropdown } from '../pick'
 
 // ---- the Settings list ----
 
@@ -321,6 +324,38 @@ const BackupSchedule = () => (
 
 // ---- engine settings (part of the published configuration) ----
 
+/** Adds a CDN Wabby knows: its IP list (made if there is none yet) and its header. */
+function KnownCDN({ onAdd, used }: { onAdd: (g: { name: string; ranges: string[]; lists: string[]; header: string }) => void; used: string[] }) {
+  const lists = useIPLists()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const presets = useQuery({ queryKey: ['iplists', 'presets'], queryFn: () => get<IPListPreset[]>('/ip-lists/presets') })
+  const add = useMutation({
+    mutationFn: async (id: string) => {
+      const p = presets.data!.find((x) => x.id === id)!
+      const lists = await get<IPList[]>('/ip-lists')
+      let list = lists.find((l) => l.preset === p.id)
+      let failed = ''
+      if (!list) {
+        const r = await post<{ list: IPList; syncError?: string }>('/ip-lists', { name: p.name, description: p.description, source: 'url', urls: p.urls, intervalHours: p.intervalHours, autoApply: true, preset: p.id })
+        list = r.list
+        failed = r.syncError ?? ''
+      }
+      return { p, list, failed }
+    },
+    onSuccess: ({ p, list, failed }) => {
+      qc.invalidateQueries({ queryKey: ['iplists'] })
+      onAdd({ name: p.name, ranges: [], lists: [list.id], header: p.header ?? '' })
+      toast(failed ? `${p.name} added, but its list could not be downloaded yet: ${failed}` : `${p.name} added with ${list.entries.toLocaleString()} address ranges. Save, then publish.`, failed ? 'bad' : undefined)
+    },
+    onError: (e) => toast(errText(e), 'bad'),
+  })
+  // A CDN whose list is already in a group is not offered again.
+  const cdns = (presets.data ?? []).filter((p) => p.kind === 'cdn' && !lists.data?.some((l) => l.preset === p.id && used.includes(l.id)))
+  if (!cdns.length) return null
+  return <Dropdown small className="w-60" label="Add a known CDN" value="" placeholder={add.isPending ? 'Adding…' : 'Add a known CDN…'} disabled={add.isPending} onChange={(id) => id && add.mutate(id)} options={cdns.map((p) => ({ value: p.id, label: p.name, hint: p.header }))} />
+}
+
 function Engine() {
   const { canWrite } = useAuth()
   const qc = useQueryClient()
@@ -348,7 +383,7 @@ function Engine() {
                   {s.clientIPHeader && s.trustedProxies.length === 0 ? <Notice tone="warn">Without trusted proxy addresses this header is ignored. Enter the address ranges of your proxy or CDN above.</Notice> : null}
                 </FormSection>
                 <FormSection title="CDNs with a header of their own" description="For a server whose websites sit behind different CDNs. A request is read with the header of the CDN it comes from, and the headers of the other CDNs are removed before it reaches your app.">
-                  {(s.proxies ?? []).map((g: { name: string; ranges: string[]; header: string }, i: number) => {
+                  {(s.proxies ?? []).map((g: { name: string; ranges: string[]; lists?: string[]; header: string }, i: number) => {
                     const setG = (p: Partial<typeof g>) => set({ proxies: s.proxies.map((o: typeof g, j: number) => (j === i ? { ...o, ...p } : o)) })
                     return (
                       <div key={i} role="group" aria-label={g.name || `CDN ${i + 1}`} className="space-y-3 rounded-card border border-line p-4">
@@ -357,11 +392,17 @@ function Engine() {
                           <TextField label="Header with the visitor's address" name={`proxies.${i}.header`} mono className="flex-1" list="client-ip-headers" placeholder="X-Forwarded-For" value={g.header ?? ''} onChange={(v) => setG({ header: v })} />
                           <IconButton icon={Trash2} label={`Remove ${g.name || `CDN ${i + 1}`}`} className="mb-0.5" onClick={() => set({ proxies: s.proxies.filter((_: unknown, j: number) => j !== i) })} />
                         </div>
-                        <ListField label="Addresses it connects from" name={`proxies.${i}.ranges`} hint="Addresses or ranges; press Enter or comma after each one. Your CDN publishes them, for example Cloudflare at cloudflare.com/ips." value={g.ranges} onChange={(v) => setG({ ranges: v })} placeholder="173.245.48.0/20" />
+                        <Field label="IP lists with its addresses" name={`proxies.${i}.lists`} hint="Downloaded lists stay up to date by themselves. Manage them under Security, IP lists.">
+                          {() => <ListPicker label={`Add an IP list to ${g.name || `CDN ${i + 1}`}`} value={g.lists} onChange={(v) => setG({ lists: v })} />}
+                        </Field>
+                        <ListField label="Other addresses it connects from" name={`proxies.${i}.ranges`} hint="Addresses or ranges typed in here; press Enter or comma after each one. Not needed when a list above has them all." value={g.ranges} onChange={(v) => setG({ ranges: v })} placeholder="173.245.48.0/20" />
                       </div>
                     )
                   })}
-                  <div><Button icon={Plus} small onClick={() => set({ proxies: [...(s.proxies ?? []), { name: '', ranges: [], header: '' }] })}>Add a CDN</Button></div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button icon={Plus} small onClick={() => set({ proxies: [...(s.proxies ?? []), { name: '', ranges: [], lists: [], header: '' }] })}>Add a CDN</Button>
+                    <KnownCDN used={(s.proxies ?? []).flatMap((g: { lists?: string[] }) => g.lists ?? [])} onAdd={(g) => set({ proxies: [...(s.proxies ?? []), g] })} />
+                  </div>
                 </FormSection>
                 <FormSection title="Protocols and limits">
                   <Toggle label="HTTP/3" hint="Faster on poor connections. Needs UDP port 443 open in docker-compose.yaml and your firewall." checked={s.http3} onChange={(v) => set({ http3: v })} />

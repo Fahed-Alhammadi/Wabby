@@ -126,6 +126,14 @@ type IPRulesRequest struct {
 	Rules []config.IPRule `json:"rules"`
 }
 
+// IPListState is a list the engine holds: its ID, the SHA-256 of the text it was sent and the
+// number of entries read from it.
+type IPListState struct {
+	ID      string `json:"id"`
+	Hash    string `json:"hash"`
+	Entries int    `json:"entries"`
+}
+
 // HTTPChallenge is an ACME HTTP-01 answer for one host and token.
 type HTTPChallenge struct {
 	Host    string `json:"host"`

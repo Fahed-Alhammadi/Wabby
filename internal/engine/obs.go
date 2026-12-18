@@ -390,7 +390,7 @@ func (s *stats) record(info *reqInfo, status int, bytesOut int64, dur time.Durat
 	switch info.Shield {
 	case "detect":
 		b.WAFDetected++
-	case "block":
+	case "block", "rule":
 		b.WAFBlocked++
 	case "ratelimit":
 		b.RateLimited++

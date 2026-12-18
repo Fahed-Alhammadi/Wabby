@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bot, CodeXml, Copy, Gauge, Globe2, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Trash2, Upload, X } from 'lucide-react'
+import { Bot, CodeXml, ListFilter, Copy, Gauge, Globe2, Pencil, Plus, Save, ShieldCheck, SlidersHorizontal, Trash2, Upload, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { del, get, put, upload } from '../api'
 import type { GeoInfo, Profile, RateLimit, Res, Site } from '../api'
@@ -13,6 +13,7 @@ import {
   Tabs, TextField, Toggle, errText, useToast,
 } from '../ui'
 import { Status } from '../status'
+import { CustomRules } from '../customrules'
 
 export const blankProfile: Profile = {
   name: '',
@@ -25,7 +26,7 @@ export const blankProfile: Profile = {
   responses: { hideServer: false, hideErrors: false, inspect: 'off', inspectLimitBytes: 0 },
 }
 
-type Section = 'waf' | 'rates' | 'bots' | 'geo' | 'headers'
+type Section = 'waf' | 'rules' | 'rates' | 'bots' | 'geo' | 'headers'
 const modeBadge = (m: string) => <Status of={m === 'block' ? 'protected' : m === 'detect' ? 'watching' : 'unprotected'} />
 
 function RateLimits({ value, onChange }: { value: RateLimit[]; onChange: (v: RateLimit[]) => void }) {
@@ -65,6 +66,9 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
   const hdr = (x: Partial<Profile['headers']>) => set({ headers: { ...p.headers, ...x } })
   const rs = { hideServer: false, hideErrors: false, inspect: 'off', inspectLimitBytes: 0, ...p.responses }
   const resp = (x: Partial<typeof rs>) => set({ responses: { ...rs, ...x } })
+  if (section === 'rules') {
+    return <CustomRules value={p.customRules} onChange={(customRules) => set({ customRules })} hitKey={p.id ? `profile:${p.id}` : undefined} />
+  }
   if (section === 'waf') {
     return (
       <div className="space-y-4">
@@ -257,7 +261,7 @@ function GeoDatabase() {
   )
 }
 
-const sectionIcon: Record<Section, LucideIcon> = { waf: ShieldCheck, rates: Gauge, bots: Bot, geo: Globe2, headers: CodeXml }
+const sectionIcon: Record<Section, LucideIcon> = { waf: ShieldCheck, rules: ListFilter, rates: Gauge, bots: Bot, geo: Globe2, headers: CodeXml }
 
 function SectionCard({ profile, section }: { profile: Res<Profile>; section: Section }) {
   const { canWrite } = useAuth()
@@ -279,16 +283,17 @@ function SectionCard({ profile, section }: { profile: Res<Profile>; section: Sec
 
 /** One row of tabs for the profiles and the three views that edit one part of every profile. */
 function ProfilesNav() {
-  return <SubNav items={[{ to: '/security/policies', label: 'Profiles', icon: SlidersHorizontal }, { to: '/security/rates', label: 'Rate limits', icon: Gauge }, { to: '/security/bots', label: 'Bots', icon: Bot }, { to: '/security/geo', label: 'Countries', icon: Globe2 }]} />
+  return <SubNav items={[{ to: '/security/policies', label: 'Profiles', icon: SlidersHorizontal }, { to: '/security/rules', label: 'Custom rules', icon: ListFilter }, { to: '/security/rates', label: 'Rate limits', icon: Gauge }, { to: '/security/bots', label: 'Bots', icon: Bot }, { to: '/security/geo', label: 'Countries', icon: Globe2 }]} />
 }
 
 const pages = {
+  rules: { title: 'Custom rules', icon: ListFilter, text: 'Your own rules per security profile: block, allow, redirect or log requests by path, method, address, IP list, country, user agent, headers and more. A website gets them through its profile, and can have rules of its own.' },
   bots: { title: 'Bots', icon: Bot, text: 'Rules for crawlers and automated tools, per security profile. A website gets them through its profile.' },
   rates: { title: 'Rate limits', icon: Gauge, text: 'How many requests a visitor may send, per security profile. Tight limits on sign-in pages stop password guessing.' },
   geo: { title: 'Countries', icon: Globe2, text: 'Allow or block visitors by country, per security profile. Needs a country database.' },
 }
 
-export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates' | 'geo' }) {
+export default function Profiles({ section }: { section: 'all' | 'rules' | 'bots' | 'rates' | 'geo' }) {
   const { canWrite } = useAuth()
   const list = useList<Profile>('profiles')
   const sites = useList<Site>('sites')
@@ -311,7 +316,7 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
   }
   return (
     <>
-      <PageHeader title="Security profiles" description="A profile bundles the firewall, rate limits, bot rules, country rules and browser headers. Assign one to a website, or to a single route." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => (setTemplate(blankProfile), setTab('waf'), setEdit('new'))}>New profile</Button> : undefined} />
+      <PageHeader title="Security profiles" description="A profile bundles the firewall, custom rules, rate limits, bot rules, country rules and browser headers. Assign one to a website, or to a single route." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => (setTemplate(blankProfile), setTab('waf'), setEdit('new'))}>New profile</Button> : undefined} />
       <ProfilesNav />
       <Card pad={false}>
         <Load q={list}>
@@ -327,6 +332,7 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
               columns={[
                 { key: 'name', header: 'Profile', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
                 { key: 'waf', header: 'Firewall', cell: (r) => <span className="flex items-center gap-2">{modeBadge(r.data.waf.mode)}{r.data.waf.mode !== 'off' ? <span className="text-[12px] text-muted">level {r.data.waf.paranoiaLevel}</span> : null}</span> },
+                { key: 'rules', header: 'Custom rules', cell: (r) => r.data.customRules?.length || <span className="text-muted">None</span>, hideBelow: 'lg' },
                 { key: 'rates', header: 'Rate limits', cell: (r) => r.data.rateLimits?.length || <span className="text-muted">None</span>, hideBelow: 'md' },
                 { key: 'bots', header: 'Bots', cell: (r) => modeBadge(r.data.bots.mode), hideBelow: 'md' },
                 { key: 'geo', header: 'Countries', cell: (r) => (r.data.geo.mode === 'off' ? <span className="text-muted">Off</span> : `${r.data.geo.mode === 'allow' ? 'Only' : 'Block'} ${r.data.geo.countries?.length ?? 0}`), hideBelow: 'lg' },
@@ -348,7 +354,7 @@ export default function Profiles({ section }: { section: 'all' | 'bots' | 'rates
         {(v, set) => (
           <>
             <TextField label="Name" name="name" value={v.name} onChange={(x) => set({ name: x })} />
-            <Tabs<Section> value={tab} onChange={setTab} tabs={[{ id: 'waf', label: 'Firewall' }, { id: 'rates', label: 'Rate limits', count: v.rateLimits?.length ?? 0 }, { id: 'bots', label: 'Bots' }, { id: 'geo', label: 'Countries' }, { id: 'headers', label: 'Browser headers' }]} />
+            <Tabs<Section> value={tab} onChange={setTab} tabs={[{ id: 'waf', label: 'Firewall' }, { id: 'rules', label: 'Custom rules', count: v.customRules?.length ?? 0 }, { id: 'rates', label: 'Rate limits', count: v.rateLimits?.length ?? 0 }, { id: 'bots', label: 'Bots' }, { id: 'geo', label: 'Countries' }, { id: 'headers', label: 'Browser headers' }]} />
             <ProfileSection section={tab} value={v} set={set} />
           </>
         )}

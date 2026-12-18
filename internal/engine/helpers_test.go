@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -248,4 +249,8 @@ func waitFor(t testing.TB, what string, cond func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+func prefixTrust(ps []netip.Prefix) func(netip.Addr) bool {
+	return func(a netip.Addr) bool { return inPrefixes(a, ps) }
 }

@@ -154,6 +154,7 @@ export type Site = {
   maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: ErrorPage | null
   own?: SiteOwn | null
   deploy?: { repo: string; branch: string; subdir: string; token: string; tokenSet?: boolean; webhookSecret: string; webhookSecretSet?: boolean; autoActivate: boolean } | null
+  customRules?: CustomRule[]
 }
 export type Upstream = { id?: string; url: string; weight?: number; backup?: boolean; drain?: boolean }
 export type Pool = {
@@ -176,9 +177,25 @@ export type Profile = {
   headers: { contentTypeOptions: boolean; referrerPolicy?: string; frameOptions?: string; csp?: string; cspReportOnly?: boolean; permissionsPolicy?: string; cors?: { allowOrigins: string[]; allowMethods?: string[]; allowHeaders?: string[]; allowCredentials?: boolean; maxAgeSec?: number } | null }
   autoBan?: { threshold: number; windowSec: number; banSec: number } | null
   responses?: { hideServer: boolean; hideErrors: boolean; inspect?: string; inspectLimitBytes?: number }
+  customRules?: CustomRule[]
 }
 export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
-export type IPRule = { cidr: string; action: 'allow' | 'deny'; siteId: string; expiresAt?: string | null; reason: string; createdBy?: string; skipFirewall?: boolean }
+export type IPRule = {
+  cidr: string; listId?: string; action: 'allow' | 'deny'; siteId: string; profileId?: string; expiresAt?: string | null; reason: string
+  createdBy?: string; skipFirewall?: boolean; drop?: boolean
+}
+export type IPList = {
+  id: string; name: string; description: string; source: 'manual' | 'url'; urls: string[]; intervalHours: number; autoApply: boolean; preset?: string
+  entries: number; updatedAt: string; syncedAt: string; checkedAt: string; syncError: string; createdAt: string; usedBy: string[]
+  pending?: { entries: number; added: number; removed: number; at: string; note: string } | null
+}
+export type IPListPreset = { id: string; name: string; kind: 'cdn' | 'allow' | 'block'; description: string; urls: string[]; header?: string; intervalHours: number }
+export type RuleCondition = { field: string; name?: string; op: string; value?: string; values?: string[]; listId?: string; caseSensitive?: boolean }
+export type CustomRule = {
+  id?: string; name: string; description?: string; enabled: boolean; groups: { conditions: RuleCondition[] }[]
+  action: 'allow' | 'block' | 'log' | 'redirect'; status?: number; redirectTo?: string; redirectCode?: number
+}
+export type ProxyGroup = { name: string; ranges: string[]; lists?: string[]; header: string }
 export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean; credentials?: Record<string, string | boolean> }
 export type DNSField = { key: string; label: string; secret: boolean; optional: boolean; hint?: string; placeholder?: string }
 export type DNSProviderType = { id: string; label: string; note?: string; fields: DNSField[] }

@@ -35,7 +35,8 @@ type reqInfo struct {
 	RouteID        string
 	Upstream       string
 	UpstreamStatus int
-	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth
+	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth, rule
+	closed         bool   // a custom rule closed the connection without an answer (444)
 	Country        string
 	BytesIn        int64
 	errPage        *config.ErrorPage // the page for the engine's own error answers, if one is wanted
@@ -155,9 +156,9 @@ func validPort(p string) bool {
 // clientAddr works out the real client address. Forwarding headers count only when the
 // connection comes from a configured trusted proxy; then the chain is read from the right and
 // the first address that is not itself a trusted proxy is the client.
-func clientAddr(r *http.Request, trusted []netip.Prefix, header string) (addr netip.Addr, peerTrusted bool) {
+func clientAddr(r *http.Request, trusted func(netip.Addr) bool, header string) (addr netip.Addr, peerTrusted bool) {
 	peer := peerAddr(r.RemoteAddr)
-	if !peer.IsValid() || !inPrefixes(peer, trusted) {
+	if !peer.IsValid() || !trusted(peer) {
 		return peer, false
 	}
 	// A header of the proxy's own (CF-Connecting-IP and the like) holds one address. If it is
@@ -177,7 +178,7 @@ func clientAddr(r *http.Request, trusted []netip.Prefix, header string) (addr ne
 			break
 		}
 		a = a.Unmap()
-		if !inPrefixes(a, trusted) {
+		if !trusted(a) {
 			return a, true
 		}
 		peer = a

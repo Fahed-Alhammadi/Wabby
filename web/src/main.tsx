@@ -25,6 +25,7 @@ const InternalCA = lazy(() => import('./pages/InternalCA'))
 const Security = lazy(() => import('./pages/Security'))
 const Profiles = lazy(() => import('./pages/Profiles'))
 const IPRules = lazy(() => import('./pages/IPRules'))
+const IPLists = lazy(() => import('./pages/IPLists'))
 const AccessPolicies = lazy(() => import('./pages/AccessPolicies'))
 const SecurityEvents = lazy(() => import('./pages/SecurityEvents'))
 const Analytics = lazy(() => import('./pages/Analytics'))
@@ -119,10 +120,12 @@ function App() {
           <Route path="/ca" element={page(<InternalCA />)} />
           <Route path="/security" element={page(<Security />)} />
           <Route path="/security/policies" element={page(<Profiles section="all" />)} />
+          <Route path="/security/rules" element={page(<Profiles section="rules" />)} />
           <Route path="/security/bots" element={page(<Profiles section="bots" />)} />
           <Route path="/security/rates" element={page(<Profiles section="rates" />)} />
           <Route path="/security/geo" element={page(<Profiles section="geo" />)} />
           <Route path="/security/ip" element={page(<IPRules />)} />
+          <Route path="/security/lists" element={page(<IPLists />)} />
           <Route path="/security/access" element={page(<AccessPolicies />)} />
           <Route path="/security/events" element={page(<SecurityEvents />)} />
           <Route path="/analytics" element={page(<Analytics />)} />

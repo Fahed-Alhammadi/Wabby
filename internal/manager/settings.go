@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -419,7 +420,7 @@ func (m *Manager) settingsRoutes() {
 		if in.CacheMaxAgeHours < 1 || in.CacheMaxAgeHours > 30*24 {
 			return errInvalid([]fieldError{{"cacheMaxAgeHours", "Choose between 1 and 720 hours."}}, "Check how long answers are kept.")
 		}
-		if fe := cleanProxyGroups(&in); fe != nil {
+		if fe := cleanProxyGroups(&in, func(id string) bool { return m.listExists(c.r.Context(), id) }); fe != nil {
 			return errInvalid(fe, "Check the CDNs in front of Wabby.")
 		}
 		if sd := &in.SiteDefaults; sd.HSTSMaxAgeSec < 86400 || sd.HSTSMaxAgeSec > 730*86400 {
@@ -480,7 +481,7 @@ func portOr(p, def int) int {
 
 // cleanProxyGroups trims the CDNs with a header of their own and says what is wrong with them.
 // X-Forwarded-For is stored as an empty header, as for the general one.
-func cleanProxyGroups(e *EngineSettings) []fieldError {
+func cleanProxyGroups(e *EngineSettings, exists func(string) bool) []fieldError {
 	if e.Proxies == nil {
 		e.Proxies = []config.ProxyGroup{}
 	}
@@ -506,12 +507,25 @@ func cleanProxyGroups(e *EngineSettings) []fieldError {
 		if len(g.Name) > 64 {
 			fe = append(fe, fieldError{f + ".name", "At most 64 characters."})
 		}
-		if len(g.Ranges) == 0 {
-			fe = append(fe, fieldError{f + ".ranges", "Enter the addresses or ranges this CDN connects from."})
+		lists := []string{}
+		for _, id := range g.Lists {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(lists, id) {
+				lists = append(lists, id)
+			}
+		}
+		g.Lists = lists
+		if len(g.Ranges) == 0 && len(g.Lists) == 0 {
+			fe = append(fe, fieldError{f + ".ranges", "Enter the addresses or ranges this CDN connects from, or choose an IP list."})
 		}
 		for _, r := range g.Ranges {
 			if _, err := config.ParseCIDR(r); err != nil {
 				fe = append(fe, fieldError{f + ".ranges", fmt.Sprintf("%s is not an address or range.", r)})
+				break
+			}
+		}
+		for _, id := range g.Lists {
+			if exists != nil && !exists(id) {
+				fe = append(fe, fieldError{f + ".lists", "One of the chosen IP lists does not exist."})
 				break
 			}
 		}

@@ -2,14 +2,17 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Pencil, Plus, Trash2, Unlock } from 'lucide-react'
 import { del, get } from '../api'
-import type { IPRule, Res, Site } from '../api'
+import type { IPRule, Profile, Res, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { fmtDate, until } from '../lib'
 import { DeleteDialog, EditDialog } from '../parts'
-import { Button, Card, DataTable, EmptyState, IconButton, Load, PageHeader, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, DataTable, EmptyState, Field, IconButton, Load, PageHeader, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { Link } from 'react-router-dom'
 import { Status } from '../status'
+import { ListSelect, useIPLists } from '../iplists'
+import { Segmented } from '../pick'
 
-type Form = IPRule & { hours?: string }
+type Form = IPRule & { hours?: string; target?: 'cidr' | 'list'; scope?: 'all' | 'site' | 'profile' }
 
 export default function IPRules() {
   const { canWrite } = useAuth()
@@ -17,33 +20,39 @@ export default function IPRules() {
   const toast = useToast()
   const list = useList<IPRule>('ip-rules')
   const sites = useList<Site>('sites')
+  const profiles = useList<Profile>('profiles')
+  const lists = useIPLists()
   const bans = useQuery({ queryKey: ['engine', 'bans'], queryFn: () => get<{ ip: string; siteId?: string; reason: string; expiresAt: string }[]>('/engine/bans'), refetchInterval: 10000, retry: false })
   const [edit, setEdit] = useState<Res<Form> | 'new' | null>(null)
   const [remove, setRemove] = useState<Res<IPRule> | null>(null)
   const lift = useMutation({ mutationFn: (ip: string) => del('/engine/bans/' + encodeURIComponent(ip)), onSuccess: () => (qc.invalidateQueries({ queryKey: ['engine', 'bans'] }), toast('Ban lifted.')), onError: (e) => toast(errText(e), 'bad') })
   const siteName = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
+  const profileName = (id: string) => profiles.data?.find((p) => p.id === id)?.name ?? id
+  const listName = (id: string) => lists.data?.find((l) => l.id === id)?.name ?? 'Deleted list'
+  const what = (r: IPRule) => (r.listId ? `List: ${listName(r.listId)}` : r.cidr)
+  const scope = (r: IPRule) => (r.siteId ? siteName(r.siteId) : r.profileId ? `Profile: ${profileName(r.profileId)}` : 'All websites')
   return (
     <>
-      <PageHeader title="IP rules" description="Always allow or always block an address or a range. These take effect at once, without publishing. An allow rule skips bans, country and bot checks and rate limits for that address. It skips the firewall only if you switch that on, for addresses you trust such as your own network." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />
+      <PageHeader title="IP rules" description="Always allow or always block an address, a range or a whole IP list. These take effect at once, without publishing. An allow rule skips bans, custom rules, country and bot checks and rate limits for that address. It skips the firewall only if you switch that on, for addresses you trust such as your own network." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />
       <Card pad={false} className="mb-4">
         <Load q={list}>
           {(rows) => (
             <DataTable<Res<IPRule>>
               rows={rows}
               searchHint="Search address or reason"
-              filters={{ 'All actions': r => r.data.action === 'deny' ? 'Block' : 'Allow', 'All scopes': r => r.data.siteId ? siteName(r.data.siteId) : 'Global', 'All durations': r => !r.data.expiresAt ? 'Permanent' : new Date(r.data.expiresAt) < new Date() ? 'Expired' : 'Temporary' }}
+              filters={{ 'All actions': r => r.data.action === 'deny' ? 'Block' : 'Allow', 'All scopes': r => scope(r.data), 'All durations': r => !r.data.expiresAt ? 'Permanent' : new Date(r.data.expiresAt) < new Date() ? 'Expired' : 'Temporary' }}
               rowKey={(r) => r.id}
-              search={(r) => r.data.cidr + ' ' + r.data.reason}
+              search={(r) => what(r.data) + ' ' + r.data.reason}
               onRowClick={canWrite ? (r) => setEdit(r) : undefined}
               empty={<EmptyState icon={Ban} title="No IP rules" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add rule</Button> : undefined} />}
               columns={[
-                { key: 'cidr', header: 'Address or range', sort: (r) => r.data.cidr, cell: (r) => <span className="font-mono text-[13px]">{r.data.cidr}</span> },
-                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <Status of="blocked">Block</Status> : <span className="inline-flex flex-wrap items-center gap-3"><Status of="allowed" />{r.data.skipFirewall ? <Status of="unprotected">No firewall</Status> : null}</span>) },
-                { key: 'scope', header: 'Applies to', cell: (r) => (r.data.siteId ? siteName(r.data.siteId) : 'All websites'), hideBelow: 'md' },
+                { key: 'cidr', header: 'Address, range or list', sort: (r) => what(r.data), cell: (r) => r.data.listId ? <span className="font-medium">{listName(r.data.listId)}</span> : <span className="font-mono text-[13px]">{r.data.cidr}</span> },
+                { key: 'action', header: 'Action', cell: (r) => (r.data.action === 'deny' ? <span className="inline-flex flex-wrap items-center gap-3"><Status of="blocked">Block</Status>{r.data.drop ? <Status of="critical">Drop connection</Status> : null}</span> : <span className="inline-flex flex-wrap items-center gap-3"><Status of="allowed" />{r.data.skipFirewall ? <Status of="unprotected">No firewall</Status> : null}</span>) },
+                { key: 'scope', header: 'Applies to', cell: (r) => scope(r.data), hideBelow: 'md' },
                 { key: 'exp', header: 'Ends', cell: (r) => (r.data.expiresAt ? (new Date(r.data.expiresAt) < new Date() ? <Status of="ended" /> : <span title={fmtDate(r.data.expiresAt)}>{until(r.data.expiresAt)}</span>) : 'Never') },
                 { key: 'why', header: 'Reason', cell: (r) => r.data.reason || <span className="text-muted">—</span>, hideBelow: 'md' },
                 { key: 'by', header: 'Added by', cell: (r) => r.data.createdBy, hideBelow: 'lg' },
-                { key: 'act', header: '', align: 'right', cell: (r) => canWrite ? <span className="inline-flex gap-1"><IconButton icon={Pencil} label={`Edit rule ${r.data.cidr}`} onClick={() => setEdit(r)} /><IconButton icon={Trash2} label={`Delete rule ${r.data.cidr}`} onClick={() => setRemove(r)} /></span> : null },
+                { key: 'act', header: '', align: 'right', cell: (r) => canWrite ? <span className="inline-flex gap-1"><IconButton icon={Pencil} label={`Edit rule ${what(r.data)}`} onClick={() => setEdit(r)} /><IconButton icon={Trash2} label={`Delete rule ${what(r.data)}`} onClick={() => setRemove(r)} /></span> : null },
               ]}
             />
           )}
@@ -73,14 +82,29 @@ export default function IPRules() {
           </Load>
         )}
       </Card>
-      <EditDialog<Form> kind="ip-rules" item={edit} blank={{ cidr: '', action: 'deny', siteId: '', reason: '', expiresAt: null, skipFirewall: false }} noun="IP rule" onClose={() => setEdit(null)}>
-        {(v, set) => (
+      <EditDialog<Form> kind="ip-rules" item={edit} blank={{ cidr: '', listId: '', action: 'deny', siteId: '', profileId: '', reason: '', expiresAt: null, skipFirewall: false, drop: false }} noun="IP rule" onClose={() => setEdit(null)}>
+        {(v, set) => {
+          const target = v.target ?? (v.listId ? 'list' : 'cidr')
+          const where = v.scope ?? (v.siteId ? 'site' : v.profileId ? 'profile' : 'all')
+          return (
           <>
-            <TextField label="Address or range" name="cidr" hint="A single address such as 203.0.113.7, or a range such as 203.0.113.0/24. IPv6 works too." value={v.cidr} onChange={(x) => set({ cidr: x })} mono autoFocus />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField label="Action" value={v.action} onChange={(x) => set({ action: x as 'allow' | 'deny' })} options={[{ value: 'deny', label: 'Block' }, { value: 'allow', label: 'Always allow' }]} />
-              <SelectField label="Applies to" value={v.siteId} onChange={(x) => set({ siteId: x })} options={[{ value: '', label: 'All websites' }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+            <div>
+              <div className="mb-1.5 text-[13px] font-medium">Rule for</div>
+              <Segmented label="Rule for" value={target} onChange={(t) => set(t === 'list' ? { target: t, cidr: '' } : { target: t, listId: '' })} options={[{ value: 'cidr', label: 'An address or range' }, { value: 'list', label: 'An IP list' }]} />
             </div>
+            {target === 'cidr' ? (
+              <TextField label="Address or range" name="cidr" hint="A single address such as 203.0.113.7, or a range such as 203.0.113.0/24. IPv6 works too." value={v.cidr} onChange={(x) => set({ cidr: x })} mono autoFocus />
+            ) : (
+              <Field label="IP list" name="listId" hint={<>Every address in the list. A typed address or range always counts before a list. Lists are kept under <Link className="text-primary-ink hover:underline" to="/security/lists">Security, IP lists</Link>.</>}>
+                {(a) => <ListSelect {...a} label="IP list" value={v.listId ?? ''} onChange={(x) => set({ listId: x })} />}
+              </Field>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField label="Action" value={v.action} onChange={(x) => set({ action: x as 'allow' | 'deny', ...(x === 'allow' ? { drop: false } : { skipFirewall: false }) })} options={[{ value: 'deny', label: 'Block' }, { value: 'allow', label: 'Always allow' }]} />
+              <SelectField label="Applies to" value={where} onChange={(x) => set({ scope: x as Form['scope'], siteId: x === 'site' ? v.siteId : '', profileId: x === 'profile' ? v.profileId : '', ...(x !== 'all' ? { drop: false } : {}) })} options={[{ value: 'all', label: 'All websites' }, { value: 'site', label: 'One website' }, { value: 'profile', label: 'Websites with a security profile' }]} />
+            </div>
+            {where === 'site' ? <SelectField label="Website" name="siteId" value={v.siteId} onChange={(x) => set({ siteId: x })} placeholder="Choose a website…" options={(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))} /> : null}
+            {where === 'profile' ? <SelectField label="Security profile" name="profileId" hint="Websites and routes that use this profile." value={v.profileId ?? ''} onChange={(x) => set({ profileId: x })} placeholder="Choose a profile…" options={(profiles.data ?? []).map((p) => ({ value: p.id, label: p.name }))} /> : null}
             <SelectField
               label="Ends"
               value={v.hours ?? (v.expiresAt ? 'keep' : '0')}
@@ -95,9 +119,18 @@ export default function IPRules() {
                 onChange={(x) => set({ skipFirewall: x })}
               />
             ) : null}
+            {v.action === 'deny' && where === 'all' ? (
+              <Toggle
+                label="Drop the connection"
+                hint="Close the connection as soon as it opens, before any TLS or HTTP: no answer and no access log line, the least work for the server. Use it for floods and known attackers. An allow rule for the same address, at any scope, still wins."
+                checked={!!v.drop}
+                onChange={(x) => set({ drop: x })}
+              />
+            ) : null}
             <TextField label="Reason" hint="For your team; shown in this list." value={v.reason} onChange={(x) => set({ reason: x })} />
           </>
-        )}
+          )
+        }}
       </EditDialog>
       <DeleteDialog kind="ip-rules" item={remove} noun="IP rule" onClose={() => setRemove(null)}>The rule stops applying at once.</DeleteDialog>
     </>

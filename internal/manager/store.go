@@ -114,6 +114,15 @@ var migrations = []string{
 	// wants: the plain folder name a website would have had, when a deleted website still held
 	// it (deleted and created again before publishing). It gets that name once it is free.
 	`ALTER TABLE site_folders ADD COLUMN wants TEXT NOT NULL DEFAULT '';`,
+	// IP lists: data is what the administrator set (IPListRes), entries the addresses in use
+	// (one per line), pending a downloaded change that waits for review.
+	`CREATE TABLE ip_lists (
+		id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, data TEXT NOT NULL,
+		entries TEXT NOT NULL DEFAULT '', entry_count INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+		synced_at TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL DEFAULT '', sync_error TEXT NOT NULL DEFAULT '',
+		pending TEXT, pending_count INTEGER NOT NULL DEFAULT 0, pending_added INTEGER NOT NULL DEFAULT 0,
+		pending_removed INTEGER NOT NULL DEFAULT 0, pending_at TEXT NOT NULL DEFAULT '', pending_note TEXT NOT NULL DEFAULT '');`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

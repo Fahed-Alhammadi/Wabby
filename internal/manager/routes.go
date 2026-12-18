@@ -8,6 +8,8 @@ func (m *Manager) buildRoutes() {
 	m.passkeyRoutes()
 	m.oidcRoutes()
 	m.resourceRoutes()
+	m.ipListRoutes()
+	m.customRuleRoutes()
 	m.configRoutes()
 	m.certRoutes()
 	m.insightRoutes()

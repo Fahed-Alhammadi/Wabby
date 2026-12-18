@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, ArchiveRestore, ArrowLeftRight, Ban, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
+  Activity, ArchiveRestore, ArrowLeftRight, Ban, ListChecks, ListFilter, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
   FolderOpen, Gauge, Globe, Globe2, HeartPulse, History, Info, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose,
   PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, Waypoints,
 } from 'lucide-react'
@@ -52,8 +52,10 @@ const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
     title: 'Security', tone: 'red',
     items: [
       { to: '/security', label: 'Shield overview', icon: ShieldCheck, end: true },
-      { to: '/security/policies', label: 'Security profiles', icon: SlidersHorizontal, under: ['/security/bots', '/security/rates', '/security/geo'] },
+      { to: '/security/policies', label: 'Security profiles', icon: SlidersHorizontal, under: ['/security/rules', '/security/bots', '/security/rates', '/security/geo'] },
       { to: '/security/ip', label: 'IP rules', icon: Ban },
+      { to: '/security/lists', label: 'IP lists', icon: ListChecks },
+      { to: '/security/rules', label: 'Custom rules', icon: ListFilter, hidden: true },
       { to: '/security/bots', label: 'Bots', icon: Bot, hidden: true },
       { to: '/security/rates', label: 'Rate limits', icon: Gauge, hidden: true },
       { to: '/security/geo', label: 'Countries', icon: Globe2, hidden: true },

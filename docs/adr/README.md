@@ -15,3 +15,4 @@ Short records of decisions that are expensive to change. Add a new numbered file
 | [0009](0009-one-container.md) | One container runs both programs |
 | [0010](0010-ports.md) | The container listens on 80 and 443 |
 | [0011](0011-website-defaults.md) | Website defaults are filled in by the console; error pages are never files |
+| [0012](0012-ip-lists-and-custom-rules.md) | IP lists live apart from the configuration; list rules and custom rules |

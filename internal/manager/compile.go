@@ -179,7 +179,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		tls, page := sr.effective(e.SiteDefaults)
 		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: tls, ProfileID: sr.ProfileID,
 			AccessPolicyID: sr.AccessPolicyID, ResponseHeaders: sr.ResponseHeaders, AllowEncodedSlashes: sr.AllowEncodedSlashes, AccessLog: sr.AccessLog,
-			Maintenance: sr.Maintenance, ErrorPage: page}
+			Maintenance: sr.Maintenance, ErrorPage: page, CustomRules: sr.CustomRules}
 		if sr.Deploy != nil {
 			if secret, err := m.unseal(sr.Deploy.WebhookSecret); err == nil && secret != "" {
 				site.DeployHook = &config.DeployHook{Token: deployHookToken(secret)}
@@ -852,6 +852,16 @@ func (m *Manager) syncEngine(ctx context.Context) {
 	m.engineStatus.Store(st)
 	restarted := !st.StartedAt.Equal(m.engineStarted)
 
+	// Lists first, so a rule or CDN group never refers to a list the engine lacks.
+	if restarted || m.listsDirty.Swap(false) {
+		lctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		if err := m.pushLists(lctx); err != nil {
+			m.listsDirty.Store(true)
+			m.log.Warn("IP lists could not be sent to the engine", "error", err.Error())
+		}
+		cancel()
+	}
+
 	if m.publishMu.TryLock() {
 		if rev, err := m.activeRevision(ctx); err == nil && st.Revision != rev.Name {
 			if d, err := rev.load(); err == nil {
@@ -911,7 +921,8 @@ func (m *Manager) activeIPRules(ctx context.Context) ([]config.IPRule, error) {
 			m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID)
 			continue
 		}
-		out = append(out, config.IPRule{ID: ir.ID, CIDR: ir.CIDR, Action: ir.Action, SiteID: ir.SiteID, ExpiresAt: ir.ExpiresAt, Reason: ir.Reason, SkipFirewall: ir.SkipFirewall})
+		out = append(out, config.IPRule{ID: ir.ID, CIDR: ir.CIDR, ListID: ir.ListID, Action: ir.Action, SiteID: ir.SiteID,
+			ProfileID: ir.ProfileID, ExpiresAt: ir.ExpiresAt, Reason: ir.Reason, SkipFirewall: ir.SkipFirewall, Drop: ir.Drop})
 	}
 	return out, nil
 }

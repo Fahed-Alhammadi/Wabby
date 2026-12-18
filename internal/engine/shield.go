@@ -12,15 +12,17 @@ import (
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/rules"
 )
 
 // shieldRT is the security machinery built from one snapshot.
 type shieldRT struct {
-	e        *Engine
-	profiles map[string]*profileRT
-	access   map[string]*accessRT
-	aiBots   []string
-	scanners []string
+	e         *Engine
+	profiles  map[string]*profileRT
+	siteRules map[string]*rules.Set // custom rules of each website
+	access    map[string]*accessRT
+	aiBots    []string
+	scanners  []string
 }
 
 type profileRT struct {
@@ -30,6 +32,7 @@ type profileRT struct {
 	botDeny   []string
 	botAllow  []string
 	countries map[string]bool
+	custom    *rules.Set
 }
 
 // policyRT is the chain of checks one route runs before its handler.
@@ -40,6 +43,8 @@ type policyRT struct {
 	profile *profileRT
 	access  *accessRT
 	hook    bool // the deploy webhook: no bot rules, no firewall (see deployhook.go)
+	// siteRules are the custom rules of the website; the profile's come after them.
+	siteRules *rules.Set
 }
 
 func lowerAll(in []string) []string {
@@ -53,7 +58,7 @@ func lowerAll(in []string) []string {
 }
 
 func (e *Engine) buildShield(snap *config.Snapshot) (*shieldRT, error) {
-	s := &shieldRT{e: e, profiles: map[string]*profileRT{}, access: map[string]*accessRT{},
+	s := &shieldRT{e: e, profiles: map[string]*profileRT{}, siteRules: map[string]*rules.Set{}, access: map[string]*accessRT{},
 		aiBots: lowerAll(snap.Global.BotLists.AICrawlers), scanners: lowerAll(snap.Global.BotLists.Scanners)}
 	for i := range snap.Profiles {
 		pc := &snap.Profiles[i]
@@ -78,7 +83,25 @@ func (e *Engine) buildShield(snap *config.Snapshot) (*shieldRT, error) {
 			}
 			p.resp = w
 		}
+		if len(pc.CustomRules) > 0 {
+			set, err := rules.Compile(pc.CustomRules)
+			if err != nil {
+				return nil, fmt.Errorf("security profile %s: %v", pc.Name, err)
+			}
+			p.custom = set
+		}
 		s.profiles[pc.ID] = p
+	}
+	for i := range snap.Sites {
+		sc := &snap.Sites[i]
+		if len(sc.CustomRules) == 0 {
+			continue
+		}
+		set, err := rules.Compile(sc.CustomRules)
+		if err != nil {
+			return nil, fmt.Errorf("website %s: %v", sc.Name, err)
+		}
+		s.siteRules[sc.ID] = set
 	}
 	for i := range snap.AccessPolicies {
 		ac := &snap.AccessPolicies[i]
@@ -96,6 +119,7 @@ func (s *shieldRT) policyFor(site *config.Site, route *config.Route) *policyRT {
 		pid = route.ProfileID
 	}
 	p.profile = s.profiles[pid]
+	p.siteRules = s.siteRules[site.ID]
 	aid := site.AccessPolicyID
 	if route.AccessPolicyID != "" {
 		aid = route.AccessPolicyID
@@ -110,7 +134,11 @@ func (s *shieldRT) policyFor(site *config.Site, route *config.Route) *policyRT {
 // 30 seconds so an attack cannot fill the log; the metrics still count every request.
 func (p *policyRT) emit(r *http.Request, info *reqInfo, typ, action, severity, ruleID, msg string, dedupe bool) {
 	e := p.s.e
-	if dedupe && !e.eventGate.allow(typ+"\x00"+info.ClientIP.String()+"\x00"+p.siteID, 1.0/30, 1) {
+	key := typ + "\x00" + info.ClientIP.String() + "\x00" + p.siteID
+	if typ == "rule" { // each custom rule on its own, so one rule does not hide another
+		key += "\x00" + ruleID
+	}
+	if dedupe && !e.eventGate.allow(key, 1.0/30, 1) {
 		return
 	}
 	ip := info.ClientIP.String()
@@ -157,7 +185,11 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	// client from the address-based checks below. It skips the firewall only when the rule says
 	// so (skipFirewall), and never the sign-in.
 	allowed := false
-	verdict, trusted := e.ipRules.verdict(ip, p.siteID)
+	profileID := ""
+	if p.profile != nil {
+		profileID = p.profile.cfg.ID
+	}
+	verdict, trusted := e.ipRules.verdict(ip, p.siteID, profileID)
 	switch verdict {
 	case "deny":
 		p.emit(r, info, "ip", "block", "notice", "", "Blocked by an IP rule", true)
@@ -179,6 +211,18 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 			info.Shield = "ip"
 			plainError(w, r, http.StatusForbidden, "")
 			return false
+		}
+	}
+
+	// 2. Custom rules: the website's, then the profile's. An allow rule lets the request past
+	// the country, bot, rate limit and firewall checks (never the sign-in). Not for an address
+	// an IP rule trusts with "skip the firewall", nor for the deploy webhook.
+	if !trusted && !p.hook {
+		switch p.customRules(w, r, info) {
+		case ruleAnswered:
+			return false
+		case ruleAllowed:
+			allowed, trusted = true, true
 		}
 	}
 
@@ -296,6 +340,75 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 		}
 	}
 	return true
+}
+
+type ruleOutcome int
+
+const (
+	ruleNone ruleOutcome = iota
+	ruleAllowed
+	ruleAnswered
+)
+
+// customRules runs the website's custom rules, then the profile's. The first allow, block or
+// redirect that matches ends them; a log rule records the match and goes on.
+func (p *policyRT) customRules(w http.ResponseWriter, r *http.Request, info *reqInfo) ruleOutcome {
+	var prof *rules.Set
+	profileID := ""
+	if p.profile != nil {
+		prof, profileID = p.profile.custom, p.profile.cfg.ID
+	}
+	if p.siteRules.Len() == 0 && prof.Len() == 0 {
+		return ruleNone
+	}
+	e := p.s.e
+	req := rules.FromHTTP(r, info.Host, info.ClientIP, info.Country)
+	out := ruleNone
+	run := func(set *rules.Set, scope, owner string) {
+		set.Each(req, e.lists, func(cr *config.CustomRule) bool {
+			e.ruleHits.add(scope + ":" + owner + ":" + cr.ID)
+			msg := "Custom rule: " + cr.Name
+			switch cr.Action {
+			case "log":
+				p.emit(r, info, "rule", "detect", "info", cr.ID, msg, true)
+				return false
+			case "allow":
+				p.emit(r, info, "rule", "allow", "info", cr.ID, msg, true)
+				out = ruleAllowed
+			case "redirect":
+				p.emit(r, info, "rule", "redirect", "info", cr.ID, msg, true)
+				code := cr.RedirectCode
+				if code == 0 {
+					code = http.StatusFound
+				}
+				info.Shield = "rule"
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, r, cr.RedirectTo, code)
+				out = ruleAnswered
+			default: // block
+				p.emit(r, info, "rule", "block", "notice", cr.ID, msg, true)
+				code := cr.Status
+				if code == 0 {
+					code = http.StatusForbidden
+				}
+				if code == 444 {
+					// Close without an answer. The server treats this panic as "drop the
+					// connection" (HTTP/1) or "reset the stream" (HTTP/2 and 3).
+					info.Shield, info.closed = "rule", true
+					p.strike(r, info)
+					panic(http.ErrAbortHandler)
+				}
+				p.deny(w, r, info, "rule", code, "")
+				out = ruleAnswered
+			}
+			return true
+		})
+	}
+	run(p.siteRules, "site", p.siteID)
+	if out == ruleNone {
+		run(prof, "profile", profileID)
+	}
+	return out
 }
 
 func contains(list []string, s string) bool {
@@ -516,59 +629,103 @@ func (c *perIPCounter) release(ip netip.Addr) {
 
 // ipRuleStore holds the manual allow and deny rules pushed by the console.
 type ipRuleStore struct {
+	lists *listStore
 	mu    sync.RWMutex
 	rules []ipRule
+	drops bool // some rule drops connections
 }
 
 type ipRule struct {
-	prefix  netip.Prefix
-	allow   bool
-	skipWAF bool
-	siteID  string
-	expires time.Time
+	prefix    netip.Prefix // zero for a list rule
+	listID    string
+	allow     bool
+	skipWAF   bool
+	drop      bool
+	siteID    string
+	profileID string
+	expires   time.Time
 }
 
-func newIPRuleStore() *ipRuleStore { return &ipRuleStore{} }
+func newIPRuleStore(lists *listStore) *ipRuleStore { return &ipRuleStore{lists: lists} }
 
 func (s *ipRuleStore) set(rules []config.IPRule) error {
 	out := make([]ipRule, 0, len(rules))
+	drops := false
 	for _, r := range rules {
-		p, err := config.ParseCIDR(r.CIDR)
-		if err != nil {
-			return err
+		ir := ipRule{listID: r.ListID, allow: r.Action == "allow", skipWAF: r.Action == "allow" && r.SkipFirewall,
+			siteID: r.SiteID, profileID: r.ProfileID}
+		if r.ListID == "" {
+			p, err := config.ParseCIDR(r.CIDR)
+			if err != nil {
+				return err
+			}
+			ir.prefix = p
+		} else if r.CIDR != "" {
+			return fmt.Errorf("IP rule %s: give a range or a list, not both", r.ID)
 		}
 		if r.Action != "allow" && r.Action != "deny" {
 			return fmt.Errorf("IP rule %s: action must be allow or deny", r.ID)
 		}
-		ir := ipRule{prefix: p, allow: r.Action == "allow", skipWAF: r.Action == "allow" && r.SkipFirewall, siteID: r.SiteID}
+		ir.drop = r.Drop && !ir.allow && ir.siteID == "" && ir.profileID == ""
+		drops = drops || ir.drop
 		if r.ExpiresAt != nil {
 			ir.expires = *r.ExpiresAt
 		}
 		out = append(out, ir)
 	}
 	s.mu.Lock()
-	s.rules = out
+	s.rules, s.drops = out, drops
 	s.mu.Unlock()
 	return nil
 }
 
+func (r *ipRule) scope() int {
+	switch {
+	case r.siteID != "":
+		return 2
+	case r.profileID != "":
+		return 1
+	}
+	return 0
+}
+
+func (s *ipRuleStore) matches(r *ipRule, ip netip.Addr) bool {
+	if r.listID != "" {
+		return s.lists != nil && s.lists.ListContains(r.listID, ip)
+	}
+	return r.prefix.Contains(ip)
+}
+
 // verdict returns "allow", "deny" or "" for a client, and whether the winning allow rule also
-// skips the firewall. The most specific range wins; between equal ranges a rule for this site
-// beats a global one, and deny beats allow.
-func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) (string, bool) {
+// skips the firewall. Addresses and ranges typed into a rule come before lists:
+//   - among ranges the narrowest wins; on a tie a rule for this website beats one for its
+//     security profile, which beats one for every website; then deny beats allow.
+//   - among lists a rule for this website beats one for its profile, which beats one for every
+//     website; then allow beats deny (an allow list is short and chosen with care, a block
+//     feed is long and catches shared addresses).
+func (s *ipRuleStore) verdict(ip netip.Addr, siteID, profileID string) (string, bool) {
 	if !ip.IsValid() {
 		return "", false
 	}
 	now := time.Now()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var best *ipRule
+	var best, bestList *ipRule
 	for i := range s.rules {
 		r := &s.rules[i]
-		if r.siteID != "" && r.siteID != siteID {
+		if r.siteID != "" && r.siteID != siteID || r.profileID != "" && r.profileID != profileID {
 			continue
 		}
 		if !r.expires.IsZero() && now.After(r.expires) {
+			continue
+		}
+		if r.listID != "" {
+			if bestList != nil && (r.scope() < bestList.scope() || r.scope() == bestList.scope() && (bestList.allow || !r.allow)) {
+				continue // cannot beat the list rule already found
+			}
+			if s.matches(r, ip) {
+				bestList = r
+			}
 			continue
 		}
 		if !r.prefix.Contains(ip) {
@@ -578,14 +735,17 @@ func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) (string, bool) {
 		case best == nil, r.prefix.Bits() > best.prefix.Bits():
 			best = r
 		case r.prefix.Bits() == best.prefix.Bits():
-			if (r.siteID != "") != (best.siteID != "") {
-				if r.siteID != "" {
+			if r.scope() != best.scope() {
+				if r.scope() > best.scope() {
 					best = r
 				}
 			} else if !r.allow {
 				best = r
 			}
 		}
+	}
+	if best == nil {
+		best = bestList
 	}
 	switch {
 	case best == nil:
@@ -594,6 +754,35 @@ func (s *ipRuleStore) verdict(ip netip.Addr, siteID string) (string, bool) {
 		return "allow", best.skipWAF
 	}
 	return "deny", false
+}
+
+// dropped says whether a connection from ip is closed at once: a deny rule for every website
+// with "drop" matches, and no allow rule of any scope does (that website could not be told
+// apart before the request is read).
+func (s *ipRuleStore) dropped(ip netip.Addr) bool {
+	if !ip.IsValid() {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.drops {
+		return false
+	}
+	now := time.Now()
+	hit := false
+	for i := range s.rules {
+		r := &s.rules[i]
+		if !r.drop && !r.allow || !r.expires.IsZero() && now.After(r.expires) {
+			continue
+		}
+		if s.matches(r, ip) {
+			if r.allow {
+				return false
+			}
+			hit = true
+		}
+	}
+	return hit
 }
 
 // banList holds automatic bans and the offence counters that lead to them. Both are bounded.
@@ -703,6 +892,19 @@ func (b *banList) unban(ip netip.Addr) {
 	delete(b.offences, ip)
 	b.changes++
 	b.mu.Unlock()
+}
+
+// connDropped records a connection closed by a drop rule, at most once a minute per address.
+func (e *Engine) connDropped(ip netip.Addr) {
+	if !e.eventGate.allow("drop\x00"+ip.String(), 1.0/60, 1) {
+		return
+	}
+	shown := ip.String()
+	if e.logs.maskIPs.Load() {
+		shown = maskIP(ip)
+	}
+	e.events.add(control.Event{Type: "ip", Action: "block", Severity: "notice", ClientIP: shown, RuleID: "drop",
+		Message: "Connection dropped by an IP rule"})
 }
 
 func (e *Engine) controlExtra(mux *http.ServeMux) {

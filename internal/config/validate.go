@@ -126,6 +126,7 @@ func Validate(s *Snapshot, opt Options) error {
 		}
 		profiles[p.ID] = true
 		v.profile(f, p)
+		v.customRules(f+".customRules", p.CustomRules)
 	}
 	policies := map[string]bool{}
 	for i := range s.AccessPolicies {
@@ -195,6 +196,7 @@ func Validate(s *Snapshot, opt Options) error {
 				v.add(f+".responseHeaders", "invalid header name %q", name)
 			}
 		}
+		v.customRules(f+".customRules", site.CustomRules)
 		v.routes(f, site, pools, profiles, policies, opt)
 	}
 
@@ -239,8 +241,13 @@ func (v *validator) global(g *Global) {
 		if len(p.Name) > 64 {
 			v.add(f+".name", "must be at most 64 characters")
 		}
-		if len(p.Ranges) == 0 {
-			v.add(f+".ranges", "needs at least one address or range")
+		if len(p.Ranges) == 0 && len(p.Lists) == 0 {
+			v.add(f+".ranges", "needs at least one address, range or IP list")
+		}
+		for j, id := range p.Lists {
+			if !idRe.MatchString(id) {
+				v.add(fmt.Sprintf("%s.lists[%d]", f, j), "is not a list id")
+			}
 		}
 		for j, c := range p.Ranges {
 			if _, err := ParseCIDR(c); err != nil {

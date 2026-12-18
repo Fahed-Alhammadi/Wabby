@@ -10,12 +10,40 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
-## Unreleased
+## 1.1.0 (2026-12-18)
 
+**IP lists that stay up to date, IP rules for whole lists, and custom firewall rules.** Asked for in
+[issue #13](https://github.com/Fahed-Alhammadi/Wabby/issues/13).
+
+- **IP lists** (Security, IP lists). A list of addresses and ranges, typed in or downloaded from up to four
+  HTTPS addresses and fetched again every hour, 6 hours, day or week. Known sources are one click away:
+  Cloudflare, Fastly, Amazon CloudFront, bunny.net, Googlebot, Bingbot, Spamhaus DROP and an AbuseIPDB list.
+  A changed download is used at once, or waits for you to look at it first if you prefer; a download that would
+  remove more than half of a list always waits, and a failed or empty one never replaces the list. Wabby
+  downloads only over HTTPS from public addresses (never from your own network), at most 64 MB. Lists take
+  effect at once, without publishing, and a list of a million entries is checked in well under a microsecond.
+  "Find an address" says which lists hold an address.
+- **IP rules for a list, a website or a security profile.** An IP rule can now name an IP list instead of an
+  address, and apply to all websites, one website, or the websites that use a security profile. A typed address
+  or range always counts before a list.
+- **Drop the connection.** A block rule for all websites can close the connection as soon as it opens, before
+  TLS or HTTP. An allow rule for the same address, at any scope, still wins. (Blocking in the Linux kernel, as
+  the issue suggested, is not possible in a container without capabilities; this is the closest safe way.)
+- **CDNs from IP lists.** A CDN under Settings, Engine and network can take its addresses from IP lists, and
+  "Add a known CDN" sets up Cloudflare, Fastly, CloudFront or bunny.net with its list and header in one step.
+- **Custom rules** for a security profile (Security profiles, Custom rules) and for one website (its Security
+  tab). Conditions on the path, path and query, query string, one query parameter, method, visitor address,
+  IP list, country, user agent, referrer, any header and the host, with is, contains, starts with, ends with,
+  a pattern (regular expression), one of, present and missing, and their opposites. Conditions are grouped:
+  all of a group, any of the groups. Actions: block (403, 404, 410, 429, or close the connection), allow,
+  redirect, or log only. Rules run in the order shown, website rules first; the first block, allow or redirect
+  decides. Each rule shows how often it matched, and "Try on a request" checks the rules before you save.
+  Paths are cleaned and compared without case by default, so `/ADMIN` or `//admin` do not get past a rule for
+  `/admin`. Matches are security events of the type "Custom rule".
+- Not included from the issue: conditions on the request body, and a "challenge" action.
 - **README:** the Known limitations section and the roadmap are removed, with their links in the
   README and on the website. What is tested and what is not stays in the
   [implementation status](docs/IMPLEMENTATION_STATUS.md).
-
 ## 1.0.4 (2026-12-16)
 
 **The Git deploy webhook works at the website's own address, so the console can stay private.**

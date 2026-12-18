@@ -30,6 +30,9 @@ type runtime struct {
 	clientHeader string
 	// cdnGroups are CDNs with a header of their own, matched by the address that connects.
 	cdnGroups []cdnGroup
+	// lists is the engine's IP list store; trustedLists are the lists of every CDN group.
+	lists        *listStore
+	trustedLists []string
 	// headers are all the headers named above. Only the one of the proxy that sent the request
 	// reaches the app; the others are claims the app might believe.
 	headers []string
@@ -42,7 +45,8 @@ type runtime struct {
 // cdnGroup is a CDN or proxy that gives the visitor's address in a header of its own.
 type cdnGroup struct {
 	prefixes []netip.Prefix
-	header   string // canonical; empty: X-Forwarded-For
+	lists    []string // IP lists whose addresses belong to the CDN too
+	header   string   // canonical; empty: X-Forwarded-For
 }
 
 // headerName is the canonical form of a configured header, or empty for X-Forwarded-For.
@@ -57,11 +61,28 @@ func headerName(h string) string {
 // own CDN group, else the general one.
 func (rt *runtime) headerFor(peer netip.Addr) string {
 	for _, g := range rt.cdnGroups {
-		if inPrefixes(peer, g.prefixes) {
+		if inPrefixes(peer, g.prefixes) || rt.inLists(peer, g.lists) {
 			return g.header
 		}
 	}
 	return rt.clientHeader
+}
+
+func (rt *runtime) inLists(a netip.Addr, ids []string) bool {
+	if rt.lists == nil {
+		return false
+	}
+	for _, id := range ids {
+		if rt.lists.ListContains(id, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTrusted says whether an address is a proxy whose forwarding headers are believed.
+func (rt *runtime) isTrusted(a netip.Addr) bool {
+	return inPrefixes(a, rt.trusted) || rt.inLists(a, rt.trustedLists)
 }
 
 type siteRT struct {
@@ -101,6 +122,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			rt = nil
 		}
 	}()
+	rt.lists = e.lists
 	rt.clientHeader = headerName(snap.Global.ClientIPHeader)
 	for _, c := range snap.Global.TrustedProxies {
 		p, _ := config.ParseCIDR(c)
@@ -113,7 +135,8 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 	}
 	addHeader(rt.clientHeader)
 	for _, pg := range snap.Global.Proxies {
-		g := cdnGroup{header: headerName(pg.Header)}
+		g := cdnGroup{header: headerName(pg.Header), lists: pg.Lists}
+		rt.trustedLists = append(rt.trustedLists, pg.Lists...)
 		for _, c := range pg.Ranges {
 			p, _ := config.ParseCIDR(c)
 			g.prefixes = append(g.prefixes, p)

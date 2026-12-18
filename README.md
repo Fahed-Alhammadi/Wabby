@@ -84,7 +84,10 @@ to write.
 - Web application firewall with the OWASP Core Rule Set (Coraza), in monitor or blocking mode
 - App answers, per security profile: hide the server software headers, replace an app's own server error page (stack traces, SQL errors) with Wabby's, and optionally check answers for data leaks with the rule set's response rules (monitor or block)
 - Rate limits, connection limits, automatic bans
-- IP allow and block lists, bot and AI-crawler rules, and country rules with a country database built in (DB-IP "IP to Country Lite", as new as the Wabby release) or your own `.mmdb`. A country is a hint, never proof
+- IP lists, typed in or downloaded and kept up to date (Cloudflare, Fastly, CloudFront, Bunny, Googlebot, Bingbot, Spamhaus DROP, AbuseIPDB, or your own address), with a review step for big changes
+- IP rules for an address, a range or a whole list, for all websites, one website or one security profile; a global block can drop the connection before TLS
+- Custom rules per security profile or website: conditions on the path, query, method, address, IP list, country, user agent, referrer, any header or host, grouped with and/or; block, allow, redirect or log; hit counts and a "try on a request" check
+- Bot and AI-crawler rules, and country rules with a country database built in (DB-IP "IP to Country Lite", as new as the Wabby release) or your own `.mmdb`. A country is a hint, never proof
 - Sign-in protection in front of any website: username and password, or a forward-auth service such as Authelia or Authentik
 - Security headers and CORS per profile
 - Optional: decisions from your own CrowdSec installation
@@ -237,7 +240,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.0.4`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.1.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -262,6 +265,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | --- | --- |
 | ![Websites](screenshots/web/02-websites.png) | ![New website wizard](screenshots/web/03-new-website.png) |
 | ![Shield overview](screenshots/web/09-shield.png) | ![Security events](screenshots/web/11-security-events.png) |
+| ![Custom rules of a security profile, with how often each matched](screenshots/web/31-custom-rules.png) | ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.png) |
 | ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
 | ![Upstream pools and their health](screenshots/web/07-upstreams.png) | ![Insights](screenshots/web/12-insights.png) |
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |

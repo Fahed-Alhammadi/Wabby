@@ -28,7 +28,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	info := &reqInfo{HTTPS: r.TLS != nil}
 	header := rt.headerFor(peerAddr(r.RemoteAddr))
-	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.trusted, header)
+	info.ClientIP, info.PeerTrusted = clientAddr(r, rt.isTrusted, header)
 	// Only the header of the proxy that sent the request is passed on. From anyone else, and
 	// the headers of other CDNs, it is a claim of the visitor that the app may believe.
 	for _, h := range rt.headers {
@@ -195,7 +195,9 @@ func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start tim
 		f()
 	}
 	status := rec.status
-	if status == 0 {
+	if info.closed {
+		status = 444
+	} else if status == 0 {
 		status = http.StatusOK
 	}
 	dur := time.Since(start)

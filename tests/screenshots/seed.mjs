@@ -40,6 +40,16 @@ csrf = me.csrf
   await site('Docs', ['docs.localhost'], stat, { maintenance: { enabled: true, message: 'Back at nine.' } })
   await api('POST', '/redirects', { data: { name: 'Old shop', enabled: true, domains: ['old-shop.localhost'], to: 'http://shop.localhost', code: 301, preservePath: true, preserveQuery: true, tls: false, certMode: 'auto', acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256' } }).catch((e) => console.log('redirect', e.message))
   await api('POST', '/ip-rules', { data: { cidr: '77.88.0.0/16', action: 'deny', siteId: '', reason: 'Scanning for admin pages' } }).catch((e) => console.log('iprule', e.message))
+  // An IP list typed in, an allow rule for it, and custom rules on the Balanced profile.
+  const office = await api('POST', '/ip-lists', { name: 'Office and VPN', description: 'Our own networks.', source: 'manual', urls: [], intervalHours: 0, autoApply: true, entries: '192.168.1.0/24\n10.8.0.0/24\n2001:db8:42::/48' })
+  await api('POST', '/ip-rules', { data: { cidr: '', listId: office.list.id, action: 'allow', siteId: '', reason: 'Our own networks' } }).catch((e) => console.log('listrule', e.message))
+  const bal = (await api('GET', '/profiles')).find((x) => x.id === 'balanced')
+  await api('PUT', '/profiles/balanced', { version: bal.version, data: { ...bal.data, customRules: [
+    { name: 'WordPress probes', description: 'None of our websites runs WordPress.', enabled: true, action: 'block', status: 404, groups: [{ conditions: [{ field: 'path', op: 'startsWith', value: '/wp-' }] }, { conditions: [{ field: 'path', op: 'endsWith', value: '.php' }] }] },
+    { name: 'Hidden files', enabled: true, action: 'block', status: 403, groups: [{ conditions: [{ field: 'path', op: 'regex', value: '/\\.(env|git|svn)' }] }] },
+    { name: 'Old pricing page', enabled: true, action: 'redirect', redirectTo: '/pricing', redirectCode: 301, groups: [{ conditions: [{ field: 'path', op: 'in', values: ['/prices', '/price-list'] }] }] },
+    { name: 'Uptime monitor', enabled: true, action: 'log', groups: [{ conditions: [{ field: 'userAgent', op: 'contains', value: 'UptimeRobot' }, { field: 'method', op: 'in', values: ['GET', 'HEAD'] }] }] },
+  ] } }).catch((e) => console.log('rules', e.message))
   console.log('publish', (await api('POST', '/config/publish', { comment: 'Five websites and their apps' })).name)
 }
 

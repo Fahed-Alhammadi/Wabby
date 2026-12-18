@@ -64,6 +64,8 @@ type Engine struct {
 	logs       *accessLogger
 	events     *eventLog
 	ipRules    *ipRuleStore
+	lists      *listStore
+	ruleHits   ruleHitCounter
 	bans       *banList
 	geo        *geoDB
 	limiter    *tokenLimiter
@@ -104,8 +106,10 @@ func New(opt Options) (*Engine, error) {
 	_, _ = rand.Read(id[:])
 	e := &Engine{opt: opt, log: opt.Logger, instance: hex.EncodeToString(id[:]),
 		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(), cache: newRespCache(),
-		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir), ipRules: newIPRuleStore(),
+		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
+	e.lists = newListStore(filepath.Join(opt.StateDir, "iplists"))
+	e.ipRules = newIPRuleStore(e.lists)
 	e.streams = newStreamManager(e)
 	e.stopSaving = make(chan struct{})
 	if opt.CacheDir != "" {
@@ -472,6 +476,11 @@ func (l *limitListener) Accept() (net.Conn, error) {
 			c.Close()
 			continue
 		}
+		if peer := peerAddr(c.RemoteAddr().String()); l.e.ipRules.dropped(peer) {
+			c.Close()
+			l.e.connDropped(peer)
+			continue
+		}
 		return c, nil
 	}
 }
@@ -498,6 +507,11 @@ func writeJSONAtomic(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	return writeSynced(path, b)
+}
+
+// writeSynced is writeJSONAtomic for bytes that are already encoded.
+func writeSynced(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {

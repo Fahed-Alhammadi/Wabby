@@ -58,6 +58,7 @@ type SiteRes struct {
 	ErrorPage           *config.ErrorPage   `json:"errorPage,omitempty"`
 	Own                 *SiteOwn            `json:"own,omitempty"`
 	Notes               string              `json:"notes"`
+	CustomRules         []config.CustomRule `json:"customRules,omitempty"`
 	Deploy              *DeployRes          `json:"deploy,omitempty"`
 }
 
@@ -147,13 +148,17 @@ type AccessPolicyRes struct {
 type IPRuleRes struct {
 	ID        string     `json:"id"`
 	CIDR      string     `json:"cidr"`
+	ListID    string     `json:"listId"` // instead of CIDR: every address of an IP list
 	Action    string     `json:"action"`
 	SiteID    string     `json:"siteId"`
+	ProfileID string     `json:"profileId"` // only websites with this security profile
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Reason    string     `json:"reason"`
 	CreatedBy string     `json:"createdBy"`
-	// SkipFirewall: an allow rule also lets the address past the firewall.
+	// SkipFirewall: an allow rule also lets the address past the firewall and custom rules.
 	SkipFirewall bool `json:"skipFirewall"`
+	// Drop: a deny rule for every website closes the connection before TLS and HTTP.
+	Drop bool `json:"drop"`
 }
 
 type DNSProviderRes struct {
@@ -497,6 +502,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		if s.Routes == nil {
 			s.Routes = []config.Route{}
 		}
+		s.CustomRules = m.cleanCustomRules(ctx, s.CustomRules, &f)
 		if d := s.Deploy; d != nil {
 			d.Repo = strings.TrimSpace(d.Repo)
 			if d.Repo == "" {
@@ -574,6 +580,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		for i, c := range p.Geo.Countries {
 			p.Geo.Countries[i] = strings.ToUpper(strings.TrimSpace(c))
 		}
+		p.CustomRules = m.cleanCustomRules(ctx, p.CustomRules, &f)
 		name, v = p.Name, &p
 	case kindPolicy:
 		var p AccessPolicyRes
@@ -619,8 +626,12 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		if err := json.Unmarshal(clean, &r); err != nil {
 			return "", nil, errBad("The rule data is not valid: %v", err)
 		}
-		pfx, err := config.ParseCIDR(r.CIDR)
-		if err != nil {
+		if r.ListID != "" {
+			r.CIDR = ""
+			if !m.listExists(ctx, r.ListID) {
+				f = append(f, fe("listId", "This IP list does not exist."))
+			}
+		} else if pfx, err := config.ParseCIDR(r.CIDR); err != nil {
 			f = append(f, fe("cidr", "Enter an IP address or a range like 203.0.113.0/24."))
 		} else {
 			r.CIDR = pfx.String()
@@ -636,6 +647,16 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 				f = append(f, fe("siteId", "This site does not exist."))
 			}
 		}
+		if r.ProfileID != "" {
+			if r.SiteID != "" {
+				f = append(f, fe("profileId", "Choose a website or a security profile, not both."))
+			} else if _, err := m.getResource(ctx, m.db, kindProfile, r.ProfileID); err != nil {
+				f = append(f, fe("profileId", "This security profile does not exist."))
+			}
+		}
+		if r.Action != "deny" || r.SiteID != "" || r.ProfileID != "" {
+			r.Drop = false
+		}
 		if r.ExpiresAt != nil && r.ExpiresAt.Before(time.Now()) {
 			f = append(f, fe("expiresAt", "The end time is in the past."))
 		}
@@ -649,7 +670,11 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			json.Unmarshal(old.Data, &prev)
 			r.CreatedBy = prev.CreatedBy
 		}
-		name, v = strings.TrimSpace(r.CIDR+" "+r.Action+" "+r.SiteID), &r
+		target := r.CIDR
+		if r.ListID != "" {
+			target = "list:" + r.ListID
+		}
+		name, v = strings.TrimSpace(target+" "+r.Action+" "+r.SiteID+r.ProfileID), &r
 	case kindDNS:
 		var d DNSProviderRes
 		if err := json.Unmarshal(clean, &d); err != nil {
@@ -781,11 +806,11 @@ func (m *Manager) usedBy(ctx context.Context, kind, id string) []string {
 			}
 		}
 	}
-	if kind == kindSite {
+	if kind == kindSite || kind == kindProfile {
 		rules, _ := listRes[IPRuleRes](m, ctx, kindIPRule)
 		n := 0
 		for _, r := range rules {
-			if r.SiteID == id {
+			if kind == kindSite && r.SiteID == id || kind == kindProfile && r.ProfileID == id {
 				n++
 			}
 		}

@@ -534,7 +534,7 @@ func (m *Manager) insightRoutes() {
 			}
 		}
 		if c.query("security") == "1" {
-			where = append(where, "type IN ('waf','ratelimit','bot','ip','geo','auth','ban','hook')")
+			where = append(where, "type IN ('waf','ratelimit','bot','ip','geo','auth','ban','hook','rule')")
 		}
 		if v := c.query("q"); v != "" {
 			where, args = append(where, "(message LIKE ? OR path LIKE ? OR host LIKE ? OR request_id = ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%", v)
@@ -567,7 +567,7 @@ func (m *Manager) insightRoutes() {
 		rctx := c.r.Context()
 		hours := c.queryInt("hours", 24, 1, 24*90)
 		since := time.Now().Add(-time.Duration(hours) * time.Hour).Unix()
-		where, args := "time >= ? AND type IN ('waf','ratelimit','bot','ip','geo','auth','ban','hook')", []any{since}
+		where, args := "time >= ? AND type IN ('waf','ratelimit','bot','ip','geo','auth','ban','hook','rule')", []any{since}
 		if v := c.query("site"); v != "" {
 			where, args = where+" AND site = ?", append(args, v)
 		}

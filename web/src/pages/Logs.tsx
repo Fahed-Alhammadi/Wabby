@@ -8,7 +8,7 @@ import { useList } from '../data'
 import { cls, countryName, download, fmtBytes, fmtDate, fmtMs, fmtTime, toCSV, utc } from '../lib'
 import { Badge, Button, Card, Code, Country, DefList, Dialog, EmptyState, ErrorState, Flag, PageHeader, SearchBox, Select, Skeleton } from '../ui'
 
-const shieldLabel: Record<string, string> = { waf: 'Firewall', detect: 'Detected only', 'waf-skip': 'Firewall skipped (large body)', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection', ban: 'Banned', crowdsec: 'CrowdSec', conn: 'Connection limit', hook: 'Deploy webhook refused' }
+const shieldLabel: Record<string, string> = { waf: 'Firewall', detect: 'Detected only', 'waf-skip': 'Firewall skipped (large body)', ratelimit: 'Rate limit', bot: 'Bot rule', ip: 'IP rule', geo: 'Country rule', auth: 'Sign-in protection', ban: 'Banned', crowdsec: 'CrowdSec', conn: 'Connection limit', hook: 'Deploy webhook refused', rule: 'Custom rule' }
 
 export function StatusCell({ e }: { e: LogEntry }) {
   const tone = e.status >= 500 ? 'bad' : e.status >= 400 ? 'warn' : e.status >= 300 ? 'info' : 'ok'

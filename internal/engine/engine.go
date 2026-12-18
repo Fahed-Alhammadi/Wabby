@@ -272,7 +272,7 @@ func (e *Engine) SetIPRules(rules []config.IPRule) error {
 // Start binds the public listeners and the control socket.
 func (e *Engine) Start() error {
 	if e.opt.StateDir != "" {
-		go e.keepBansSaved(banSaveInterval)
+		go e.keepBansSaved(banSaveInterval, e.bans.changed())
 	}
 	g := e.rt.Load().snap.Global
 	errLog := log.New(&slogWriter{e.log}, "", 0)

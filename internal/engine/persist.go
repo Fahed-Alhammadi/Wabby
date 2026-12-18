@@ -116,9 +116,10 @@ var banSaveInterval = 5 * time.Second
 
 // keepBansSaved writes the automatic bans to disk a few seconds after they change, so a restart
 // keeps them even when the engine is stopped hard (killed, power lost) and never reaches saveState.
-func (e *Engine) keepBansSaved(every time.Duration) {
+// saved is the change count already on disk, read before the goroutine starts: read inside it,
+// a ban made before the goroutine ran would count as saved and never be written.
+func (e *Engine) keepBansSaved(every time.Duration, saved uint64) {
 	path := filepath.Join(e.opt.StateDir, bansFile)
-	saved := e.bans.changed()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {

@@ -41,6 +41,8 @@ Sections marked **Before you update** need an action from you. Each version also
   Paths are cleaned and compared without case by default, so `/ADMIN` or `//admin` do not get past a rule for
   `/admin`. Matches are security events of the type "Custom rule".
 - Not included from the issue: conditions on the request body, and a "challenge" action.
+- **Fixed:** an automatic ban made in the first moment after the engine started could be missed by
+  the regular save of bans (from 1.0.3), so it was lost if the engine was then killed.
 - **README:** the Known limitations section and the roadmap are removed, with their links in the
   README and on the website. What is tested and what is not stays in the
   [implementation status](docs/IMPLEMENTATION_STATUS.md).

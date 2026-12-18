@@ -266,12 +266,13 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Websites](screenshots/web/02-websites.png) | ![New website wizard](screenshots/web/03-new-website.png) |
 | ![Shield overview](screenshots/web/09-shield.png) | ![Security events](screenshots/web/11-security-events.png) |
 | ![Custom rules of a security profile, with how often each matched](screenshots/web/31-custom-rules.png) | ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.png) |
+| ![IP rules for an address, a range or a whole IP list](screenshots/web/32-ip-rules.png) | ![Security profiles](screenshots/web/10-security-profiles.png) |
 | ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
 | ![Upstream pools and their health](screenshots/web/07-upstreams.png) | ![Insights](screenshots/web/12-insights.png) |
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 | ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Sign-in page with the passkey button](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.0.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.1.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 

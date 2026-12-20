@@ -90,8 +90,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.TLS != nil {
-		// The name in the TLS handshake and the Host header must lead to the same site.
-		if sni := strings.ToLower(r.TLS.ServerName); sni != host && rt.findSite(sni) != site {
+		// The name in the TLS handshake and the Host header must lead to the same site, unless the
+		// connection may be reused for this one (see mayReuse).
+		if sni := strings.ToLower(r.TLS.ServerName); sni != host && rt.findSite(sni) != site && !e.mayReuse(sni, host, site) {
 			plainError(rec, r, http.StatusMisdirectedRequest, "")
 			return
 		}
@@ -256,4 +257,18 @@ func tlsVersionName(v uint16) string {
 		return "TLS1.3"
 	}
 	return "TLS"
+}
+
+// mayReuse says whether a TLS connection opened for the name sni may carry a request for host,
+// which belongs to another website. Browsers reuse one HTTP/2 or HTTP/3 connection for every name
+// the certificate covers when the address is the same, and not all of them retry after a 421.
+// This is allowed only when the certificate served for sni covers host too and the website of
+// host has no TLS settings of its own (client certificates, TLS 1.3 only): those need a handshake
+// made for that website.
+func (e *Engine) mayReuse(sni, host string, site *siteRT) bool {
+	if site.tlsOverride != nil || sni == "" {
+		return false
+	}
+	ce := e.certs.lookup(sni)
+	return ce != nil && ce.leaf.VerifyHostname(host) == nil
 }

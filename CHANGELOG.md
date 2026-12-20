@@ -10,6 +10,19 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## 1.1.1 (2026-12-20)
+
+**Websites on one certificate no longer answer "This address is not served here" (421) at random.**
+
+- Browsers keep one HTTP/2 or HTTP/3 connection open to your server and send requests for every name the
+  certificate covers over it, when those names have the same address (a wildcard certificate for your own
+  services, for example). Wabby answered such a request with 421 when it was for another website than the one
+  the connection was opened for. Chrome on a computer quietly tried again on a new connection, but Safari and
+  every browser on iPhone and iPad showed the error page, so a service worked for a few seconds and then failed.
+  Wabby now serves the request when the certificate on the connection covers the name and the website has no
+  TLS settings of its own. A website with client certificates or "TLS 1.3 only" still needs a connection made for
+  it and still answers 421 to a reused one, which browsers handle by opening a new connection.
+
 ## 1.1.0 (2026-12-18)
 
 **IP lists that stay up to date, IP rules for whole lists, and custom firewall rules.** Asked for in

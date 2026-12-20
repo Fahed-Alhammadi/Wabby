@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -519,4 +520,88 @@ func freeAddr(t testing.TB, network string) string {
 	}
 	defer l.Close()
 	return l.Addr().String()
+}
+
+// A browser reuses one connection for every name its certificate covers (HTTP/2 and HTTP/3
+// connection reuse). A request for another website on such a connection is served when that
+// website has no TLS settings of its own; otherwise it still gets 421.
+func TestReusedConnectionForAnotherSite(t *testing.T) {
+	te := newTestEngine(t)
+	te.ca = newTestCA(t)
+	clientCA := newTestCA(t)
+	te.writeFile("box/index.html", "box")
+	te.writeFile("son/index.html", "son")
+	box := site("box", []string{"box.home.test"}, staticRoute("r", "/", te.sites+"/box"))
+	box.TLS.Enabled = true
+	son := site("son", []string{"son.home.test"}, staticRoute("r", "/", te.sites+"/son"))
+	son.TLS.Enabled = true
+	strict := site("strict", []string{"strict.home.test"}, staticRoute("r", "/", te.sites+"/son"))
+	strict.TLS = config.SiteTLS{Enabled: true, ClientAuth: &config.ClientAuth{Mode: "optional", CAPEM: clientCA.pem}}
+	modern := site("modern", []string{"modern.home.test"}, staticRoute("r", "/", te.sites+"/son"))
+	modern.TLS = config.SiteTLS{Enabled: true, MinVersion: "1.3"}
+	plain := site("plain", []string{"plain.home.test"}, staticRoute("r", "/", te.sites+"/son"))
+	other := site("other", []string{"other.test"}, staticRoute("r", "/", te.sites+"/son"))
+	other.TLS.Enabled = true
+	snap := snapshot("r1", []config.Site{box, son, strict, modern, plain, other})
+	snap.Global.HTTP3 = true
+	te.apply(snap)
+	far := time.Now().Add(time.Hour)
+	if err := te.SetCertificates([]config.Certificate{
+		te.ca.issue(t, "wild", far, "*.home.test"), te.ca.issue(t, "other", far, "other.test")}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		host string
+		want int
+	}{
+		{"box.home.test", 200},     // the name the connection was opened for
+		{"son.home.test", 200},     // another website the certificate covers
+		{"strict.home.test", 421},  // has client certificates: needs its own handshake
+		{"modern.home.test", 421},  // TLS 1.3 only: needs its own handshake
+		{"plain.home.test", 421},   // no HTTPS at all
+		{"other.test", 421},        // the certificate on the connection does not cover it
+		{"unknown.home.test", 421}, // no such website
+	}
+
+	// HTTP/1.1 and HTTP/2 both go through the same check; a raw TLS connection shows it plainly.
+	for _, c := range cases {
+		conn, err := tls.Dial("tcp", te.Addr("https"), &tls.Config{ServerName: "box.home.test", RootCAs: te.ca.pool()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+c.host+"\r\nConnection: close\r\n\r\n")
+		out, _ := io.ReadAll(conn)
+		conn.Close()
+		if want := "HTTP/1.1 " + strconv.Itoa(c.want); !strings.HasPrefix(string(out), want) {
+			t.Errorf("TLS for box, Host %s: %q, want %s", c.host, firstLine(string(out)), want)
+		}
+	}
+
+	// HTTP/3: one QUIC connection opened for box, every request sent over it.
+	udp := te.Addr("http3")
+	if udp == "" {
+		t.Fatal("no HTTP/3 listener")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	qc, err := quic.DialAddr(ctx, udp, &tls.Config{ServerName: "box.home.test", RootCAs: te.ca.pool(), NextProtos: []string{http3.NextProtoH3}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer qc.CloseWithError(0, "")
+	tr := &http3.Transport{}
+	defer tr.Close()
+	cc := tr.NewClientConn(qc)
+	for _, c := range cases {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.host+"/", nil)
+		resp, err := cc.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("HTTP/3 Host %s: %v", c.host, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("HTTP/3 for box, Host %s: %d, want %d", c.host, resp.StatusCode, c.want)
+		}
+	}
 }

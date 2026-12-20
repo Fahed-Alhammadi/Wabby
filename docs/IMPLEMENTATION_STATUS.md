@@ -1,21 +1,23 @@
 # Implementation status
 
-Version 1.1.1. Last checked: 20 December 2026.
+Version 1.1.1. Last checked: 21 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
 ## How to repeat the checks
 
-| Check | Command | Result on 13 December 2026 |
+| Check | Command | Result on 21 December 2026 (1.1.1) |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (39 tests), manager (20), hll (1), launcher (5) |
-| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass |
-| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh` | clean |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (68 tests), manager (62), config (5), launcher (5), rules (4), hll (1) |
+| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
+| Browser tests | `make web-test` | pass in CI on the release commit (33 tests); not rerun by hand |
+| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
-| Container | `make image && make smoke` | pass (linux/arm64, Docker in Colima) |
+| Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
+| Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-On 20 December 2026 (1.1.1), `go vet` and `go test -race` passed in every package on the Linux test machine, and every CI job passed on the release commit: Go tests, browser tests, web interface, compose files and container smoke test, dependency audit.
+All of these also passed in CI on the 1.1.1 release commit, together with the dependency audit. The image published for 1.1.1 is built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 

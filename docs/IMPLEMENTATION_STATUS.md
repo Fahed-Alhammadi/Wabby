@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.9.0. Last checked: 15 December 2026.
+Version 1.1.1. Last checked: 20 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -14,6 +14,8 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Container | `make image && make smoke` | pass (linux/arm64, Docker in Colima) |
+
+On 20 December 2026 (1.1.1), `go vet` and `go test -race` passed in every package on the Linux test machine, and every CI job passed on the release commit: Go tests, browser tests, web interface, compose files and container smoke test, dependency audit.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -38,6 +40,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Connection check for pools without a health check | tested | `TestConnectionCheckWithoutHealthCheck`; seen in a local run with a stopped and a started app |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
 | HTTP/3 | tested | `TestHTTP3` |
+| A connection reused for another website on the same certificate (HTTP/2 and HTTP/3 connection reuse) | **works on a real server** | `TestReusedConnectionForAnotherSite`: one connection opened for one name, requests for six other names sent over it, over HTTP/1.1 on TLS and over one HTTP/3 connection. Served when the certificate covers the name and the website has no TLS settings of its own; 421 for client certificates, TLS 1.3 only, a website without HTTPS, a name the certificate does not cover and an unknown name. On 20 December 2026 the author confirmed on his server, with an iPhone over a VPN and a wildcard certificate, that his internal services no longer show 421 after the update to 1.1.1. |
 | Redirects | tested | `TestRelativeRedirectStaysOnHost`, `TestRouting` |
 | TCP, UDP, TLS passthrough by server name | tested | `TestTCPStreams`, `TestUDPStream`, `TestTLSPassthroughByServerName` |
 | PHP through FastCGI | tested against a FastCGI server written for the test, not against php-fpm | `TestFastCGI` |

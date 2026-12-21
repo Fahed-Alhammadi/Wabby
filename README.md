@@ -273,7 +273,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 | ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Sign-in page with the passkey button](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.1.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.1.2 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 

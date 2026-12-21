@@ -10,6 +10,11 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+- Screenshots in the README, on the website and in `screenshots/web` retaken from 1.1.2.
+- The screenshot script uses a prebuilt `bin/mkgeo` when there is one, so it runs on a Mac without Go.
+
 ## 1.1.2 (2026-12-21)
 
 **Security update of the web application firewall (Coraza 3.8.2). Everyone should update.**

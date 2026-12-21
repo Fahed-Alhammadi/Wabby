@@ -31,7 +31,9 @@ trap cleanup EXIT
 [ -d "$ROOT/tests/web/node_modules/playwright-core" ] || (cd "$ROOT/tests/web" && npm ci --no-audit --no-fund)
 
 mkdir -p "$WORK"/{engine,logs,run,sites,mounts,console,out}
-(cd "$ROOT" && go run ./tests/screenshots/mkgeo "$WORK/demo.mmdb")
+# Go may live elsewhere (a build machine): a prebuilt bin/mkgeo is used when it is there.
+if [ -x "$ROOT/bin/mkgeo" ]; then "$ROOT/bin/mkgeo" "$WORK/demo.mmdb"
+else (cd "$ROOT" && go run ./tests/screenshots/mkgeo "$WORK/demo.mmdb"); fi
 node "$HERE/backend.mjs" >"$WORK/backend.log" 2>&1 &
 pids+=($!)
 "$ROOT/bin/wabby-engine" -http "127.0.0.1:$HTTP" -https "127.0.0.1:$HTTPS" -public-https-port "$HTTPS" \

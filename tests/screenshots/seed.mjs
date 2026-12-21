@@ -59,5 +59,17 @@ for (const [name, notes, comment] of [['Blog', 'Static pages, built on the lapto
   await api('PUT', '/sites/' + s.id, { version: s.version, data: { ...s.data, notes } })
   console.log('publish', (await api('POST', '/config/publish', { comment })).name)
 }
+// The blog takes its files from a public Git repository (GitHub's own sample), deployed once for real.
+{
+  const s = (await api('GET', '/sites')).find((x) => x.name === 'Blog')
+  await api('PUT', '/sites/' + s.id, { version: s.version, data: { ...s.data, deploy: { repo: 'https://github.com/octocat/Spoon-Knife.git', branch: 'main', subdir: '', token: '', webhookSecret: '', autoActivate: true } } })
+  console.log('publish', (await api('POST', '/config/publish', { comment: 'Blog deploys from Git' })).name)
+  try {
+    const job = await api('POST', `/sites/${s.id}/deploy`)
+    let j = job
+    for (let i = 0; i < 60 && !['done', 'failed'].includes(j.status); i++) { await new Promise((r) => setTimeout(r, 500)); j = await api('GET', '/jobs/' + job.id) }
+    console.log('git deploy', j.status, j.message)
+  } catch (e) { console.log('git deploy', e.message) }
+}
 await api('POST', '/backups', { passphrase: randomBytes(18).toString('base64'), note: 'Before the update', includeSites: true })
 console.log('backup started')

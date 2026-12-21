@@ -1,5 +1,11 @@
 # Console redesign: review and plan
 
+> **History, kept for reference (21 December 2026).** Step 1 was released in 0.6.0. The "Bold" look it describes
+> was replaced in 0.9.0 by the Graphite and Light themes with Inter. Steps 2 to 4 were never started and are not a
+> plan: they are ideas, and some no longer fit the current console (the website page has had Overview,
+> Configuration, Security, Files and Logs tabs since 0.9.0). The console today is described by the code
+> (`web/src/app.css`, `web/src/ui.tsx`, `web/src/shell.tsx`) and the screenshots in `screenshots/web`.
+
 Written 14 December 2026, after a review of every page of the console on a local run with sample data.
 Branch `console-redesign`, not committed, not released. Step 1 below is built and tested. Steps 2 to 5 are
 proposals.

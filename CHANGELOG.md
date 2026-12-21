@@ -12,8 +12,23 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-- Screenshots in the README, on the website and in `screenshots/web` retaken from 1.1.2.
-- The screenshot script uses a prebuilt `bin/mkgeo` when there is one, so it runs on a Mac without Go.
+Nothing yet.
+
+## 1.1.3 (2026-12-21)
+
+**The console is built with Vite 8. Nothing changes in how Wabby works.**
+
+**Before you update:** nothing to do.
+
+- The web console is now built with Vite 8 (was 6) and its React plugin 6 (was 5). Vite 8 bundles with Rolldown
+  instead of Rollup and esbuild. Vite only builds the console: none of it runs in the container. Every browser
+  test passes on the new build.
+- The website has a picture of Git deploy: a website connected to a repository, with its webhook address.
+  Every screenshot is retaken from 1.1.3.
+- The screenshot script connects the sample blog to a public Git repository and deploys it once, and it uses a
+  prebuilt `bin/mkgeo` when there is one, so it runs on a Mac without Go.
+- `docs/REDESIGN.md` is marked as history: the plan it holds was partly done in 0.6.0 and the rest was never
+  started.
 
 ## 1.1.2 (2026-12-21)
 

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -347,6 +348,15 @@ const statsKeepMinutes = 180
 
 func newStats() *stats { return &stats{minutes: map[int64]map[string]*control.Bucket{}} }
 
+// copyBucket returns a copy of b that shares no memory with it. Call it with s.mu held: record keeps
+// counting into the live bucket, and a plain copy would still share its Latency and Visitors slices.
+func copyBucket(b *control.Bucket) control.Bucket {
+	c := *b
+	c.Latency = slices.Clone(b.Latency)
+	c.Visitors = slices.Clone(b.Visitors)
+	return c
+}
+
 func (s *stats) record(info *reqInfo, status int, bytesOut int64, dur time.Duration, upstreamErr bool) {
 	minute := time.Now().Unix() / 60
 	site, route := info.SiteID, info.RouteID
@@ -422,7 +432,7 @@ func (s *stats) export(after int64) control.StatsResponse {
 			continue
 		}
 		for _, b := range m {
-			res.Buckets = append(res.Buckets, *b)
+			res.Buckets = append(res.Buckets, copyBucket(b))
 		}
 		if minute > res.LastMinute {
 			res.LastMinute = minute
@@ -439,6 +449,7 @@ func (s *stats) current() []control.Bucket {
 	out := []control.Bucket{}
 	for _, b := range s.minutes[now] {
 		c := *b
+		c.Latency = slices.Clone(b.Latency) // record keeps counting into b; see copyBucket
 		c.Visitors = nil
 		out = append(out, c)
 	}

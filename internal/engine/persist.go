@@ -30,7 +30,7 @@ func (s *stats) save(path string) error {
 	list := make([]control.Bucket, 0, len(s.minutes))
 	for _, m := range s.minutes {
 		for _, b := range m {
-			list = append(list, *b)
+			list = append(list, copyBucket(b))
 		}
 	}
 	s.mu.Unlock()

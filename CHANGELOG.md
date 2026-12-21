@@ -10,6 +10,16 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
+## Unreleased
+
+- Fixed: when the engine saved its last-minute statistics (at shutdown) or showed live figures, it could read
+  the response-time counts of a request still being counted at the same moment. The saved or shown numbers
+  could be slightly off, and the Go race checker flagged it in a test. They are now copied while locked.
+- Updated dependencies: the web application firewall (Coraza 3.8.2), Go crypto, and the console's build tools and
+  libraries (TypeScript 7, the icon set, the QR code library for two-factor setup). Icons look slightly different.
+- Documentation: the README explains one wildcard certificate for many websites over a shared
+  connection, and the status document says reused connections were proven on a real server with 1.1.1.
+
 ## 1.1.1 (2026-12-20)
 
 **Websites on one certificate no longer answer "This address is not served here" (421) at random.**

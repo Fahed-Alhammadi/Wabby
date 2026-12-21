@@ -15,6 +15,32 @@ import (
 	"github.com/fahed-alhammadi/wabby/internal/control"
 )
 
+// Saving the stats (at shutdown) and the live display read the buckets while requests still finish and
+// count into them. The copies they hand out must not share memory with the live buckets; run with -race.
+func TestStatsCopiesDoNotShareMemoryWithLiveBuckets(t *testing.T) {
+	s := newStats()
+	path := filepath.Join(t.TempDir(), pendingStatsFile)
+	info := &reqInfo{SiteID: "site", RouteID: "route", ClientIP: netip.MustParseAddr("203.0.113.7")}
+	s.record(info, 200, 10, time.Millisecond, false)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 2000; i++ {
+			s.record(info, 200, 10, time.Duration(i%50)*time.Millisecond, false)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		if err := s.save(path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := json.Marshal(s.current()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-done
+}
+
 func TestStatsNotCollectedYetSurviveARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), pendingStatsFile)
 	s := newStats()

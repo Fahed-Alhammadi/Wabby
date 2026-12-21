@@ -19,8 +19,9 @@ bodies, as the OWASP rules intend. If an app of yours sends such bodies, its req
 Security events. From the event there you can exclude the rule for that path, or give the website the
 "Monitor only" profile while you fix the app.
 
-- Coraza 3.8.2 fixes 99 advisories (4 high). The high ones are request bodies that made the firewall spend far
-  too much CPU (JSON keys, multipart part names) and gaps in what it inspected. libinjection-go 0.3.7 fixes
+- Coraza 3.8.2 fixes 99 advisories (4 high). The high ones let a request make the firewall spend far too much
+  CPU or memory (JSON keys, multipart part names, long variable names, a memory leak). Most others close gaps in
+  what it inspected, in JSON, XML, multipart, operators and transformations. libinjection-go 0.3.7 fixes
   how it detects script links that hide a tab or a line break in the address.
 - Fixed: when the engine saved its last-minute statistics (at shutdown) or showed live figures, it could read
   the response-time counts of a request still being counted at the same moment. The saved or shown numbers

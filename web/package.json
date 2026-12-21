@@ -15,7 +15,7 @@
     "country-flag-icons": "^1.6.20",
     "echarts": "^6.1.0",
     "lucide-react": "^1.94.0",
-    "qrcode-generator": "^1.5.2",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.18.8"

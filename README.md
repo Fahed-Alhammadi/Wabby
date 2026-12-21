@@ -75,6 +75,7 @@ to write.
 **HTTPS**
 - Certificates from Let's Encrypt (or another ACME service), requested and renewed automatically
 - HTTP-01, TLS-ALPN-01 and DNS-01 validation, wildcard certificates
+- One wildcard certificate for many websites, in every browser: when a browser sends requests for several of them over one HTTP/2 or HTTP/3 connection, each still reaches its own website
 - DNS-01 through 30 DNS services: Cloudflare, Amazon Route 53, Azure DNS, Google Cloud DNS, DigitalOcean, Hetzner, GoDaddy, Namecheap, OVH, Porkbun, Gandi, IONOS, Linode, Vultr and more, plus your own DNS server (RFC 2136) or your own script
 - Key type per certificate: ECDSA P-256 (default) or P-384, RSA 2048, 3072 or 4096 (the types Let's Encrypt issues; imported certificates can have any type)
 - A built-in certificate authority for names that only exist on your network

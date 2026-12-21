@@ -10,8 +10,18 @@ docker compose pull && docker compose up -d
 Sections marked **Before you update** need an action from you. Each version also has a
 [release page](https://github.com/Fahed-Alhammadi/Wabby/releases).
 
-## Unreleased
+## 1.1.2 (2026-12-21)
 
+**Security update of the web application firewall (Coraza 3.8.2). Everyone should update.**
+
+**Before you update:** nothing to do. The firewall now refuses more malformed form uploads (multipart) and XML
+bodies, as the OWASP rules intend. If an app of yours sends such bodies, its requests show up as blocked under
+Security events. From the event there you can exclude the rule for that path, or give the website the
+"Monitor only" profile while you fix the app.
+
+- Coraza 3.8.2 fixes 99 advisories (4 high). The high ones are request bodies that made the firewall spend far
+  too much CPU (JSON keys, multipart part names) and gaps in what it inspected. libinjection-go 0.3.7 fixes
+  how it detects script links that hide a tab or a line break in the address.
 - Fixed: when the engine saved its last-minute statistics (at shutdown) or showed live figures, it could read
   the response-time counts of a request still being counted at the same moment. The saved or shown numbers
   could be slightly off, and the Go race checker flagged it in a test. They are now copied while locked.

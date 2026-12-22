@@ -18,6 +18,7 @@ func (m *Manager) buildRoutes() {
 	m.fileRoutes()
 	m.backupRoutes()
 	m.visitorRoutes()
+	m.signInAppRoutes()
 	m.notifyRoutes()
 	m.settingsRoutes()
 	m.miscRoutes()

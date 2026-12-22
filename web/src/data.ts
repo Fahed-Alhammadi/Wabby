@@ -94,7 +94,7 @@ export function useLiveUpdates(): boolean {
     let stopped = false
     const topics: Record<string, string[][]> = {
       config: [['res'], ['config'], ['engine']], engine: [['engine'], ['config']], certificates: [['certificates'], ['engine']],
-      releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']],
+      releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']],
     }
     const connect = () => {
       if (stopped) return

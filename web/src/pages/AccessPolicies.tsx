@@ -18,7 +18,7 @@ export default function AccessPolicies() {
   const usedBy = (id: string) => (sites.data ?? []).filter((s) => s.data.accessPolicyId === id || s.data.routes.some((r) => r.accessPolicyId === id)).length
   return (
     <>
-      <PageHeader title="Sign-in protection" description="Put a sign-in in front of a website or a route that has none of its own, such as an admin tool. Assign a policy on the website's Security tab." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New policy</Button> : undefined} />
+      <PageHeader title="Policies" description="The rules behind the page “Who can open what”, and for more than it can do: a password window, a sign-in service, or a rule for one path. Assign a policy on the Security tab of a website." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New policy</Button> : undefined} />
       <SignInNav />
       <Card pad={false}>
         <Load q={list}>
@@ -99,7 +99,7 @@ function WhoMayPass({ policy }: { policy?: SignInPolicy | null }) {
   return <>{names.join(', ')}</>
 }
 
-function Ticks({ label, options, value, onChange }: { label: string; options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+export function Ticks({ label, options, value, onChange }: { label: string; options: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <fieldset>
       <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>

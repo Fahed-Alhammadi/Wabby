@@ -145,6 +145,9 @@ type AccessPolicyRes struct {
 	Users   []AccessUser         `json:"users"`
 	Forward *config.ForwardAuth  `json:"forward,omitempty"`
 	SignIn  *config.SignInPolicy `json:"signIn,omitempty"`
+	// Auto: made by the page "Sign-in protection" for a website, and removed with its last use.
+	// Whoever edits it by hand keeps it.
+	Auto bool `json:"auto,omitempty"`
 }
 
 type IPRuleRes struct {
@@ -593,6 +596,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		var prev AccessPolicyRes
 		if old != nil {
 			json.Unmarshal(old.Data, &prev)
+			p.Auto = false
 		}
 		if p.Type == config.PolicySignIn {
 			p.Users, p.Forward = nil, nil

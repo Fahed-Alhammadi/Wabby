@@ -19,28 +19,33 @@ import { Button, Card, ConfirmDialog, DefList, FormErrors, FormSection, Load, No
 const nameOK = (d: string) => /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(d) && !/^[\d.]+$/.test(d)
 
 /** The address where visitors sign in, and how long they stay signed in. */
-export default function SignInPage() {
+export default function SignInSettings() {
   return useAuth().canWrite ? <Screen /> : <NotForViewers title="Sign-in page" />
 }
 
 function Screen() {
   const page = useSignInPage()
-  const { isAdmin } = useAuth()
   return (
     <>
-      <PageHeader title="Sign-in page" description="One address where the people you add sign in once and then open every app they may use. Assign a policy with it to a website under Security." />
+      <PageHeader title="Settings of the sign-in page" description="Its address, how long people stay signed in, and whether they need a second factor." />
       <SignInNav />
-      <Load q={page}>{(p) => (!p.siteId ? (isAdmin ? <Create /> : <Card><p>An administrator can set up the sign-in page.</p></Card>) : <div className="max-w-[860px] space-y-4"><Address page={p} /><Settings page={p} /></div>)}</Load>
+      <Load q={page}>{(p) => (!p.siteId ? <Card><p>There is no sign-in page yet. <Link className="text-primary-ink hover:underline" to="/security/sign-in">Set it up</Link></p></Card> : <div className="max-w-[860px] space-y-4"><Address page={p} /><Settings page={p} /></div>)}</Load>
     </>
   )
 }
 
-function Create() {
+/** Asks for the address and makes the website of the sign-in page. */
+export function Create({ onCreated }: { onCreated: () => void }) {
   const qc = useQueryClient()
   const [name, setName] = useState('')
   const [cert, setCert] = useState({ certMode: 'auto' as Site['certMode'], acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256' })
   const domain = name.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '')
   const problem = domain && !nameOK(domain) ? 'Write a full name such as login.example.com, without https:// and not an IP address.' : null
+  const [asked, setAsked] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setAsked(domain && !problem ? domain : ''), 500)
+    return () => clearTimeout(t)
+  }, [domain, problem])
   const create = useMutation({
     mutationFn: async () => {
       if (cert.certMode === 'auto' && cert.acmeChallenge === 'dns-01' && !cert.dnsProviderId) throw new Error('Choose a DNS provider, or another way to check the name.')
@@ -56,24 +61,37 @@ function Create() {
         return await post('/sites', { data: { ...site, profileId: '' } }) // the profile Balanced was deleted
       }
     },
-    onSuccess: () => (invalidateConfig(qc), qc.invalidateQueries({ queryKey: ['visitors'] })),
+    onSuccess: () => (invalidateConfig(qc), onCreated()),
   })
   return (
-    <Card className="max-w-[860px]" title="Set up the sign-in page" icon={DoorOpen}>
+    <Card className="max-w-[860px]" title="Where should people sign in?" icon={DoorOpen}>
       <FormErrors error={create.error}>
         <div className="space-y-4">
-          <p>Choose a name of its own for it. Passkeys belong to this name, so pick one that can stay.</p>
-          <TextField label="Name" name="domains" mono placeholder="login.example.com" value={name} onChange={setName} hint="Point this name at this server first, with an A or AAAA record at your DNS provider." error={problem ?? undefined} />
+          <p>Give the sign-in page a name of its own. Pick one you will keep: passkeys belong to it.</p>
+          <TextField label="Address" name="domains" mono placeholder="auth.example.com" value={name} onChange={setName} error={problem ?? undefined} />
+          {asked && asked === domain ? <NameCheck name={asked} /> : null}
           {domain && !problem ? <CertFields {...cert} domains={[domain]} suggest onChange={(p) => setCert((c) => ({ ...c, ...p }))} /> : null}
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
             <Button variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!domain || !!problem} onClick={() => create.mutate()}>Create the sign-in page</Button>
-            <span className="text-[13px] text-muted">It goes to the draft. You publish it in the next step.</span>
+            <span className="text-[13px] text-muted">Nothing changes for your websites yet.</span>
           </div>
           <SaveError error={create.error} />
         </div>
       </FormErrors>
     </Card>
   )
+}
+
+/** Says whether the name leads here. A misspelt DNS entry is the usual reason why it does not. */
+export function NameCheck({ name, quiet }: { name: string; quiet?: boolean }) {
+  const q = useQuery({ queryKey: ['visitors', 'check', name], queryFn: () => get<{ state: 'unknown' | 'same' | 'other' | 'found'; like: string }>('/signin-page/check?name=' + encodeURIComponent(name)), staleTime: 20000, refetchInterval: (x) => (x.state.data?.state === 'same' ? false : 30000) })
+  const again = <Button small busy={q.isFetching} onClick={() => void q.refetch()}>Check again</Button>
+  if (!q.data) return quiet || q.isError ? null : <p className="text-[13px] text-muted">Checking the name…</p>
+  const { state, like } = q.data
+  if (state === 'same') return quiet ? null : <Notice tone="ok" title="This name leads to your server">It goes to the same place as {like}.</Notice>
+  if (state === 'found') return quiet ? null : <Notice tone="info" title="This name exists">There is no other website yet to compare it with. Make sure that it points to this server.</Notice>
+  if (state === 'other') return <Notice tone="warn" title={`${name} leads somewhere else`} actions={again}>Your website {like} goes to another address. That is fine if you use a CDN for only one of them. If not, correct the DNS entry of {name}.</Notice>
+  return <Notice tone="warn" title={`${name} is not known yet`} actions={again}>Add this name to your DNS{like ? <>, pointing to the same place as <b>{like}</b></> : ', pointing to this server'}. If you did that already, look for a spelling mistake in the entry.</Notice>
 }
 
 function Address({ page }: { page: Page }) {

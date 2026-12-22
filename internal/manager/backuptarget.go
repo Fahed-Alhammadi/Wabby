@@ -246,7 +246,9 @@ type sftpTarget struct {
 }
 
 func openSFTP(ctx context.Context, r RemoteSFTP) (backupTarget, error) {
-	cfg := &ssh.ClientConfig{User: r.Username}
+	// Of a server with several keys the Ed25519 one is shown first: short and easy to compare.
+	cfg := &ssh.ClientConfig{User: r.Username, HostKeyAlgorithms: []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384,
+		ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}}
 	if r.PrivateKey != "" {
 		key, err := ssh.ParsePrivateKey([]byte(strings.TrimSpace(r.PrivateKey) + "\n"))
 		var locked *ssh.PassphraseMissingError

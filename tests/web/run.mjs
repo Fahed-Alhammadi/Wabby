@@ -812,6 +812,24 @@ function totp(secret) {
 }
 const keyOn = async (where) => (await where.locator('code, pre').filter({ hasText: /^[A-Z2-7 ]{32,}$/ }).first().innerText()).replace(/\s/g, '')
 
+step('backup destination: the fields are checked and the connection is tried', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/backups'); dispatchEvent(new PopStateEvent('popstate')) })
+  await page.getByText('SFTP server', { exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Write the name or address of the server.').first().waitFor()
+  await page.getByText('S3 storage', { exact: true }).click()
+  await page.getByLabel('Address', { exact: true }).fill('127.0.0.1:9') // nothing listens there
+  await page.getByLabel('Bucket', { exact: true }).fill('backups')
+  await page.getByLabel('Access key').fill('key')
+  await page.getByLabel('Secret key').fill('secret')
+  if (shots) await page.screenshot({ path: `${shots}/backup-destination.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Test the connection' }).click()
+  await page.getByText('The test did not work').waitFor()
+  await page.getByText('Nowhere else', { exact: true }).click()
+  check((await page.getByLabel('Bucket', { exact: true }).count()) === 0, 'the fields stay after switching copies off')
+  await page.getByRole('button', { name: 'Undo changes' }).click()
+})
+
 step('two-factor can be required: others see only the setup until they have done it', async () => {
   const go = (p, to) => p.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, to)
   const me = await (await page.request.get(base + '/api/v1/auth/me')).json()

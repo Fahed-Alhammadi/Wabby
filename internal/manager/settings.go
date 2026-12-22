@@ -299,12 +299,14 @@ func (m *Manager) settingsRoutes() {
 		s := m.settings(c.r.Context())
 		s.Backup.PassphraseSet, s.Backup.Passphrase = s.Backup.Passphrase != "", ""
 		s.OIDC.ClientSecretSet, s.OIDC.ClientSecret = s.OIDC.ClientSecret != "", ""
+		s.Backup.Remote.hide()
 		return c.ok(s)
 	})
 	m.route("PUT", "/settings", roleAdmin, "Settings", "Change console settings", func(c *ctx) error {
 		old := m.settings(c.r.Context())
 		in := old
 		in.OIDC.ClientSecret, in.Backup.Passphrase = "", ""
+		in.Backup.Remote.hide()
 		if err := c.bind(&in); err != nil {
 			return err
 		}
@@ -312,6 +314,11 @@ func (m *Manager) settingsRoutes() {
 		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && !c.user.TOTPEnabled {
 			return errInvalid([]fieldError{{"requireTwoFactor", "Set up two-factor sign-in on your own account first."}}, "Set up two-factor sign-in on your own account first.")
 		}
+		remote, ae := m.mergeRemote(in.Backup.Remote, old.Backup.Remote, true)
+		if ae != nil {
+			return ae
+		}
+		in.Backup.Remote = remote
 		in.PublicURL = strings.TrimRight(strings.TrimSpace(in.PublicURL), "/")
 		if in.OIDC.DefaultRole != "" && roleRank(in.OIDC.DefaultRole) == 0 {
 			return errInvalid([]fieldError{{"oidc.defaultRole", "Choose viewer, operator, admin or none."}}, "Check the single sign-on role.")

@@ -15,6 +15,7 @@ import {
 } from '../ui'
 import { Status } from '../status'
 import { roleLabel } from './Users'
+import { BackupDestination } from './BackupDestination'
 import type { SiteDefaults } from '../api'
 import { DefaultTLSFields, ErrorPageFields } from '../parts'
 import type { IPList, IPListPreset } from '../api'
@@ -320,6 +321,7 @@ const BackupSchedule = () => (
             </div>
             <Toggle label="Include the website files" checked={s.backup.includeSites} onChange={(v) => b({ includeSites: v })} />
           </FormSection>
+          <BackupDestination value={s.backup.remote} onChange={(remote) => b({ remote })} />
         </>
       )
     }}

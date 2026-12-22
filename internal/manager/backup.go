@@ -577,6 +577,7 @@ func (m *Manager) adoptBackupFiles(ctx context.Context) {
 }
 
 func (m *Manager) backupRoutes() {
+	m.backupDestinationRoutes()
 	m.route("GET", "/backups", roleAdmin, "Backups", "List backups", func(c *ctx) error {
 		rows, err := m.db.QueryContext(c.r.Context(), "SELECT id, created_at, file, size, checksum, kind, note, includes, version, verified_at FROM backups ORDER BY created_at DESC")
 		if err != nil {

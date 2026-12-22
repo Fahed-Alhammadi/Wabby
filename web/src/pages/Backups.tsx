@@ -12,10 +12,13 @@ import { Status } from '../status'
 type Backup = { id: string; createdAt: string; file: string; size: number; checksum: string; kind: string; note: string; includes: string; version: string; verifiedAt: string; missing: boolean }
 const kindLabel: Record<string, string> = { manual: 'By hand', scheduled: 'Scheduled', uploaded: 'Uploaded', found: 'Found in the folder' }
 
+type Copies = { configured: boolean; place: string; lastSuccess: string; lastError: string; copies: { backupId: string; status: string; attempts: number; error: string; uploadedAt: string }[] }
+
 export default function Backups() {
   const qc = useQueryClient()
   const toast = useToast()
   const list = useQuery({ queryKey: ['backups'], queryFn: () => get<Backup[]>('/backups') })
+  const copies = useQuery({ queryKey: ['backups', 'copies'], queryFn: () => get<Copies>('/backups/copies') })
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<any>('/settings') })
   const stored = !!settings.data?.backup.passphraseSet
   const [create, setCreate] = useState(false)
@@ -69,6 +72,14 @@ export default function Backups() {
           <Link className="ml-auto text-primary-ink" to="/settings/backups">Backup schedule →</Link>
         </div>
       )}
+      {copies.data?.configured ? (
+        <div className="mb-4">
+          <Notice tone={copies.data.lastError ? 'warn' : 'info'} title={<>Scheduled backups are copied to <span className="font-mono text-[13px] break-all">{copies.data.place}</span></>} actions={<Link to="/settings/backups" className="text-[13px] font-medium text-primary-ink hover:underline">Change</Link>}>
+            {copies.data.lastSuccess ? <>Last copy: {fmtDate(copies.data.lastSuccess)}.</> : 'Nothing was copied yet. The next scheduled backup is the first.'}
+            {copies.data.lastError ? <span className="block">Latest problem: {copies.data.lastError}</span> : null}
+          </Notice>
+        </div>
+      ) : null}
       {restarting ? <div className="mb-4"><Notice tone="ok" title="Restore prepared">{restarting}</Notice></div> : null}
       {settings.data && !settings.data.backup.enabled ? <div className="mb-4"><Notice tone="info" title="Scheduled backups are off" actions={<Link to="/settings/backups" className="text-[13px] font-medium text-primary-ink hover:underline">Set up</Link>}>Turn on a daily backup under Settings, Backups. Copy backups to another machine as well: a backup on the same disk does not survive that disk.</Notice></div> : null}
       <Card pad={false}>
@@ -87,6 +98,14 @@ export default function Backups() {
                 { key: 'inc', header: 'Contains', cell: (b) => <span>{b.includes}{b.note ? <span className="block text-[12px] text-muted">{b.note}</span> : null}</span> },
                 { key: 'size', header: 'Size', align: 'right', sort: b => b.size, cell: (b) => fmtBytes(b.size) },
                 { key: 'ver', header: 'Checked', cell: (b) => (b.missing ? <Status of="fileMissing" /> : b.verifiedAt ? <Status of="verified" title={utc(b.verifiedAt)} /> : <Status of="notVerified">Not yet</Status>) },
+                ...(copies.data?.configured || copies.data?.copies.length ? [{
+                  key: 'copy', header: 'Copy', hideBelow: 'md' as const,
+                  cell: (b: Backup) => {
+                    const c = copies.data?.copies.find((x) => x.backupId === b.id)
+                    if (!c || c.status === 'deleted') return <span className="text-muted">–</span>
+                    return <Status of={c.status === 'done' ? 'copied' : c.status === 'failed' ? 'failed' : 'copyWaiting'} title={c.error || (c.uploadedAt ? utc(c.uploadedAt) : undefined)} />
+                  },
+                }] : []),
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',
                   cell: (b) => <RowMenu items={[

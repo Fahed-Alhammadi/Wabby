@@ -51,6 +51,8 @@ export const meanings = {
   ended: m(CalendarX, 'slate', 'muted', 'Ended'),
   expired: m(CalendarX, 'red', 'bad', 'Expired'),
   // backups
+  copied: m(CheckCheck, 'green', 'ok', 'Copied'),
+  copyWaiting: m(Hourglass, 'blue', 'info', 'Waiting'),
   verified: m(FileCheck, 'green', 'ok', 'Verified'),
   notVerified: m(FileQuestion, 'slate', 'muted', 'Not checked'),
   fileMissing: m(FileX, 'red', 'bad', 'File missing'),

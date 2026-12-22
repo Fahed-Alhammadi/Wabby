@@ -12,6 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.2.0 (2026-12-22)
+
 **Safety release: bans that hold, two-factor sign-in you can require, an alert for sign-ins from a new address, and
 backup copies on another machine.**
 

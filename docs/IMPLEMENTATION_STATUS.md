@@ -9,15 +9,15 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 22 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (80 tests), manager (93, one skipped: it needs real servers), config (5), launcher (5), rules (4), hll (1) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 249 tests, one skipped because it needs real servers |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
-| Browser tests | `make web-test` | pass (35 tests, Chrome on macOS) |
+| Browser tests | `make web-test` | pass (36 tests, Chrome on macOS) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.2.0, and the Go tests and the smoke test again for 1.2.1; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.2.0, and the Go tests and the smoke test again for 1.2.1. All of them were run again for the sign-in page, which is not released yet; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -30,6 +30,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Reverse proxy, forwarded headers, trusted proxies | tested | `TestProxyForwarding`, `TestProxyTrustedProxyChain`, `TestProxyFailures` |
 | Visitor's address from a header of the CDN (`CF-Connecting-IP` and the like), only from trusted proxies | tested, not behind a real CDN | `TestClientAddressHeader`, `TestVisitorAddressHeaderSetting`, browser test "the header with the visitor's address" |
 | A header per CDN, chosen by the address a request comes from; other CDNs' headers removed | tested, not behind a real CDN | `TestClientAddressHeaderPerCDN`, `TestCDNHeadersSetting`, browser test "each CDN in front of Wabby can have a header of its own" |
+| A policy on a route holds for every spelling of its path | tested | `TestPolicyOnARouteCannotBeWalkedAround`, `TestPolicyHoldsForNeighbouringPaths`, `TestOpenPatternDoesNotOpenProtectedPages`, `TestRandomPathsNeverPassAPolicy` (random paths, read in 384 ways; five million of them by hand on 22 December 2026) |
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
 | Maintenance mode and error pages for the engine's own errors | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`, `TestWebsiteDefaults` (404 on a website and on an unknown host name). Seen by hand in a browser. |
@@ -71,6 +72,10 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Roles, API tokens | tested | `TestRolesAndTokens` |
 | Two-factor sign-in | tested | `TestTwoFactor` |
 | Two-factor sign-in required by an administrator | tested | `TestTwoFactorRuleNeedsOwnCodesFirst`, `TestTwoFactorSetupComesFirst`, `TestTwoFactorForEveryoneAndOpenSessions`, `TestTwoFactorRuleLocksNobodyOut`, browser test "two-factor can be required" |
+| The sign-in page for visitors: setting it up, invitations, password, codes, passkeys, groups, sign-out, second factor required later | tested with a virtual passkey in Chrome; **not yet with a real phone, a real app or behind a CDN** | `TestVisitorTheWholeWay`, `TestInvitationWorksOnce`, `TestVisitorCodes`, `TestVisitorPasskey`, `TestSecondFactorRequiredLater`, `TestSigningOut`, `TestCodesMoveToAnotherPhone` and the others in `internal/manager/signin_test.go`; browser test "the sign-in page" |
+| The sign-in page and abuse: tries at the same moment, strangers locking a name, held requests, foreign addresses, operators | tested | `TestWrongPasswordsAtTheSameTime`, `TestKnownDevicesAreNotLockedOutByStrangers`, `TestHeldRequestDoesNotOutliveAReset`, `TestOnlyPlainNamesBecomeAddresses`, `TestOperatorCannotRollTheSignInPageBack` |
+| Apps are told who signed in (`Remote-User` and others); nobody else can send these headers | tested with a test app | `TestVisitorTheWholeWay`, `TestVisitorCannotHaveTheirNameRemoved`, `TestOpenAppWarning` |
+| A link for a visitor sent by email | **not tested against a mail server** | `TestLinkStaysWhenItCannotBeSent` covers what happens without one |
 | Alert for a sign-in from a new address | tested; no alert for known addresses after an update from the 1.1.3 image | `TestNewSignInAlert`, `TestSignInAddressesFromTheAuditLog` |
 | Sign-in with a passkey (add, sign in, rename, remove; refused: another origin, forged signature, no user verification, reused answer, lower counter, unknown passkey, IP address, plain HTTP, API token) | **works with a real device** (confirmed by the author on his server, 15 December 2026); also tested with an authenticator in software and in Chrome with its test authenticator | `TestPasskeySignIn`, `TestPasskeyRefused`, `TestPasskeyRules`, browser test "a passkey is added on the Account page" |
 | First and last name, profile picture (PNG or JPEG up to 1 MB, encoded again; only the user and administrators can open it; names split at the first space on update) | tested | `TestPersonName`, `TestProfileNameAndPicture`, browser test "Account: first and last name, and a profile picture"; checked by hand in a browser on the Account, Settings and Users pages. The split of existing names was run on a copy of the SQL, not on a real older database. |

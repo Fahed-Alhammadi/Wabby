@@ -29,6 +29,8 @@ data of this one: make a backup first if you may want to go back.
 - Apps can be told who signed in (`Remote-User`, `Remote-Name`, `Remote-Email`, `Remote-Groups`).
 
 **Changed**
+- An operator cannot change the sign-in page or the address of the console by rolling back or by discarding the draft.
+- Changing your own password and turning off your codes in the console allow five tries, like adding a passkey.
 - The firewall is off for a website that opens the console with the "Open the Wabby console" action, as the documentation
   said already. The rest of its security profile applies.
 

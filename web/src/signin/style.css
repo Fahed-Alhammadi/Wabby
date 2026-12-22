@@ -107,4 +107,5 @@ details > .stack { padding: 4px 16px 18px; }
   h1 { font-size: 24px; }
 }
 @media (max-width: 380px) { .qr { grid-template-columns: 1fr; } }
-.pair { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: 14px; }
+.pair { display: grid; justify-items: start; margin-top: 8px; font-size: 14px; }
+.pair .plain { padding: 0; }

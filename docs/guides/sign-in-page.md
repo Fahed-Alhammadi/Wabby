@@ -45,6 +45,9 @@ If an app has no such setting, people sign in twice, or you switch the app's own
 - **Wabby's console is away** (an update, a restart): signed-in people go on. New sign-ins wait.
 - **A CDN in front:** answers for signed-in people are marked `private`, so that a CDN does not keep them. Do not set a CDN
   to "cache everything" for these websites.
+- **Backups and exports:** visitors, groups and their passkeys are in a backup, not in an exported configuration. After an
+  import on a new installation, add the groups and choose them in the policies again.
+- **A new phone:** visitors move their codes themselves, under Account. A recovery code works in place of the old phone.
 - **The same app under two names:** Wabby sees that two websites lead to the same app when both pools use the same name or
   the same address. A name in one and its IP address in the other are not recognised.
 - **Apps that call each other** in the browser: if an app stops working behind the page, look for 403 answers in the

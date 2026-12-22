@@ -79,6 +79,7 @@ func (a *accessRT) basic(w http.ResponseWriter, r *http.Request, info *reqInfo, 
 	}
 	if !a.e.limiter.allow(failKey, 10.0/60, 10) {
 		p.emit(r, info, "auth", "block", "warning", "", "Too many failed sign-in attempts", true)
+		p.strike(r, info)
 		w.Header().Set("Retry-After", "60")
 		info.Shield = "auth"
 		plainError(w, r, http.StatusTooManyRequests, "")
@@ -91,6 +92,7 @@ func (a *accessRT) basic(w http.ResponseWriter, r *http.Request, info *reqInfo, 
 	err := bcrypt.CompareHashAndPassword(cmp, []byte(pass))
 	if !known || err != nil {
 		p.emit(r, info, "auth", "block", "notice", "", "Failed sign-in on a protected route", true)
+		p.strike(r, info) // a wrong password counts towards a ban; asking for one does not
 		return challenge()
 	}
 	a.mu.Lock()

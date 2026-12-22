@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
@@ -66,4 +69,73 @@ func TestUnbanOverTheControlSocket(t *testing.T) {
 			t.Errorf("%s: error %v, banned is %v", sent, err, te.bans.banned(ip))
 		}
 	}
+}
+
+// A wrong password on a protected website counts towards the ban of the profile. A request
+// without credentials (every browser sends one first) and a right password never do.
+func TestWrongPasswordsLeadToABan(t *testing.T) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.MinCost)
+	start := func(t *testing.T, ban *config.AutoBan) (*testEngine, func(pass string) int) {
+		te := newTestEngine(t)
+		up := echoUpstream(t)
+		p := profile("std", "off")
+		p.AutoBan = ban
+		te.apply(shieldSnapshot(te, up.URL, p, func(s *config.Snapshot) {
+			s.AccessPolicies = []config.AccessPolicy{{ID: "team", Name: "team", Type: "basic", Realm: "Team",
+				Users: []config.BasicUser{{Username: "jane", Hash: string(hash)}}}}
+			s.Sites[0].AccessPolicyID = "team"
+		}))
+		return te, func(pass string) int {
+			req, _ := http.NewRequest("GET", "http://s.test/private", nil)
+			if pass != "" {
+				req.SetBasicAuth("jane", pass)
+			}
+			resp, err := te.client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+	}
+	times := func(n int, get func(string) int, pass string, want int) {
+		t.Helper()
+		for i := 0; i < n; i++ {
+			if code := get(pass); code != want {
+				t.Fatalf("password %q, request %d: %d, want %d", pass, i+1, code, want)
+			}
+		}
+	}
+	const right = "correct horse"
+
+	te, get := start(t, &config.AutoBan{Threshold: 4, WindowSec: 60, BanSec: 60})
+	times(10, get, "", 401)
+	times(10, get, right, 200)
+	times(3, get, "wrong", 401)
+	times(1, get, right, 200)
+	if n := te.Status().ActiveBans; n != 0 {
+		t.Fatalf("%d bans below the threshold", n)
+	}
+	times(1, get, "wrong", 401)
+	times(1, get, right, 403)
+	if n := te.Status().ActiveBans; n != 1 {
+		t.Errorf("%d bans, want 1", n)
+	}
+
+	// Attempts the sign-in limit refuses (429, after 10 in a minute) count too.
+	_, get = start(t, &config.AutoBan{Threshold: 12, WindowSec: 60, BanSec: 60})
+	times(10, get, "wrong", 401)
+	times(2, get, "wrong", 429)
+	times(1, get, "wrong", 403)
+
+	te, get = start(t, &config.AutoBan{Threshold: 4, WindowSec: 60, BanSec: 60})
+	if err := te.SetIPRules([]config.IPRule{{ID: "office", CIDR: "127.0.0.1", Action: "allow"}}); err != nil {
+		t.Fatal(err)
+	}
+	times(6, get, "wrong", 401)
+	times(1, get, right, 200)
+
+	_, get = start(t, nil) // no automatic bans in this profile
+	times(6, get, "wrong", 401)
+	times(1, get, right, 200)
 }

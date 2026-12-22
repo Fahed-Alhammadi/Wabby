@@ -270,12 +270,12 @@ func openAppWarnings(s *config.Snapshot) []string {
 	for _, p := range s.AccessPolicies {
 		signIn[p.ID] = p.Type == config.PolicySignIn
 	}
-	behind := map[string]string{} // app: website
+	behind := map[string][]string{} // app: websites
 	for i := range s.Sites {
 		for j := range s.Sites[i].Routes {
 			if signIn[config.EffectivePolicy(&s.Sites[i], &s.Sites[i].Routes[j])] {
 				for _, a := range config.AppAddresses(s, &s.Sites[i].Routes[j]) {
-					behind[a] = s.Sites[i].Name
+					behind[a] = append(behind[a], s.Sites[i].Name)
 				}
 			}
 		}
@@ -287,10 +287,10 @@ func openAppWarnings(s *config.Snapshot) []string {
 				continue
 			}
 			for _, a := range config.AppAddresses(s, &s.Sites[i].Routes[j]) {
-				if w := behind[a]; w != "" {
-					msg := fmt.Sprintf("The app of the website %s is behind the sign-in page, but %s leads to the same app without a sign-in.", w, s.Sites[i].Name)
-					if w == s.Sites[i].Name {
-						msg = fmt.Sprintf("The path %s of the website %s needs no sign-in, while the rest of the same app is behind the sign-in page.", s.Sites[i].Routes[j].Match.Path, w)
+				if w := behind[a]; len(w) > 0 {
+					msg := fmt.Sprintf("The app of the website %s is behind the sign-in page, but %s leads to the same app without a sign-in.", w[0], s.Sites[i].Name)
+					if slices.Contains(w, s.Sites[i].Name) {
+						msg = fmt.Sprintf("The path %s of the website %s needs no sign-in, while the rest of the same app is behind the sign-in page.", s.Sites[i].Routes[j].Match.Path, s.Sites[i].Name)
 					}
 					if !slices.Contains(out, msg) {
 						out = append(out, msg)

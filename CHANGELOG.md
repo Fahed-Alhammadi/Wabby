@@ -14,22 +14,8 @@ Sections marked **Before you update** need an action from you. Each version also
 
 **One sign-in for all your apps: Wabby has a sign-in page of its own, with passkeys, two-factor codes and groups.**
 
-**Before you update**
-- This release closes a gap in sign-in protection on single routes. **Please update if a route of yours, such as
-  `/admin`, has a policy of its own** (username and password, or Authelia and the like) while the rest of the
-  website is open or has another policy.
-- On websites with an access policy, odd spellings of a protected path (`//admin`, `/admin;x`, `/ADMIN`) are refused with
-  400 when they could reach the app past the policy.
-- The sign-in page changes nothing until you set it up. Afterwards an older Wabby cannot run a configuration that uses it.
-
-**Security**
-- A policy on a route could be passed by writing its path in another way, for example `//admin/` for `/admin/`. Wabby's
-  own file server and PHP, and apps that merge slashes, ignore case or drop `;…`, then answered as if no policy were
-  there. All versions before this one are affected. Policies on a whole website were not.
-- `..;` in a path is refused everywhere: Java servers read it as `..`.
-- Wrong passwords are counted before they are checked, so many tries at the same moment cannot pass the limit. This is
-  also true for the console.
-- A visitor cannot make the headers that name them (`X-Forwarded-User`) disappear with a `Connection` header any more.
+**Before you update:** nothing to do, and nothing changes until you set the page up. Older versions of Wabby cannot open the
+data of this one: make a backup first if you may want to go back.
 
 **New**
 - A sign-in page at one address of yours, such as `login.example.com`. People sign in once and then open every website
@@ -45,6 +31,33 @@ Sections marked **Before you update** need an action from you. Each version also
 **Changed**
 - The firewall is off for a website that opens the console with the "Open the Wabby console" action, as the documentation
   said already. The rest of its security profile applies.
+
+## 1.2.1 (2026-12-22)
+
+**A security release: a sign-in policy on a single route could be passed by.**
+
+**Before you update**
+- **Please update if a route of yours, such as `/admin`, has an access policy of its own** (username and password, or
+  Authelia and the like) while the rest of the website is open or has another policy. All versions before this one are
+  affected. A policy on a whole website was not affected.
+- On websites with an access policy, strange spellings of a protected path (`//admin`, `/admin;x`) and
+  paths that hide a `..` are now refused with 400.
+- If a path could be read as one of a route with another policy, for example `/Admin` next to `/admin`, that policy must be
+  satisfied as well as its own. Give an area like `/admin` the match "This path and below", not "Exactly this path":
+  otherwise `/admin/` asks for two different sign-ins when the rest of the website has a policy too.
+
+**Fixed**
+- A policy on a route could be passed by writing its path in another way, for example `//admin/` for `/admin/`. Wabby's
+  own file server and PHP, and apps that merge slashes, ignore case or drop `;...`, then answered as if no policy were there.
+- A policy on one file now also covers the folder address that shows it, its compressed copies, and a script with more
+  path after its name (`/login.php/x`).
+- `..;` in a path is refused everywhere: Java servers read it as `..`.
+- `/index.php/admin` is treated as `/admin` too, because many PHP apps do.
+- A visitor cannot send the headers in which Authelia and the like name the signed-in person (`Remote-User`), also on
+  routes without that policy and also through a CDN. Until now they were removed only on routes that have it.
+- Wrong passwords and codes at the console's sign-in are counted before they are checked, so many tries at the same moment cannot
+  pass the limit.
+- A visitor cannot make the headers that name them (`X-Forwarded-User`) disappear with a `Connection` header any more.
 - Go module update: `klauspost/compress` 1.20.2.
 
 ## 1.2.0 (2026-12-22)

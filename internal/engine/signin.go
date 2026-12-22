@@ -42,30 +42,6 @@ const (
 // identityHeaders tell an app who the visitor is. From the outside they are a lie.
 var identityHeaders = []string{"Remote-User", "Remote-Name", "Remote-Email", "Remote-Groups"}
 
-// keepIdentityHeaders stops a visitor from having the headers that name them removed: a proxy
-// drops every header that Connection mentions.
-func keepIdentityHeaders(r *http.Request) {
-	lines := r.Header["Connection"]
-	if len(lines) == 0 {
-		return
-	}
-	var keep []string
-	for _, line := range lines {
-		for _, name := range strings.Split(line, ",") {
-			name = strings.TrimSpace(name)
-			l := strings.ToLower(name)
-			if name != "" && !strings.HasPrefix(l, "remote-") && !strings.HasPrefix(l, "x-") {
-				keep = append(keep, name)
-			}
-		}
-	}
-	if len(keep) == 0 {
-		r.Header.Del("Connection")
-		return
-	}
-	r.Header.Set("Connection", strings.Join(keep, ", "))
-}
-
 // signInRT is the sign-in page as the running configuration knows it.
 type signInRT struct {
 	url string

@@ -89,6 +89,7 @@ func (rt *runtime) isTrusted(a netip.Addr) bool {
 type siteRT struct {
 	// guarded: some route has an access policy, so paths are read with care (pathguard.go).
 	guarded bool
+	claims  []string // headers that name the visitor, see dropClaims
 	// ticket is the policy of the address that takes a sign-in ticket. Nil: no route of this
 	// website is behind the sign-in page.
 	ticket      *policyRT
@@ -104,6 +105,8 @@ type routeRT struct {
 	cfg     *config.Route
 	site    *siteRT
 	re      *regexp.Regexp
+	plain   string         // the path as tidy leaves it, in lower case
+	anyCase *regexp.Regexp // re without regard to upper and lower case
 	methods map[string]bool
 	handler http.Handler
 	policy  *policyRT
@@ -208,6 +211,13 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			}
 			if rc.Match.PathType == config.PathRegex {
 				r.re = regexp.MustCompile(rc.Match.Path)
+				if r.anyCase, err = regexp.Compile("(?i)" + rc.Match.Path); err != nil {
+					r.anyCase = r.re
+				}
+			}
+			if r.re == nil {
+				clean, _, _ := tidy(rc.Match.Path)
+				r.plain = strings.ToLower(clean)
 			}
 			if len(rc.Match.Methods) > 0 {
 				r.methods = map[string]bool{}
@@ -258,9 +268,16 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				site.ticket = shield.policyFor(sc, &config.Route{})
 				site.ticket.access, site.ticket.hook = nil, true
 			}
-			site.guarded = site.guarded || r.policy.access != nil
 			for _, a := range config.AppAddresses(snap, rc) {
 				r.hideIdentity = r.hideIdentity || behind[a]
+			}
+			site.guarded = site.guarded || r.policy.access != nil
+			if a := r.policy.access; a != nil && a.cfg.Forward != nil {
+				for _, h := range a.cfg.Forward.CopyResponseHeaders {
+					if h = http.CanonicalHeaderKey(h); h != "Authorization" && h != "Cookie" {
+						site.claims = append(site.claims, h)
+					}
+				}
 			}
 			site.routes = append(site.routes, r)
 		}
@@ -327,41 +344,26 @@ func (rt *runtime) findSite(host string) *siteRT {
 
 // match returns the first route that accepts the request, or nil.
 func (s *siteRT) match(r *http.Request) *routeRT {
-	p := r.URL.Path
 	for _, rt := range s.routes {
-		m := &rt.cfg.Match
-		if !rt.matchPath(p) {
-			continue
-		}
-		if rt.methods != nil && !rt.methods[r.Method] {
-			continue
-		}
-		ok := true
-		for _, h := range m.Headers {
-			vals := r.Header.Values(h.Name)
-			if len(vals) == 0 {
-				ok = false
-				break
-			}
-			if h.Value != "" {
-				found := false
-				for _, v := range vals {
-					if v == h.Value {
-						found = true
-						break
-					}
-				}
-				if !found {
-					ok = false
-					break
-				}
-			}
-		}
-		if ok {
+		if rt.matchPath(r.URL.Path) && rt.accepts(r) {
 			return rt
 		}
 	}
 	return nil
+}
+
+// accepts checks everything a route asks for besides the path.
+func (rt *routeRT) accepts(r *http.Request) bool {
+	if rt.methods != nil && !rt.methods[r.Method] {
+		return false
+	}
+	for _, h := range rt.cfg.Match.Headers {
+		vals := r.Header.Values(h.Name)
+		if len(vals) == 0 || h.Value != "" && !slices.Contains(vals, h.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 // prefixMatch matches on whole path segments: "/api" matches "/api" and "/api/x", not "/apix".

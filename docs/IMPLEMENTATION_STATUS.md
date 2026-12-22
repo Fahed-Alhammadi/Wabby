@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.2.0. Last checked: 22 December 2026.
+Version 1.2.1. Last checked: 22 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -17,7 +17,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.2.0; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.2.0, and the Go tests and the smoke test again for 1.2.1; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 

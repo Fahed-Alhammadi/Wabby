@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,6 +92,67 @@ func TestSignInSessionAndCSRF(t *testing.T) {
 	// Sign out ends the session on the server.
 	r.call("POST", "/auth/logout", nil, nil)
 	r.fail(401, "GET", "/auth/me", nil)
+}
+
+// Twenty people behind one address may sign in at the same moment and leave no trace, while
+// wrong tries among them still count.
+func TestRightSignInsGiveTheirTriesBack(t *testing.T) {
+	l := newLoginLimiter()
+	try := []loginTry{{"ip", 5}, {"user", 50}}
+	for range 5 {
+		if d := l.takeAll(try, time.Minute, time.Minute); d != 0 {
+			t.Fatal("locked too early")
+		}
+	}
+	if l.takeAll(try, time.Minute, time.Minute) == 0 || l.entries["user"].fails != 5 {
+		t.Fatal("the sixth try was let in, or counted although it was refused")
+	}
+	for range 4 { // four were right, one was wrong
+		l.giveBackAll(try)
+	}
+	if l.blocked("ip") != 0 || l.entries["ip"].fails != 1 || l.entries["user"].fails != 1 {
+		t.Errorf("%+v %+v", l.entries["ip"], l.entries["user"])
+	}
+	for range 4 {
+		l.fail("ip", 5, time.Minute, 20*time.Millisecond)
+	}
+	if l.blocked("ip") == 0 {
+		t.Error("five wrong tries did not lock")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if l.fail("ip", 5, time.Minute, time.Minute); l.blocked("ip") != 0 {
+		t.Error("the count did not start again after the lock")
+	}
+}
+
+// Many tries at the same moment must not slip in before the first one is counted.
+func TestSignInLockoutHoldsInParallel(t *testing.T) {
+	r := newRig(t)
+	codes, mu, wg := map[int]int{}, sync.Mutex{}, sync.WaitGroup{}
+	for range 30 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := http.Post(r.base+"/api/v1/auth/login", "application/json", strings.NewReader(`{"username":"admin","password":"wrong"}`))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+			mu.Lock()
+			codes[resp.StatusCode]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if codes[401] > 5 || codes[401]+codes[429] != 30 {
+		t.Errorf("%v, want at most 5 passwords checked", codes)
+	}
+	// Signing in with the right password, again and again, uses nothing up.
+	r.m.limiter = newLoginLimiter()
+	for range 25 {
+		r.login()
+	}
 }
 
 func TestSignInLockout(t *testing.T) {

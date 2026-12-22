@@ -307,11 +307,10 @@ func (m *Manager) hPasskeyAddBegin(c *ctx) error {
 	// A passkey is a new way into the account, so the password is asked again. Somebody at an
 	// unlocked screen cannot add their own.
 	key := "passkey:" + c.user.ID
-	if d := m.limiter.blocked(key); d > 0 {
+	if d := m.limiter.takeAll([]loginTry{{key, 5}}, 10*time.Minute, 15*time.Minute); d > 0 {
 		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong passwords. Try again later."}
 	}
 	if c.user.passwordHash != "" && !m.checkPassword(c.user.passwordHash, in.Password) {
-		m.limiter.fail(key, 5, 10*time.Minute, 15*time.Minute)
 		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
 	}
 	m.limiter.reset(key)

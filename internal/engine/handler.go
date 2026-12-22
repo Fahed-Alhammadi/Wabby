@@ -146,22 +146,26 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.RouteID = route.cfg.ID
-	if !site.pathIsClear(route, r.URL.Path) {
+	also, ok := site.others(route, r)
+	if !ok {
 		info.Shield = "auth"
 		route.policy.emit(r, info, "auth", "block", "warning", "", "A path written so that it could pass by an access policy", true)
 		plainError(rec, r, http.StatusBadRequest, "The request path is not allowed")
 		return
+	}
+	info.also = also
+	if site.guarded {
+		keepHeaders(r)
+		site.dropClaims(r)
 	}
 	if route.hideIdentity {
 		for _, h := range identityHeaders {
 			r.Header.Del(h)
 		}
 	}
-	if route.policy.access != nil {
-		keepIdentityHeaders(r)
-	}
-	// The cookies of the sign-in are for the engine and the sign-in page, never for an app.
-	if a := route.policy.access; (a == nil || a.cfg.Type != config.PolicySignIn) && route.cfg.Action.Type != config.ActionSignIn {
+	// The cookies of the sign-in are for the engine and the sign-in page, never for an app. When
+	// the sign-in of another route is asked for as well, they go right after that (shield.go).
+	if a := route.policy.access; len(also) == 0 && (a == nil || a.cfg.Type != config.PolicySignIn) && route.cfg.Action.Type != config.ActionSignIn {
 		dropSignInCookies(r)
 	}
 

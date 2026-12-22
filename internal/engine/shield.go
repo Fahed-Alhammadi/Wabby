@@ -335,6 +335,15 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	}
 
 	// 6. Sign-in protection.
+	for _, q := range info.also {
+		// On a copy: what this check tells the app about the visitor is not for this route.
+		if !q.access.check(w, withInfo(r.Clone(r.Context()), info), info, p) {
+			return false
+		}
+	}
+	if len(info.also) > 0 && (p.access == nil || p.access.cfg.Type != config.PolicySignIn) {
+		dropSignInCookies(r)
+	}
 	if p.access != nil && !p.access.check(w, r, info, p) {
 		return false
 	}

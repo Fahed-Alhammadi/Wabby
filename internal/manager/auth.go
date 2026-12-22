@@ -333,85 +333,66 @@ func (l *loginLimiter) fail(key string, max int, window, lock time.Duration) {
 	l.count(key, max, window, lock)
 }
 
-// count adds a try and reports whether it locked the key. l.mu is held.
-func (l *loginLimiter) count(key string, max int, window, lock time.Duration) bool {
+// count adds a try. l.mu is held.
+func (l *loginLimiter) count(key string, max int, window, lock time.Duration) {
+	now := time.Now()
 	if len(l.entries) > 50000 { // bounded: drop everything that is not locked
 		for k, e := range l.entries {
-			if time.Now().After(e.locked) {
+			if now.After(e.locked) {
 				delete(l.entries, k)
 			}
 		}
 	}
 	e := l.entries[key]
-	if e == nil || time.Since(e.first) > window {
-		e = &loginEntry{first: time.Now()}
+	if e == nil || now.Sub(e.first) > window && !now.Before(e.locked) || !e.locked.IsZero() && !now.Before(e.locked) {
+		e = &loginEntry{first: now}
 		l.entries[key] = e
 	}
-	e.fails++
-	if e.fails >= max {
-		e.locked = time.Now().Add(lock)
-		e.fails = 0
-		e.first = time.Now()
-		return true
+	if e.fails++; e.fails >= max {
+		e.locked = now.Add(lock)
 	}
-	return false
 }
 
 // loginTry is one limit that a try counts against.
 type loginTry struct {
-	key   string
-	max   int
-	locks bool
+	key string
+	max int
 }
 
-// takeAll counts a try against several limits, or against none: it returns how long the first
-// locked one stays locked.
+// takeAll counts a try against several limits before it is checked, so that many at the same
+// moment do not all slip in before the first one is counted. When one of the limits is locked it
+// counts against none and returns how long that one stays locked.
 func (l *loginLimiter) takeAll(tries []loginTry, window, lock time.Duration) time.Duration {
-	for i := range tries {
-		ok, locks := l.take(tries[i].key, tries[i].max, window, lock)
-		if !ok {
-			l.giveBackAll(tries[:i])
-			return max(l.blocked(tries[i].key), time.Second)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, t := range tries {
+		if e := l.entries[t.key]; e != nil && time.Now().Before(e.locked) {
+			return time.Until(e.locked)
 		}
-		tries[i].locks = locks
+	}
+	for _, t := range tries {
+		l.count(t.key, t.max, window, lock)
 	}
 	return 0
 }
 
+// giveBackAll undoes a try that turned out right, and the lock if that try had filled the limit.
 func (l *loginLimiter) giveBackAll(tries []loginTry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, t := range tries {
-		l.giveBack(t.key, t.max, t.locks)
-	}
-}
-
-// take counts a try before it is checked, so that many at the same moment do not all slip in
-// before the first one is counted. It says no while the key is locked. locks is true when this
-// try used up the last one; giveBack undoes a try that turned out right.
-func (l *loginLimiter) take(key string, max int, window, lock time.Duration) (ok, locks bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if e := l.entries[key]; e != nil && time.Now().Before(e.locked) {
-		return false, false
-	}
-	return true, l.count(key, max, window, lock)
-}
-
-func (l *loginLimiter) giveBack(key string, max int, locks bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	switch e := l.entries[key]; {
-	case e == nil:
-	case locks:
-		e.locked, e.fails = time.Time{}, max-1
-	case e.fails > 0:
-		e.fails--
+		if e := l.entries[t.key]; e != nil && e.fails > 0 {
+			if e.fails--; e.fails < t.max {
+				e.locked = time.Time{}
+			}
+		}
 	}
 }
 
 func (l *loginLimiter) reset(key string) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	delete(l.entries, key)
-	l.mu.Unlock()
 }
 
 // ---- TOTP (RFC 6238, SHA-1, 6 digits, 30 seconds) ----
@@ -571,7 +552,7 @@ func (m *Manager) hMFA(c *ctx) error {
 	}
 	rctx := c.r.Context()
 	key := "mfa:" + c.user.ID
-	if d := m.limiter.blocked(key); d > 0 {
+	if d := m.limiter.takeAll([]loginTry{{key, 5}}, 10*time.Minute, 15*time.Minute); d > 0 {
 		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong codes. Try again later."}
 	}
 	secret, _ := m.unseal(c.user.totpSecret)
@@ -591,7 +572,6 @@ func (m *Manager) hMFA(c *ctx) error {
 		}
 	}
 	if !ok {
-		m.limiter.fail(key, 5, 10*time.Minute, 15*time.Minute)
 		m.auditRaw(rctx, c.user.Username, c.user.ID, c.ip, "auth.mfa", "user", c.user.ID, c.user.Username, "denied", "Wrong two-factor code")
 		return &apiError{Status: 401, Code: "bad_code", Message: "That code is not correct."}
 	}

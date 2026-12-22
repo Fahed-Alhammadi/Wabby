@@ -75,12 +75,12 @@ Out of scope:
 | A broken configuration | Every configuration is validated by the console and again by the engine. If the engine refuses it, the running one stays. The last good configuration is kept on disk. |
 | Secrets at rest | Certificate keys, DNS tokens, notification passwords, the OIDC client secret and the backup passphrase are encrypted with AES-256-GCM. The master key is created on first start (`/data/console/master.key`, mode 0600). The API never returns a stored secret. |
 | Passwords | Argon2id. At least 12 characters. The example password from `.env.example` is refused. |
-| Sign-in | Lockout after repeated failures (per account and per address), optional two-factor (TOTP) with recovery codes, optional passkeys (WebAuthn, checked on the device with fingerprint, face or PIN, bound to the address of the console, only over HTTPS), optional OpenID Connect. Sessions are random tokens stored as hashes; cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` whenever the request arrived over HTTPS. |
+| Sign-in | Lockout after repeated failures (per account and per address), optional two-factor (TOTP) with recovery codes, optional passkeys (WebAuthn, checked on the device with fingerprint, face or PIN, bound to the address of the console, only over HTTPS), optional OpenID Connect. An administrator can require a second factor for administrators or for everyone; a session without it can do nothing but set it up. A sign-in from an address the account has not used in 90 days sends an alert. Sessions are random tokens stored as hashes; cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` whenever the request arrived over HTTPS. |
 | Cross-site requests | Every change needs the session's CSRF token and a same-origin request. API tokens are sent as a bearer header and are not affected by cookies. |
 | Files | Uploads and ZIP archives are confined to the website's folder: no path traversal, no symlinks leaving it, size and entry limits. The engine serves only from the folders it was started with. |
 | Requests to upstreams | TLS certificates of upstreams are verified by default. Headers a visitor could forge (`X-Forwarded-*`, identity headers of forward-auth) are removed and set by Wabby. `X-Forwarded-For` from a client is believed only from the trusted proxies you list. |
 | Logs | Query strings, cookies and `Authorization` headers are never written to the access log or to security events. |
-| Backups | Always encrypted with a passphrase (scrypt and AES-256-GCM). A backup that fails its integrity check is not restored. |
+| Backups | Always encrypted with a passphrase (scrypt and AES-256-GCM). A backup that fails its integrity check is not restored. Copies at another place are the same encrypted files. The key of an SFTP server must be accepted once; with another key nothing is sent. Stored passwords and keys are used only for the server they were entered for. |
 | Supply | No telemetry and no update checks. Release images carry an SBOM and build provenance. |
 
 ## What it does not protect against
@@ -88,6 +88,7 @@ Out of scope:
 - **A compromised host or Docker daemon.** Whoever is root on the host can read the volumes, including the master key.
 - **Code execution inside the engine.** The engine and the console are separate programs, but they share one container and one user. An attacker who can run code in the engine can read the console's files, including the key that seals stored secrets. Keep Wabby up to date.
 - **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in.
+- **An account whose password is known and that has no second factor yet.** With required two-factor sign-in, the first person to sign in with that password sets up the codes. Have everyone set theirs up before you turn the rule on.
 - **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. With "Check answers for data leaks" it also looks at what apps send back, but only answers up to its limit and never streams or downloads. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.
 - **Bot rules** match the user agent a client claims. A client that lies passes them.
@@ -111,6 +112,6 @@ Wabby is self-hosted, so the administrator's setup matters as much as the code:
 - **List trusted proxies only if there is one.** If Wabby is behind another proxy or a CDN, enter its addresses
   under Settings → Engine and network. Leave the list empty otherwise.
 - **Start new apps with the *Monitor* profile**, then move to *Balanced*.
-- **Schedule backups and copy them to another machine.** Keep the passphrase somewhere else.
+- **Schedule backups and have Wabby copy them to another machine** (Settings, Scheduled backups). Keep the passphrase somewhere else. Give the account at the other place access to its own folder or bucket only.
 - **Keep Wabby updated**, and read the changelog before you update.
 - **Keep `.env` and backups private.** `.env` holds the administrator password; a backup holds your certificate keys.

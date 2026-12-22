@@ -84,7 +84,7 @@ to write.
 **Protect**
 - Web application firewall with the OWASP Core Rule Set (Coraza), in monitor or blocking mode
 - App answers, per security profile: hide the server software headers, replace an app's own server error page (stack traces, SQL errors) with Wabby's, and optionally check answers for data leaks with the rule set's response rules (monitor or block)
-- Rate limits, connection limits, automatic bans
+- Rate limits, connection limits, and automatic bans that also count wrong passwords on protected websites, cover the /64 range of an IPv6 address, and get longer for repeat offenders
 - IP lists, typed in or downloaded and kept up to date (Cloudflare, Fastly, CloudFront, Bunny, Googlebot, Bingbot, Spamhaus DROP, AbuseIPDB, or your own address), with a review step for big changes
 - IP rules for an address, a range or a whole list, for all websites, one website or one security profile; a global block can drop the connection before TLS
 - Custom rules per security profile or website: conditions on the path, query, method, address, IP list, country, user agent, referrer, any header or host, grouped with and/or; block, allow, redirect or log; hit counts and a "try on a request" check
@@ -96,8 +96,8 @@ to write.
 **Observe and manage**
 - Dashboard, traffic statistics, live access log, security events, upstream health
 - Every change goes into a draft. You review a diff, publish in one step and can roll back to any earlier revision
-- Encrypted backups with restore, scheduled or by hand
-- Users with roles, first and last name and a profile picture, sign-in with a passkey (fingerprint, face or device PIN), two-factor sign-in, single sign-on (OpenID Connect), API tokens, audit log
+- Encrypted backups with restore, scheduled or by hand, with scheduled ones copied to S3 storage or an SFTP server
+- Users with roles, first and last name and a profile picture, sign-in with a passkey (fingerprint, face or device PIN), two-factor sign-in that you can require, single sign-on (OpenID Connect), API tokens, audit log, and an alert for a sign-in from a new address
 - Notifications by email, ntfy or webhook
 - A REST API (`/api/v1/openapi.json`) and a command line tool, `wabby-cli`
 
@@ -114,7 +114,7 @@ The console sends the engine a complete, validated configuration over a private 
 
 The engine keeps the last configuration that worked. **If the console crashes or hangs, your websites keep running.** A crashed console is started again by itself; a hung one needs `docker restart wabby`. When the container restarts, the engine starts with that last good configuration right away, before the console is ready.
 
-No telemetry. Wabby does not contact anything on its own except the certificate authority you chose, your DNS provider for DNS-01, and the notification channels you set up.
+No telemetry. Wabby does not contact anything on its own except the certificate authority you chose, your DNS provider for DNS-01, the notification channels you set up, and the place you chose for backup copies.
 
 ## Install
 
@@ -250,10 +250,15 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 ## Backup and restore
 
 - **Backups** (in the console) writes one encrypted file with the settings, certificates and, if you choose,
-  the website files. Run it by hand or on a schedule, and copy the file to another machine.
+  the website files. Run it by hand or on a schedule.
+- **Copies on another machine:** under Settings, Scheduled backups, choose S3 storage (Amazon, Backblaze B2, Cloudflare
+  R2, MinIO and others) or an SFTP server such as a NAS. Every scheduled backup is sent there. "Test the connection"
+  tries it first. A backup only on the same disk does not survive that disk.
 - A backup is always protected with a passphrase. Without the passphrase it cannot be restored, so keep it
   somewhere else than the backup.
 - **Restore** on the same page takes the file and the passphrase. A file that fails its integrity check is refused.
+- **On a new server:** install Wabby, download the newest copy (`.wbk`) from the other place, add it with "Upload a
+  backup" and restore it with its passphrase.
 
 ## Guides
 

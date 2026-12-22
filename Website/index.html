@@ -116,7 +116,7 @@
         <li>A built-in authority for names on your own network</li>
         <li>Your own certificates and mutual TLS</li>
         <li>Firewall with the OWASP Core Rule Set, also on app answers</li>
-        <li>Rate limits, automatic bans, IP, country and bot rules</li>
+        <li>Rate limits, IP, country and bot rules, and bans that grow for repeat offenders</li>
         <li>IP lists that stay up to date, such as Cloudflare's addresses or a threat list</li>
         <li>Your own rules: block, allow or redirect by path, header, address and more</li>
         <li>Sign-in in front of any website</li>
@@ -171,8 +171,8 @@
     <ul class="kept">
       <li><b>Runs without root</b>The container drops to your user and keeps no Linux capabilities.</li>
       <li><b>No secrets to generate</b>Wabby creates its own keys on first start.</li>
-      <li><b>Encrypted backups</b>By hand or on a schedule, with restore.</li>
-      <li><b>Accounts with roles</b>Passkeys, two-factor sign-in, single sign-on and an audit log.</li>
+      <li><b>Encrypted backups</b>By hand or on a schedule, copied to S3 storage or your NAS.</li>
+      <li><b>Accounts with roles</b>Passkeys, two-factor sign-in you can require, single sign-on and an audit log.</li>
       <li><b>API and command line</b>What the console does, <span style="font-family:var(--mono);font-size:.92em">wabby-cli</span> can do.</li>
       <li><b>Docker secrets</b>The admin name and password can come from files.</li>
     </ul>

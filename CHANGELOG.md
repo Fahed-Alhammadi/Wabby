@@ -12,7 +12,30 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+**Safety release: bans that hold, two-factor sign-in you can require, an alert for sign-ins from a new address, and
+backup copies on another machine.**
+
+**Before you update**
+- Wrong passwords on a protected website now count towards an automatic ban, where the website's security profile has
+  bans switched on. An app that keeps sending an old password can get its address banned. Update the password in the
+  app, or add an allow rule for its address.
+- A ban of an IPv6 address now covers its whole /64 range. That is often one home network, as with a shared IPv4 address.
+- The alert for a sign-in from a new address is on. Switch it off under Settings, Alerts. Addresses in the audit log
+  count as known.
+
+**New**
+- Required two-factor sign-in, for administrators or for everyone (Settings, Sign-in and sessions). Someone without it
+  sees only the setup after their password. A passkey counts. Set it up on your own account first.
+- An alert when an account signs in to the console from an address it has not used in the last 90 days.
+- Scheduled backups can be copied to S3 storage or an SFTP server (Settings, Scheduled backups). A failed copy is tried
+  again four times and then reported. The key of an SFTP server is shown for you to accept, and a changed key stops
+  the copy.
+- Longer bans for repeat offenders: each new ban lasts twice as long as the one before, up to 30 days. On in new
+  installations, a switch in the security profiles you already have.
+
+**Changed**
+- Automatic bans cover the /64 range of an IPv6 address, so changing the address inside it does not help any more.
+- Wrong usernames and passwords on websites with sign-in protection count towards the ban.
 
 ## 1.1.3 (2026-12-21)
 

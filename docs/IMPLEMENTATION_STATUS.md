@@ -1,23 +1,23 @@
 # Implementation status
 
-Version 1.1.1. Last checked: 21 December 2026.
+Version 1.1.3 with the unreleased changes for 1.2. Last checked: 22 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
 ## How to repeat the checks
 
-| Check | Command | Result on 21 December 2026 (1.1.1) |
+| Check | Command | Result on 22 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (68 tests), manager (62), config (5), launcher (5), rules (4), hll (1) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: engine (77 tests), manager (92, one skipped: it needs real servers), config (5), launcher (5), rules (4), hll (1) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
-| Browser tests | `make web-test` | pass in CI on the release commit (33 tests); not rerun by hand |
+| Browser tests | `make web-test` | pass (35 tests, Chrome on macOS) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-All of these also passed in CI on the 1.1.1 release commit, together with the dependency audit. The image published for 1.1.1 is built for linux/amd64 and linux/arm64.
+These were run by hand for the changes since 1.1.3; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -52,6 +52,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Firewall (Coraza, OWASP Core Rule Set) | tested | `TestWAF`; manual run: SQL injection, XSS, path traversal and command injection each answered 403 |
 | App answers: hide server headers, hide app error pages, check answers for leaks (monitor or block) | **works** (confirmed with real apps by the author on his server, 15 December 2026) | `TestResponseShield` (SQL errors, gzip, directory listing, large answers, streams, partial answers), `TestAppAnswerSettings`, browser test "security profile: app answers are hidden and checked"; upgrades, SSE and a 20 MB upload with the guard on |
 | Rate limits, connection limits, automatic bans | tested | `TestRateLimitAndAutoBan`, `TestPerClientConcurrency`, `TestTokenLimiterIsBounded` |
+| Automatic bans: an IPv6 ban covers the /64, wrong passwords on a protected website count, longer bans for repeat offenders (up to 30 days, kept across restarts) | tested; not seen with a real IPv6 visitor | `TestBanCoversTheIPv6Range`, `TestOldBanFileLoads`, `TestWrongPasswordsLeadToABan`, `TestRepeatedBansGetLonger`, `TestBanHistorySurvivesARestart`. Update from the published 1.1.3 image on the same volume, 22 December 2026: an old ban became a range, the existing profile kept its settings. |
 | IP lists: typed in, downloaded (HTTPS, public addresses only, review of big changes), kept by the engine across restarts, looked up by address | tested; the presets were downloaded from their real addresses on 18 December 2026 (Cloudflare through the console), not run for days | `TestIPListTypedInAndUsedByARule`, `TestIPListDownloadedWithReview`, `TestIPListRefusesLocalAddresses`, `TestListsSurviveARestart`, `config.TestParseIPList*`, `config.TestIPSet*`, browser test "IP lists: a typed list is made, found by address and used by an IP rule" |
 | IP rules with a list, a scope (website, profile, global) and "drop the connection" | tested | `TestIPRulesWithLists`, `TestDropRule` |
 | CDN addresses from IP lists | tested, not behind a real CDN | `TestCDNRangesFromAList`, `TestCDNGroupFromAList` |
@@ -69,6 +70,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Sign-in, sessions, CSRF, lockout, Secure cookie only over HTTPS | tested | `TestSignInSessionAndCSRF`, `TestSignInLockout`, `TestSecureCookieBehindTrustedProxy`, container smoke test |
 | Roles, API tokens | tested | `TestRolesAndTokens` |
 | Two-factor sign-in | tested | `TestTwoFactor` |
+| Two-factor sign-in required by an administrator | tested | `TestTwoFactorRuleNeedsOwnCodesFirst`, `TestTwoFactorSetupComesFirst`, `TestTwoFactorForEveryoneAndOpenSessions`, `TestTwoFactorRuleLocksNobodyOut`, browser test "two-factor can be required" |
+| Alert for a sign-in from a new address | tested; no alert for known addresses after an update from the 1.1.3 image | `TestNewSignInAlert`, `TestSignInAddressesFromTheAuditLog` |
 | Sign-in with a passkey (add, sign in, rename, remove; refused: another origin, forged signature, no user verification, reused answer, lower counter, unknown passkey, IP address, plain HTTP, API token) | **works with a real device** (confirmed by the author on his server, 15 December 2026); also tested with an authenticator in software and in Chrome with its test authenticator | `TestPasskeySignIn`, `TestPasskeyRefused`, `TestPasskeyRules`, browser test "a passkey is added on the Account page" |
 | First and last name, profile picture (PNG or JPEG up to 1 MB, encoded again; only the user and administrators can open it; names split at the first space on update) | tested | `TestPersonName`, `TestProfileNameAndPicture`, browser test "Account: first and last name, and a profile picture"; checked by hand in a browser on the Account, Settings and Users pages. The split of existing names was run on a copy of the SQL, not on a real older database. |
 | About: version copied, license, notices and changelog read inside the console | tested | `TestAboutTexts`, browser test "About" |
@@ -86,6 +89,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Allow rule that also skips the firewall (off by default; a narrower plain allow rule wins; ignored on a block rule) | tested | `TestWAF` "an allow rule skips the firewall only when it says so", `TestIPRulesAndSecurityEvents`; the switch and the edit dialog checked by hand in a browser. Proven on a real server (0.8.1, 14 December 2026): a LAN allow rule with the switch let through a request the firewall had blocked before (rule 920440). |
 | Secrets never returned by the API | tested | `TestSecretsStayInside` |
 | Backups: create, verify, restore | tested | `TestBackupVerifyRestore` |
+| Scheduled backups copied to S3 or SFTP | **works with real servers in containers** (OpenSSH on Alpine, Versity S3 Gateway 1.12.0, 22 December 2026: write, read back, a 40 MB file, delete); not tried with Amazon, Backblaze, Cloudflare R2, MinIO or a NAS | `TestBackupTarget*`, `TestBackupCopy*`, `TestOldBackupCopiesAreDeleted`, `TestBackupDestination*`, `TestRealBackupTargets`, browser test "backup destination" |
 | Notifications: webhook, ntfy | tested against test servers | `TestNotificationChannels` |
 | Notifications: email | **not tested against a mail server** | The message is built and sent with `net/smtp`; no delivery was observed. |
 | Export and import of the configuration | tested | `TestExportImportRoundTrip`; manual run with `wabby-cli config export` |

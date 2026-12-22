@@ -51,6 +51,11 @@ await session(big, 'dark', async (page, go, shot) => {
   for (const [n, p] of list) { await go(p); await shot(n) }
   await go('/security/rules')
   await page.getByRole('button', { name: /WordPress probes/ }).first().click(); await shot('31-custom-rules')
+  // The form with sample values; nothing is saved.
+  await go('/settings/backups'); await page.getByText('SFTP server', { exact: true }).click()
+  await page.getByLabel('Server', { exact: true }).fill('nas.home.arpa'); await page.getByLabel('Username').fill('wabby')
+  await page.getByLabel('Folder (optional)').fill('/backups/wabby'); await page.getByText('Copy to another place').scrollIntoViewIfNeeded()
+  await shot('34-backup-destination'); await page.getByRole('button', { name: 'Undo changes' }).click()
   await go(`/sites/${id('Shop')}`); await shot('04-website')
   await page.getByRole('tab', { name: 'Configuration' }).click()
   await page.getByRole('radio', { name: /Routes/ }).click(); await shot('05-website-routes')

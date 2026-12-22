@@ -47,7 +47,7 @@ export default function AccessPolicies() {
           <>
             <TextField label="Name" name="name" value={v.name} onChange={(x) => set({ name: x })} autoFocus />
             <Choice label="Kind" value={v.type} onChange={(x) => set({ type: x, signIn: x === 'signin' ? (v.signIn ?? { everyone: true }) : null, forward: x === 'forward' ? (v.forward ?? { url: '', copyResponseHeaders: [], timeoutSec: 5 }) : null })} options={[
-              { value: 'signin', title: 'Wabby sign-in page', text: 'One sign-in for all your apps, with passkeys and two-factor codes. For people you add under Visitors.' },
+              { value: 'signin', title: 'Wabby sign-in page', text: 'One sign-in for all your apps, with passkeys and two-factor codes. For the people you add under “Who can open what”.' },
               { value: 'basic', title: 'Username and password', text: 'The browser asks with its own small sign-in window.' },
               { value: 'forward', title: 'Sign-in service', text: 'Each request is checked with Authelia, Authentik, oauth2-proxy or a similar service.' },
             ]} />
@@ -91,10 +91,10 @@ function WhoMayPass({ policy }: { policy?: SignInPolicy | null }) {
   const groups = useGroups()
   const visitors = useVisitors()
   if (!policy) return null
-  if (policy.everyone) return <>Every visitor</>
+  if (policy.everyone) return <>Everybody who signs in</>
   const names = [
     ...(policy.groups ?? []).map((id) => groups.data?.find((g) => g.id === id)?.name ?? 'a group'),
-    ...(policy.visitors ?? []).map((id) => visitors.data?.visitors.find((v) => v.id === id)?.username ?? 'a visitor'),
+    ...(policy.visitors ?? []).map((id) => visitors.data?.visitors.find((v) => v.id === id)?.username ?? 'a person'),
   ]
   return <>{names.join(', ')}</>
 }
@@ -119,15 +119,15 @@ function SignInFields({ value, onChange }: { value: SignInPolicy; onChange: (p: 
   const visitors = useVisitors()
   return (
     <>
-      <Toggle label="Every visitor may pass" hint="Everybody you added under Visitors. Switch it off to choose groups or people." checked={!!value.everyone} onChange={(everyone) => onChange({ everyone })} />
+      <Toggle label="Everybody who signs in" hint="All the people you added. Switch it off to choose groups or people." checked={!!value.everyone} onChange={(everyone) => onChange({ everyone })} />
       {value.everyone ? null : (
         <>
           {groups.data?.length ? <Ticks label="Groups" options={groups.data} value={value.groups ?? []} onChange={(g) => onChange({ groups: g })} /> : <p className="text-[13px] text-muted">There are no groups yet. <Link className="text-primary-ink hover:underline" to="/security/groups" target="_blank">Add one in a new tab</Link>, or choose people below.</p>}
-          {visitors.data?.visitors.length ? <Ticks label="Single visitors" options={visitors.data.visitors.map((v) => ({ id: v.id, name: v.username }))} value={value.visitors ?? []} onChange={(x) => onChange({ visitors: x })} /> : null}
+          {visitors.data?.visitors.length ? <Ticks label="People" options={visitors.data.visitors.map((v) => ({ id: v.id, name: v.username }))} value={value.visitors ?? []} onChange={(x) => onChange({ visitors: x })} /> : null}
         </>
       )}
       <ListField label="Paths without a sign-in" hint="For phone apps and scripts that cannot show a page, for example /api. Everything below a path is open too, so only list paths the app protects itself." value={value.openPaths ?? []} onChange={(openPaths) => onChange({ openPaths })} mono placeholder="/api" />
-      <Toggle label="Other addresses may write to this app" hint="Off, a page of another app cannot send changes here in a visitor's name. Switch it on only if the app stops working without it." checked={!!value.allowCrossSite} onChange={(allowCrossSite) => onChange({ allowCrossSite })} />
+      <Toggle label="Other addresses may write to this app" hint="Off, a page of another app cannot send changes here in somebody's name. Switch it on only if the app stops working without it." checked={!!value.allowCrossSite} onChange={(allowCrossSite) => onChange({ allowCrossSite })} />
       <Notice tone="info">The app is told who signed in with the headers Remote-User, Remote-Name, Remote-Email and Remote-Groups.</Notice>
     </>
   )

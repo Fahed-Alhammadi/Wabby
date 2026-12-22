@@ -3,16 +3,16 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DoorOpen, ExternalLink, LogOut, Save, Send } from 'lucide-react'
 import { get, post, put } from '../api'
-import type { Certificate, Site } from '../api'
+import type { Certificate, Site, Visitor } from '../api'
 import type { SignInPage as Page } from '../api'
 import { CertFields } from '../certs'
-import { invalidateConfig, useAuth, useConfigStatus } from '../data'
+import { invalidateConfig, useAuth, useConfigStatus, useList } from '../data'
 import { clone } from '../lib'
 import { blankSite, coveredBy } from '../parts'
 import { PublishDialog } from '../shell'
 import { Status } from '../status'
-import { LinkDialog } from './Visitors'
-import type { LinkInfo } from './Visitors'
+import { LinkDialog } from './People'
+import type { LinkInfo } from './People'
 import { NotForViewers, SignInNav, useSignInPage, useVisitors } from '../visitors'
 import { Button, Card, ConfirmDialog, DefList, FormErrors, FormSection, Load, Notice, NumberField, PageHeader, SaveError, TextField, Toggle, errText, useToast } from '../ui'
 
@@ -34,49 +34,87 @@ function Screen() {
   )
 }
 
-/** Asks for the address and makes the website of the sign-in page. */
-export function Create({ onCreated }: { onCreated: () => void }) {
+/** Names that no public certificate exists for. */
+const noPublic = /(^|\.)(localhost|local|lan|internal|home|home\.arpa|test)$/
+
+/**
+ * The whole first setup: the address, yourself, and the first websites. All of it goes to the
+ * draft, so one publish makes it live.
+ */
+export function Create({ onCreated }: { onCreated: (problem?: string) => void }) {
   const qc = useQueryClient()
+  const { user } = useAuth()
   const [name, setName] = useState('')
-  const [cert, setCert] = useState({ certMode: 'auto' as Site['certMode'], acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256' })
+  const [cert, setCert] = useState<{ certMode?: Site['certMode']; acmeChallenge: string; dnsProviderId: string; keyType: string }>({ acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256' })
+  const [other, setOther] = useState(false)
+  const [first, setFirst] = useState<string[]>([])
   const domain = name.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '')
   const problem = domain && !nameOK(domain) ? 'Write a full name such as login.example.com, without https:// and not an IP address.' : null
+  const good = domain && !problem ? domain : ''
+  const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates') })
+  const have = good ? coveredBy([good], certs.data) : null
+  const certMode = have && !other ? 'manual' : (cert.certMode ?? (noPublic.test(good) ? 'internal' : 'auto'))
+  const sites = (useList<Site>('sites').data ?? []).filter((s) => s.data.enabled && s.data.tls.enabled && !s.data.accessPolicyId && s.data.type !== 'console' && !s.data.domains.includes(location.hostname))
   const [asked, setAsked] = useState('')
   useEffect(() => {
-    const t = setTimeout(() => setAsked(domain && !problem ? domain : ''), 500)
+    const t = setTimeout(() => setAsked(good), 500)
     return () => clearTimeout(t)
-  }, [domain, problem])
+  }, [good])
   const create = useMutation({
     mutationFn: async () => {
-      if (cert.certMode === 'auto' && cert.acmeChallenge === 'dns-01' && !cert.dnsProviderId) throw new Error('Choose a DNS provider, or another way to check the name.')
+      if (certMode === 'auto' && cert.acmeChallenge === 'dns-01' && !cert.dnsProviderId) throw new Error('Choose a DNS provider, or another way to check the name.')
       const site: Site = {
-        ...clone(blankSite), name: 'Sign-in page', type: 'signin', domains: [domain], ...cert, profileId: 'balanced',
+        ...clone(blankSite), name: 'Sign-in page', type: 'signin', domains: [good], ...cert, certMode, profileId: 'balanced',
         tls: { enabled: true, redirectHttp: true, hsts: null }, own: { https: true, errorPage: false },
         routes: [{ name: 'Sign-in page', match: { path: '/', pathType: 'prefix' }, action: { type: 'signin', signIn: {} } }],
       }
       try {
-        return await post('/sites', { data: site })
+        await post('/sites', { data: site })
       } catch (e) {
         if (!/profile/i.test(errText(e))) throw e
-        return await post('/sites', { data: { ...site, profileId: '' } }) // the profile Balanced was deleted
+        await post('/sites', { data: { ...site, profileId: '' } }) // the profile Balanced was deleted
+      }
+      // The page exists now. What goes wrong from here on can be put right on the next screen.
+      try {
+        const same = (v: Visitor) => v.username.toLowerCase() === user.username.toLowerCase()
+        const me = (await get<{ visitors: Visitor[] }>('/visitors')).visitors.find(same)
+          ?? (await post<{ visitor: Visitor }>('/visitors', { username: user.username, name: user.name, email: user.email, groups: [], disabled: false })).visitor
+        for (const id of first) await put(`/signin-page/apps/${id}`, { protected: true, visitors: [me.id] })
+      } catch (e) {
+        return errText(e)
       }
     },
-    onSuccess: () => (invalidateConfig(qc), onCreated()),
+    onSuccess: (late) => (invalidateConfig(qc), onCreated(late)),
   })
   return (
-    <Card className="max-w-[860px]" title="Where should people sign in?" icon={DoorOpen}>
+    <Card className="max-w-[860px]" title="Set up the sign-in" icon={DoorOpen}>
       <FormErrors error={create.error}>
-        <div className="space-y-4">
-          <p>Give the sign-in page a name of its own. Pick one you will keep: passkeys belong to it.</p>
-          <TextField label="Address" name="domains" mono placeholder="auth.example.com" value={name} onChange={setName} error={problem ?? undefined} />
-          {asked && asked === domain ? <NameCheck name={asked} /> : null}
-          {domain && !problem ? <CertFields {...cert} domains={[domain]} suggest onChange={(p) => setCert((c) => ({ ...c, ...p }))} /> : null}
+        <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), create.mutate())}>
+          <TextField label="Where should people sign in?" name="domains" mono placeholder="auth.example.com" value={name} onChange={(v) => (setName(v), setOther(false))} hint="A name of its own. Pick one you will keep: passkeys belong to it." error={problem ?? undefined} />
+          {asked && asked === good ? <NameCheck name={asked} /> : null}
+          {have && !other ? <Notice tone="ok" title="The certificate is ready" actions={<Button small onClick={() => setOther(true)}>Choose another</Button>}>{have.map((c) => c.domains[0]).join(', ')} covers this name already.</Notice>
+            : good && certs.data ? <CertFields {...cert} certMode={certMode} domains={[good]} onChange={(p) => setCert((c) => ({ ...c, ...p }) as typeof c)} /> : null}
+          {sites.length ? (
+            <fieldset>
+              <legend className="font-medium">Which websites should ask for it?</legend>
+              <p className="mt-0.5 mb-2 text-[13px] text-muted">Start with one or two. Only you can open them at first; you let others in afterwards.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {sites.map((s) => (
+                  <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-input border border-line px-3 py-2 hover:bg-raised">
+                    <input type="checkbox" className="h-4 w-4 accent-primary" checked={first.includes(s.id)} onChange={(e) => setFirst(e.target.checked ? [...first, s.id] : first.filter((x) => x !== s.id))} />
+                    <span className="min-w-0"><span className="block font-medium">{s.name}</span><span className="block truncate text-[13px] text-muted">{s.data.domains[0]}</span></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+          <p>You are added as <b>{user.username}</b>. This is not your login for the console: you choose a passkey or a password for it after publishing.</p>
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-            <Button variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!domain || !!problem} onClick={() => create.mutate()}>Create the sign-in page</Button>
-            <span className="text-[13px] text-muted">Nothing changes for your websites yet.</span>
+            <Button type="submit" variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!good}>Set up and publish</Button>
+            <span className="text-[13px] text-muted">You see what changes before it goes live.</span>
           </div>
           <SaveError error={create.error} />
-        </div>
+        </form>
       </FormErrors>
     </Card>
   )
@@ -112,7 +150,7 @@ function Address({ page }: { page: Page }) {
         {live ? (
           <>
             <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-primary-ink hover:underline">Open the sign-in page <ExternalLink size={14} aria-hidden /></a>
-            <p className="text-[13px] text-muted">Next: add <Link className="text-primary-ink hover:underline" to="/security/groups">groups</Link> and <Link className="text-primary-ink hover:underline" to="/security/visitors">visitors</Link>, make a <Link className="text-primary-ink hover:underline" to="/security/access">policy</Link> of the kind “Wabby sign-in page”, and choose it on the Security tab of a website. If you change the name later, passkeys made here stop working.</p>
+            <p className="text-[13px] text-muted">If you change the name later, passkeys made here stop working, and people who have only a passkey need a new link.</p>
           </>
         ) : off ? <p>The website of the sign-in page is disabled, so nobody can sign in. <Link className="text-primary-ink hover:underline" to={`/sites/${page.siteId}`}>Open the website</Link>, choose Enable in its menu, and publish.</p> : <Button variant="primary" icon={Send} disabled={!status.data} onClick={() => setPublishing(true)}>Review & publish</Button>}
       </div>
@@ -143,7 +181,7 @@ function Settings({ page }: { page: Page }) {
         <Toggle label="Everyone needs a second factor" checked={s.requireSecondFactor} disabled={!isAdmin} onChange={(v) => setS({ ...s, requireSecondFactor: v })} />
         {weak.length ? (
           <Notice tone={s.requireSecondFactor ? 'warn' : 'info'} title="Only a password">
-            {s.requireSecondFactor ? 'While they are signed in they can set up a second factor themselves. After that their password alone is refused, and they need a new link from the Visitors page.' : 'They could sign in with the password alone.'}
+            {s.requireSecondFactor ? 'While they are signed in they can set up a second factor themselves. After that their password alone is refused, and they need a new link.' : 'They could sign in with the password alone.'}
             <ul className="mt-2 divide-y divide-line">{weak.map((v) => (
               <li key={v.id} className="flex min-h-11 items-center justify-between gap-3"><span className="min-w-0 break-words font-medium">{v.username}</span>
                 {isAdmin ? <Button small busy={invite.isPending && invite.variables === v.id} aria-label={`New link for ${v.username}`} onClick={() => invite.mutate(v.id)}>New link</Button> : null}</li>
@@ -165,7 +203,7 @@ function Settings({ page }: { page: Page }) {
       ) : null}
       <div className="mt-3"><SaveError error={save.error} /></div>
       <LinkDialog link={link} onClose={() => setLink(null)} />
-      <ConfirmDialog open={all} onClose={() => setAll(false)} title="Sign every visitor out?" confirmLabel="Sign everyone out" busy={out.isPending} error={out.error} onConfirm={() => out.mutate()}>Everyone signs in again at their next visit, at every app.</ConfirmDialog>
+      <ConfirmDialog open={all} onClose={() => setAll(false)} title="Sign everybody out?" confirmLabel="Sign everyone out" busy={out.isPending} error={out.error} onConfirm={() => out.mutate()}>Everyone signs in again at their next visit, at every app.</ConfirmDialog>
     </Card>
   )
 }

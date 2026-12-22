@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppWindow, ExternalLink, Plus, Users } from 'lucide-react'
-import { post, put } from '../api'
-import type { AccessPolicy, Res, SignInPolicy, Site, Visitor } from '../api'
+import { get, put } from '../api'
+import type { AccessPolicy, Certificate, Res, SignInPolicy, Site, Visitor } from '../api'
 import { invalidateConfig, useAuth, useList } from '../data'
 import { ago, cls } from '../lib'
 import { Dropdown } from '../pick'
+import { coveredBy } from '../parts'
 import { PublishDialog } from '../shell'
 import { SignInNav, useGroups, useSignInPage, useVisitors } from '../visitors'
 import { Badge, Button, Card, Dialog, ListField, Load, Notice, PageHeader, SaveError, errText, useToast } from '../ui'
 import { Ticks } from './AccessPolicies'
 import { Create, NameCheck } from './SignInPage'
-import { howTheySignIn, useVisitorForm } from './Visitors'
-import type { LinkInfo } from './Visitors'
+import { GroupsDialog, howTheySignIn, usePersonActions, useVisitorForm } from './People'
 
 // Who can open what, on one page: the websites on one side, the people on the other. Policies are
 // found or made by the server, so nobody meets that word here unless they want more than this.
@@ -38,21 +38,24 @@ export default function SignIn() {
 function Screen() {
   const { isAdmin } = useAuth()
   const page = useSignInPage()
+  const toast = useToast()
   const [publishing, setPublishing] = useState(false)
+  const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates'), refetchInterval: 15000 })
   const p = page.data
   const live = !!p?.enabled && !!p.url && new URL(p.url).hostname === p.domain
+  const noCert = live && !!certs.data && !coveredBy([p!.domain], certs.data)
   return (
     <>
       <PageHeader title="Sign-in protection" description="Who can open which website. People sign in once, for all of them." />
       <SignInNav />
       <Load q={page}>
-        {(p) => !p.siteId ? (isAdmin ? <Create onCreated={() => setPublishing(true)} /> : <Card><p>An administrator can set up the sign-in page.</p></Card>) : (
+        {(p) => !p.siteId ? (isAdmin ? <Create onCreated={(problem) => (problem && toast('The sign-in page was made, but not everything after it: ' + problem, 'bad'), setPublishing(true))} /> : <Card><p>An administrator can set up the sign-in page.</p></Card>) : (
           <div className="space-y-4">
             <Card>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span className={cls('h-2.5 w-2.5 rounded-full', live ? 'bg-ok' : 'bg-warn')} aria-hidden />
+                <span className={cls('h-2.5 w-2.5 rounded-full', live && !noCert ? 'bg-ok' : 'bg-warn')} aria-hidden />
                 <span className="font-mono text-[13px]">{p.domain}</span>
-                <span className="grow text-[13px] text-muted">{live ? 'People sign in here.' : p.enabled ? 'Not published yet, so nobody can sign in.' : 'Switched off, so nobody can sign in.'}</span>
+                <span className="grow text-[13px] text-muted">{noCert ? <>Its certificate is not ready yet. <Link className="text-primary-ink hover:underline" to="/certificates">Look at it</Link></> : live ? 'People sign in here.' : p.enabled ? 'Not published yet, so nobody can sign in.' : 'Switched off, so nobody can sign in.'}</span>
                 {live ? <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary-ink hover:underline">Open <ExternalLink size={14} aria-hidden /></a> : p.enabled ? <Button small variant="primary" onClick={() => setPublishing(true)}>Publish</Button> : null}
                 <Link to="/security/sign-in/settings" className="font-medium text-primary-ink hover:underline">Settings</Link>
               </div>
@@ -172,34 +175,44 @@ function Choose({ name, now, busy, error, onClose, onSave }: { name: string; now
 
 function People({ live }: { live: boolean }) {
   const { isAdmin, user } = useAuth()
-  const qc = useQueryClient()
-  const toast = useToast()
   const list = useVisitors()
   const groups = useGroups().data ?? []
   const { open, setLink, element } = useVisitorForm()
-  const invite = useMutation({ mutationFn: (id: string) => post<LinkInfo>(`/visitors/${id}/invite`, { send: false }), onSuccess: (r) => (setLink(r), qc.invalidateQueries({ queryKey: ['visitors'] })), onError: (e) => toast(errText(e), 'bad') })
-  const missing = list.data && !list.data.visitors.some((v) => v.username.toLowerCase() === user.username.toLowerCase())
+  const person = usePersonActions((v) => open({ ...v }), setLink)
+  const [managing, setManaging] = useState(false)
+  const [q, setQ] = useState('')
+  const all = list.data?.visitors ?? []
+  const me = all.find((v) => v.username.toLowerCase() === user.username.toLowerCase())
   const waits = (v: Visitor) => !v.hasPassword && !v.passkeys
+  const shown = all.filter((v) => `${v.username} ${v.name} ${v.email}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
-    <Card pad={false} title="People" icon={Users} actions={isAdmin ? <Button small icon={Plus} onClick={() => open({})}>Add person</Button> : undefined}>
-      {missing && isAdmin ? (
+    <Card pad={false} title="People" icon={Users} actions={isAdmin ? <span className="flex gap-2"><Button small onClick={() => setManaging(true)}>Groups</Button><Button small icon={Plus} onClick={() => open({})}>Add person</Button></span> : undefined}>
+      {isAdmin && list.data && !me ? (
         <div className="border-b border-line px-5 py-4">
-          <p className="mb-3">{list.data!.visitors.length ? 'You are not in this list yet.' : 'Start with yourself.'} Your login for this console does not work on the sign-in page.</p>
-          <Button small variant="primary" disabled={!live} onClick={() => open({ username: user.username, name: user.name, email: user.email })}>Add myself</Button>
-          {live ? null : <span className="ml-3 text-[13px] text-muted">Publish the sign-in page first.</span>}
+          <p className="mb-3">You are not in this list yet. Your login for this console does not work on the sign-in page.</p>
+          <Button small variant="primary" onClick={() => open({ username: user.username, name: user.name, email: user.email })}>Add myself</Button>
         </div>
       ) : null}
+      {isAdmin && me && waits(me) && !me.disabled ? (
+        <div className="border-b border-line bg-(--w-selected) px-5 py-4">
+          <p className="font-semibold">One step left: your own sign-in</p>
+          <p className="mt-0.5 mb-3 text-[13px]">Open a link and choose a passkey or a password. Your login for this console does not work there.</p>
+          <Button small variant="primary" disabled={!live} busy={person.invite.isPending} onClick={() => person.invite.mutate({ v: me, send: false })}>Make my link</Button>
+          {live ? null : <span className="ml-3 text-[13px]">Publish first.</span>}
+        </div>
+      ) : null}
+      {all.length > 8 ? <div className="border-b border-line px-5 py-3"><input type="search" aria-label="Search people" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 w-full rounded-input border border-line bg-bg px-3" /></div> : null}
       <Load q={list}>
-        {({ visitors }) => (
+        {() => (
           <ul className="divide-y divide-line">
-            {visitors.map((v) => (
+            {shown.map((v) => (
               <li key={v.id} className="flex items-center gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">
-                  {isAdmin ? <button type="button" className="font-semibold hover:underline" onClick={() => open({ ...v })}>{v.name || v.username}</button> : <span className="font-semibold">{v.name || v.username}</span>}
-                  <div className={cls('text-[13px]', waits(v) ? 'text-warn' : 'text-muted')}>{v.disabled ? 'Disabled' : waits(v) ? (v.inviteUntil ? 'Has not used the link yet' : 'Needs a link') : howTheySignIn(v) + (v.lastLoginAt ? `, signed in ${ago(v.lastLoginAt)}` : '')}</div>
+                  {isAdmin ? <button type="button" className="text-left font-semibold hover:underline" onClick={() => open({ ...v })}>{v.name || v.username}</button> : <span className="font-semibold">{v.name || v.username}</span>}
+                  <div className={cls('text-[13px]', waits(v) && !v.disabled ? 'text-warn' : 'text-muted')}>{v.disabled ? 'Disabled' : waits(v) ? (v.inviteUntil ? 'Has not used the link yet' : 'Needs a link') : howTheySignIn(v) + (v.lastLoginAt ? `, signed in ${ago(v.lastLoginAt)}` : '')}</div>
                 </div>
                 <span className="flex flex-wrap justify-end gap-1">{v.groups.map((id) => <Badge key={id} tone="muted" icon={false}>{groups.find((g) => g.id === id)?.name ?? '?'}</Badge>)}</span>
-                {isAdmin && waits(v) && !v.disabled ? <Button small disabled={!live} busy={invite.isPending && invite.variables === v.id} aria-label={`New link for ${v.username}`} onClick={() => invite.mutate(v.id)}>New link</Button> : null}
+                {isAdmin ? person.menu(v, live) : null}
               </li>
             ))}
           </ul>
@@ -208,6 +221,8 @@ function People({ live }: { live: boolean }) {
       <p className="border-t border-line px-5 py-3 text-[13px] text-muted">These are not users of this console: they cannot open Wabby's settings. Changes to people count at once.</p>
       {list.data?.pending ? <div className="px-5 pb-4"><Notice tone="warn">The engine does not have the latest changes yet. Wabby keeps trying.</Notice></div> : null}
       {element}
+      {person.element}
+      <GroupsDialog open={managing} onClose={() => setManaging(false)} />
     </Card>
   )
 }

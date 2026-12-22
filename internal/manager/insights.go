@@ -538,7 +538,7 @@ func (m *Manager) insightRoutes() {
 		}
 		message := "message"
 		if roleRank(c.role()) < roleRank(roleOperator) { // who the visitors are is not for them
-			message = "CASE WHEN type = 'auth' AND message LIKE 'Visitor % may not open this' THEN 'A visitor may not open this' ELSE message END"
+			message = "CASE WHEN type = 'auth' AND message LIKE '% may not open this' THEN 'Somebody who signed in may not open this' ELSE message END"
 		}
 		if v := c.query("q"); v != "" {
 			where, args = append(where, "("+message+" LIKE ? OR path LIKE ? OR host LIKE ? OR request_id = ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%", v)

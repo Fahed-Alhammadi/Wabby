@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleUser, DoorOpen, SlidersHorizontal, Users, UsersRound } from 'lucide-react'
+import { CircleUser, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import { get } from './api'
 import type { SignInPage, Visitor, VisitorGroup } from './api'
 import { useAuth } from './data'
@@ -30,5 +30,5 @@ export function NotForViewers({ title }: { title: string }) {
 export function SignInNav() {
   const { canWrite } = useAuth()
   if (!canWrite) return null
-  return <SubNav items={[{ to: '/security/sign-in', label: 'Who can open what', icon: CircleUser, end: true }, { to: '/security/visitors', label: 'Visitors', icon: Users }, { to: '/security/groups', label: 'Groups', icon: UsersRound }, { to: '/security/sign-in/settings', label: 'Sign-in page', icon: DoorOpen }, { to: '/security/access', label: 'Policies', icon: SlidersHorizontal }]} />
+  return <SubNav items={[{ to: '/security/sign-in', label: 'Who can open what', icon: CircleUser, end: true }, { to: '/security/sign-in/settings', label: 'Settings', icon: DoorOpen }, { to: '/security/access', label: 'Advanced', icon: SlidersHorizontal }]} />
 }

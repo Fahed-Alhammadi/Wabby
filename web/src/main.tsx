@@ -28,8 +28,6 @@ const Profiles = lazy(() => import('./pages/Profiles'))
 const IPRules = lazy(() => import('./pages/IPRules'))
 const IPLists = lazy(() => import('./pages/IPLists'))
 const AccessPolicies = lazy(() => import('./pages/AccessPolicies'))
-const Visitors = lazy(() => import('./pages/Visitors'))
-const VisitorGroups = lazy(() => import('./pages/Visitors').then((m) => ({ default: m.VisitorGroups })))
 const SignInSettings = lazy(() => import('./pages/SignInPage'))
 const SignIn = lazy(() => import('./pages/SignIn'))
 const SecurityEvents = lazy(() => import('./pages/SecurityEvents'))
@@ -143,8 +141,8 @@ function App() {
           <Route path="/security/ip" element={page(<IPRules />)} />
           <Route path="/security/lists" element={page(<IPLists />)} />
           <Route path="/security/access" element={page(<AccessPolicies />)} />
-          <Route path="/security/visitors" element={page(<Visitors />)} />
-          <Route path="/security/groups" element={page(<VisitorGroups />)} />
+          <Route path="/security/visitors" element={<Navigate to="/security/sign-in" replace />} />
+          <Route path="/security/groups" element={<Navigate to="/security/sign-in" replace />} />
           <Route path="/security/sign-in" element={page(<SignIn />)} />
           <Route path="/security/sign-in/settings" element={page(<SignInSettings />)} />
           <Route path="/security/events" element={page(<SecurityEvents />)} />

@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArchiveRestore, ArrowLeftRight, Ban, ListChecks, ListFilter, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
   FolderOpen, Gauge, Globe, Globe2, HeartPulse, History, Info, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose,
-  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, UsersRound, DoorOpen, Waypoints,
+  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, DoorOpen, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, post, put, setCsrf } from './api'
@@ -59,9 +59,7 @@ const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
       { to: '/security/bots', label: 'Bots', icon: Bot, hidden: true },
       { to: '/security/rates', label: 'Rate limits', icon: Gauge, hidden: true },
       { to: '/security/geo', label: 'Countries', icon: Globe2, hidden: true },
-      { to: '/security/sign-in', label: 'Sign-in protection', icon: CircleUser, under: ['/security/visitors', '/security/groups', '/security/access'] },
-      { to: '/security/visitors', label: 'Visitors', icon: Users, write: true, hidden: true },
-      { to: '/security/groups', label: 'Visitor groups', icon: UsersRound, write: true, hidden: true },
+      { to: '/security/sign-in', label: 'Sign-in protection', icon: CircleUser, under: ['/security/access'] },
       { to: '/security/sign-in/settings', label: 'Sign-in page settings', icon: DoorOpen, write: true, hidden: true },
       { to: '/security/access', label: 'Sign-in policies', icon: SlidersHorizontal, hidden: true },
       { to: '/security/events', label: 'Security events', icon: ShieldAlert },

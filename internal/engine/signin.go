@@ -123,7 +123,7 @@ func (a *accessRT) signIn(w http.ResponseWriter, r *http.Request, info *reqInfo,
 		return false
 	}
 	if !allowed(v, pol) {
-		p.emit(r, info, "auth", "block", "notice", "", "Visitor "+clip(v.Username, 64)+" may not open this", true)
+		p.emit(r, info, "auth", "block", "notice", "", clip(v.Username, 64)+" may not open this", true)
 		info.Shield = "auth"
 		if a.page != nil && isNavigation(r) {
 			redirectTo(w, a.page.url+"/?no="+url.QueryEscape(info.Host))

@@ -574,7 +574,7 @@ func (m *Manager) visitorRoutes() {
 		}
 		var n int
 		if m.db.QueryRowContext(rctx, "SELECT COUNT(*) FROM visitors").Scan(&n); n >= maxVisitors {
-			return errConflict("There are %d visitors, which is the most there can be.", maxVisitors)
+			return errConflict("There are %d people, which is the most there can be.", maxVisitors)
 		}
 		id := newID()
 		err := m.tx(rctx, func(tx *sql.Tx) error {
@@ -591,7 +591,7 @@ func (m *Manager) visitorRoutes() {
 			return err
 		}
 		m.visitorsChanged(rctx)
-		c.audit("visitor.create", "visitor", id, in.Username, "Visitor added")
+		c.audit("visitor.create", "visitor", id, in.Username, "Person added to the sign-in page")
 		extra := map[string]any{}
 		if v, err := m.visitorBy(rctx, "id", id); err == nil {
 			if link, until, ae := m.invite(rctx, v); ae == nil {
@@ -632,9 +632,9 @@ func (m *Manager) visitorRoutes() {
 			return err
 		}
 		ok := m.visitorsChanged(rctx)
-		detail := "Visitor changed"
+		detail := "Person changed"
 		if in.Disabled != old.Disabled {
-			detail = map[bool]string{true: "Visitor disabled", false: "Visitor enabled"}[in.Disabled]
+			detail = map[bool]string{true: "Person disabled", false: "Person enabled"}[in.Disabled]
 		}
 		c.audit("visitor.update", "visitor", old.ID, in.Username, detail)
 		return fresh(c, old.ID, map[string]any{"pending": !ok})
@@ -654,7 +654,7 @@ func (m *Manager) visitorRoutes() {
 			return err
 		}
 		ok := m.visitorsChanged(rctx)
-		c.audit("visitor.delete", "visitor", v.ID, v.Username, "Visitor deleted")
+		c.audit("visitor.delete", "visitor", v.ID, v.Username, "Person deleted from the sign-in page")
 		return c.ok(map[string]any{"pending": !ok})
 	})
 	m.route("POST", "/visitors/{id}/invite", roleAdmin, tag, "Make a new link with which a visitor sets up their sign-in", func(c *ctx) error {
@@ -670,7 +670,7 @@ func (m *Manager) visitorRoutes() {
 		var ch *ChannelRes
 		if in.Send { // looked at first: making a new link ends the one they may have already
 			if v.Email == "" {
-				return errInvalid([]fieldError{{"email", "This visitor has no email address."}}, "This visitor has no email address.")
+				return errInvalid([]fieldError{{"email", "This person has no email address."}}, "This person has no email address.")
 			}
 			if ch = m.mailChannel(rctx); ch == nil {
 				return errConflict("No email channel is set up. Copy the link instead, or add one under Notification channels.")
@@ -698,7 +698,7 @@ func (m *Manager) visitorRoutes() {
 			return err
 		}
 		ok := m.visitorsChanged(rctx)
-		c.audit("visitor.signout", "visitor", v.ID, v.Username, "Visitor signed out everywhere")
+		c.audit("visitor.signout", "visitor", v.ID, v.Username, "Person signed out everywhere")
 		return c.ok(map[string]any{"pending": !ok})
 	})
 	m.route("POST", "/visitors/signout", roleAdmin, tag, "Sign every visitor out", func(c *ctx) error {
@@ -707,7 +707,7 @@ func (m *Manager) visitorRoutes() {
 			return err
 		}
 		ok := m.visitorsChanged(rctx)
-		c.audit("visitor.signout", "visitor", "", "everyone", "Every visitor signed out")
+		c.audit("visitor.signout", "visitor", "", "everyone", "Everybody signed out")
 		return c.ok(map[string]any{"pending": !ok})
 	})
 
@@ -853,7 +853,7 @@ func (m *Manager) nobodyWarnings(ctx context.Context, s *config.Snapshot) []stri
 			slices.ContainsFunc(visitors, func(v *Visitor) bool { return slices.Contains(p.SignIn.Visitors, v.ID) }) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("Nobody can pass the policy %s: none of its groups and visitors exists any more.", p.Name))
+		out = append(out, fmt.Sprintf("Nobody can pass the policy %s: none of its groups and people exists any more.", p.Name))
 	}
 	return out
 }
@@ -877,7 +877,7 @@ func (m *Manager) movedPageWarnings(ctx context.Context, s *config.Snapshot) []s
 	}
 	m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM visitors v WHERE v.password_hash = '' AND EXISTS (SELECT 1 FROM visitor_passkeys k WHERE k.visitor_id = v.id)
 		AND NOT EXISTS (SELECT 1 FROM visitor_passkeys k WHERE k.visitor_id = v.id AND k.rp_id = ?)`, host).Scan(&stuck)
-	return []string{fmt.Sprintf("Passkeys made at an earlier address of the sign-in page do not work at %s. Visitors who have such passkeys: %d. Visitors who cannot sign in without a new link: %d.", host, lost, stuck)}
+	return []string{fmt.Sprintf("Passkeys made at an earlier address of the sign-in page do not work at %s. People who have such passkeys: %d. People who cannot sign in without a new link: %d.", host, lost, stuck)}
 }
 
 // cleanSignInPolicy tidies what the form sent and names what does not exist.
@@ -888,13 +888,13 @@ func (m *Manager) cleanSignInPolicy(ctx context.Context, p *config.SignInPolicy)
 	p.Groups, p.Visitors = uniq(p.Groups), uniq(p.Visitors)
 	for _, id := range p.Groups {
 		if !slices.ContainsFunc(groups, func(g *VisitorGroup) bool { return g.ID == id }) {
-			fe = append(fe, fieldError{"signIn.groups", "A group of this policy does not exist here (" + clipText(id) + "). An export has no groups and visitors: add them, then choose them in the policy."})
+			fe = append(fe, fieldError{"signIn.groups", "A group of this policy does not exist here (" + clipText(id) + "). An export has no groups and people: add them, then choose them in the policy."})
 			break
 		}
 	}
 	for _, id := range p.Visitors {
 		if !slices.ContainsFunc(visitors, func(v *Visitor) bool { return v.ID == id }) {
-			fe = append(fe, fieldError{"signIn.visitors", "A visitor of this policy does not exist here (" + clipText(id) + "). An export has no groups and visitors: add them, then choose them in the policy."})
+			fe = append(fe, fieldError{"signIn.visitors", "A person of this policy does not exist here (" + clipText(id) + "). An export has no groups and people: add them, then choose them in the policy."})
 			break
 		}
 	}

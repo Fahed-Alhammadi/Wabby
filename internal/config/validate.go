@@ -914,7 +914,7 @@ func (v *validator) accessPolicy(f string, p *AccessPolicy) {
 			return
 		}
 		if !p.SignIn.Everyone && len(p.SignIn.Groups) == 0 && len(p.SignIn.Visitors) == 0 {
-			v.add(f+".signIn", "choose who may pass: every visitor, groups or visitors")
+			v.add(f+".signIn", "choose who may pass: everybody who signs in, groups or people")
 		}
 		for i, o := range p.SignIn.OpenPaths {
 			if !strings.HasPrefix(o, "/") || path.Clean(o) != strings.TrimSuffix(o, "/") || strings.ContainsAny(o, "\\?#%") {
@@ -949,7 +949,7 @@ func (v *validator) signIn(f string, s *Snapshot, site *Site, policies map[strin
 		if !site.TLS.Enabled {
 			v.add(f+".tls", "the sign-in page needs HTTPS")
 		} else if !site.TLS.RedirectHTTP {
-			v.add(f+".tls.redirectHttp", "the sign-in page must send visitors from HTTP to HTTPS")
+			v.add(f+".tls.redirectHttp", "the sign-in page must send people from HTTP to HTTPS")
 		}
 		// Whatever shares the address with the page could read what is typed there.
 		if len(site.Routes) != 1 || r.Match.Path != "/" || r.Match.PathType != PathPrefix || len(r.Match.Methods) > 0 || len(r.Match.Headers) > 0 {

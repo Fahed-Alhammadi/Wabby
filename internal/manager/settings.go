@@ -27,6 +27,7 @@ type Settings struct {
 	LockoutMinutes   int    `json:"lockoutMinutes"`
 	UploadMaxMB      int    `json:"uploadMaxMB"`
 	PublicURL        string `json:"publicUrl"`
+	RequireTwoFactor string `json:"requireTwoFactor"` // off, admins, everyone
 	Retention        struct {
 		MinuteDays int `json:"minuteDays"`
 		HourDays   int `json:"hourDays"`
@@ -106,6 +107,9 @@ func (s *Settings) clamp() {
 	cl(&s.Backup.Hour, 0, 23)
 	cl(&s.Backup.Keep, 1, 365)
 	cl(&s.Alerts.CertExpiryDays, 1, 60)
+	if s.RequireTwoFactor != "admins" && s.RequireTwoFactor != "everyone" {
+		s.RequireTwoFactor = "off"
+	}
 	if s.OIDC.AdminEmails == nil {
 		s.OIDC.AdminEmails = []string{}
 	}
@@ -296,6 +300,9 @@ func (m *Manager) settingsRoutes() {
 			return err
 		}
 		in.clamp()
+		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && !c.user.TOTPEnabled {
+			return errInvalid([]fieldError{{"requireTwoFactor", "Set up two-factor sign-in on your own account first."}}, "Set up two-factor sign-in on your own account first.")
+		}
 		in.PublicURL = strings.TrimRight(strings.TrimSpace(in.PublicURL), "/")
 		if in.OIDC.DefaultRole != "" && roleRank(in.OIDC.DefaultRole) == 0 {
 			return errInvalid([]fieldError{{"oidc.defaultRole", "Choose viewer, operator, admin or none."}}, "Check the single sign-on role.")

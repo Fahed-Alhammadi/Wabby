@@ -123,6 +123,9 @@ var migrations = []string{
 		synced_at TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL DEFAULT '', sync_error TEXT NOT NULL DEFAULT '',
 		pending TEXT, pending_count INTEGER NOT NULL DEFAULT 0, pending_added INTEGER NOT NULL DEFAULT 0,
 		pending_removed INTEGER NOT NULL DEFAULT 0, pending_at TEXT NOT NULL DEFAULT '', pending_note TEXT NOT NULL DEFAULT '');`,
+	// How the person signed in: password, mfa, passkey or sso. Empty (a session of an older
+	// version) counts as password.
+	`ALTER TABLE sessions ADD COLUMN method TEXT NOT NULL DEFAULT '';`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

@@ -174,7 +174,7 @@ func (m *Manager) route(method, path, role, tag, summary string, h func(c *ctx) 
 				writeAPIError(w, &apiError{Status: 500, Code: "internal", Message: "Something went wrong inside Wabby. The log has the details."})
 			}
 		}()
-		if err := m.authorize(c, role); err != nil {
+		if err := m.authorize(c, method, path, role); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -207,7 +207,7 @@ func writeAPIError(w http.ResponseWriter, e *apiError) {
 }
 
 // authorize finds out who is calling and checks the role, the CSRF token and the origin.
-func (m *Manager) authorize(c *ctx, need string) *apiError {
+func (m *Manager) authorize(c *ctx, method, path, need string) *apiError {
 	r := c.r
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		tok, user, err := m.tokenUser(r.Context(), strings.TrimPrefix(h, "Bearer "))
@@ -225,6 +225,10 @@ func (m *Manager) authorize(c *ctx, need string) *apiError {
 	}
 	if c.user == nil || (c.sess != nil && c.sess.MFAPending) {
 		return &apiError{Status: 401, Code: "unauthorized", Message: "Sign in to continue."}
+	}
+	// API tokens are not limited: they are made by a full session and have a role of their own.
+	if c.sess != nil && !setupRoutes[method+" "+path] && needsTwoFactorSetup(m.settings(r.Context()).RequireTwoFactor, c.sess, c.user) {
+		return &apiError{Status: 403, Code: "two_factor_required", Message: "Set up two-factor sign-in to continue."}
 	}
 	if need != roleAny && roleRank(c.role()) < roleRank(need) {
 		return errForbidden("Your role (%s) does not allow this. It needs the %s role.", c.role(), need)

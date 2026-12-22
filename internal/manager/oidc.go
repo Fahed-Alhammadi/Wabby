@@ -315,7 +315,7 @@ func (m *Manager) oidcRoutes() {
 		if err != nil || u.Disabled {
 			return fail("This account is disabled.")
 		}
-		if _, err := m.newSession(rctx, c.w, c.r, u, false); err != nil {
+		if _, err := m.newSession(rctx, c.w, c.r, u, false, "sso"); err != nil {
 			return fail("The session could not be created.")
 		}
 		m.loginDone(rctx, u, c.ip, "single sign-on")

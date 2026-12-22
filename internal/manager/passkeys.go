@@ -255,7 +255,7 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 		// A half-finished password sign-in in the same browser ends here.
 		m.db.ExecContext(rctx, "DELETE FROM sessions WHERE id_hash = ?", c.sess.IDHash)
 	}
-	s, err := m.newSession(rctx, c.w, c.r, u, false)
+	s, err := m.newSession(rctx, c.w, c.r, u, false, "passkey")
 	if err != nil {
 		return err
 	}

@@ -36,6 +36,8 @@ type rig struct {
 	roots  *x509.CertPool
 }
 
+func newJar() http.CookieJar { jar, _ := cookiejar.New(nil); return jar }
+
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func (r *rig) startEngine(stateDir string) {

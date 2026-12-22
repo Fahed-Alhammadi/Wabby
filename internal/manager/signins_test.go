@@ -1,0 +1,157 @@
+package manager
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// setUpCodes turns two-factor codes on for whoever is signed in and returns the secret.
+func (r *rig) setUpCodes() string {
+	r.t.Helper()
+	var setup struct{ Secret string }
+	r.call("POST", "/auth/totp/setup", nil, &setup)
+	r.call("POST", "/auth/totp/enable", map[string]string{"code": totpCode(setup.Secret, time.Now())}, nil)
+	return setup.Secret
+}
+
+func (r *rig) requireTwoFactor(rule string) {
+	r.t.Helper()
+	r.call("PUT", "/settings", map[string]any{"requireTwoFactor": rule}, nil)
+}
+
+// errCode is the status and the error code of an answer.
+func (r *rig) errCode(method, path string, body any) (int, string) {
+	r.t.Helper()
+	code, raw, _ := r.do(method, path, body)
+	var e struct{ Error struct{ Code string } }
+	json.Unmarshal(raw, &e)
+	return code, e.Error.Code
+}
+
+func (r *rig) needsSetup() bool {
+	r.t.Helper()
+	var me struct{ TwoFactorSetup bool }
+	r.call("GET", "/auth/me", nil, &me)
+	return me.TwoFactorSetup
+}
+
+const annaPassword, olivPassword = "anna has a password", "olivia has a password"
+
+// twoFactorRig has the administrator with codes, and anna (administrator) and olivia
+// (operator) without. The administrator is signed in.
+func twoFactorRig(t *testing.T) *rig {
+	r := newRig(t)
+	r.login()
+	r.call("POST", "/users", map[string]any{"username": "anna", "role": "admin", "password": annaPassword}, nil)
+	r.call("POST", "/users", map[string]any{"username": "olivia", "role": "operator", "password": olivPassword}, nil)
+	r.setUpCodes()
+	return r
+}
+
+func TestTwoFactorRuleNeedsOwnCodesFirst(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	if msg := r.fail(422, "PUT", "/settings", map[string]any{"requireTwoFactor": "admins"}); !strings.Contains(msg, "requireTwoFactor") {
+		t.Errorf("the field is not named: %s", msg)
+	}
+	r.requireTwoFactor("nonsense")
+	if got := r.m.settings(context.Background()).RequireTwoFactor; got != "off" {
+		t.Errorf("an unknown rule is stored as %q", got)
+	}
+	r.setUpCodes()
+	r.requireTwoFactor("admins")
+	r.call("GET", "/sites", nil, nil) // the administrator is not limited
+	r.fail(409, "POST", "/auth/totp/disable", map[string]string{"password": testPassword})
+	r.requireTwoFactor("off")
+	r.call("POST", "/auth/totp/disable", map[string]string{"password": testPassword}, nil)
+}
+
+func TestTwoFactorSetupComesFirst(t *testing.T) {
+	r := twoFactorRig(t)
+	r.requireTwoFactor("admins")
+
+	r.loginAs("anna", annaPassword)
+	if !r.needsSetup() {
+		t.Error("the console is not told to show the setup")
+	}
+	for _, c := range [][2]string{{"GET", "/sites"}, {"GET", "/stream"}, {"POST", "/tokens"}, {"PUT", "/auth/password"}, {"DELETE", "/auth/account"},
+		{"GET", "/auth/sessions"}, {"PUT", "/auth/profile"}, {"PUT", "/settings"}} {
+		if code, name := r.errCode(c[0], c[1], map[string]any{}); code != 403 || name != "two_factor_required" {
+			t.Errorf("%s %s: %d %s", c[0], c[1], code, name)
+		}
+	}
+	r.setUpCodes()
+	r.call("GET", "/sites", nil, nil)
+	if r.needsSetup() {
+		t.Error("still asked for the setup after it")
+	}
+
+	r.loginAs("olivia", olivPassword)
+	r.call("GET", "/sites", nil, nil) // an operator is not an administrator
+}
+
+func TestTwoFactorForEveryoneAndOpenSessions(t *testing.T) {
+	r := twoFactorRig(t)
+	admin := r.client
+	adminCSRF := r.csrf
+	r.client = &http.Client{Jar: newJar(), Timeout: 30 * time.Second}
+	r.loginAs("olivia", olivPassword)
+	r.call("GET", "/sites", nil, nil)
+	olivia, oliviaCSRF := r.client, r.csrf
+
+	r.client, r.csrf = admin, adminCSRF
+	r.requireTwoFactor("everyone")
+
+	r.client, r.csrf = olivia, oliviaCSRF
+	if code, name := r.errCode("GET", "/sites", nil); code != 403 || name != "two_factor_required" {
+		t.Errorf("a session opened before the rule: %d %s", code, name)
+	}
+	// A passkey and single sign-on satisfy the rule.
+	for method, limited := range map[string]bool{"passkey": false, "sso": false, "password": true, "": true} {
+		r.m.db.Exec("UPDATE sessions SET method = ? WHERE user_id = (SELECT id FROM users WHERE username = 'olivia')", method)
+		if got := r.needsSetup(); got != limited {
+			t.Errorf("method %q: limited is %v", method, got)
+		}
+	}
+}
+
+func TestTwoFactorRuleAndTokens(t *testing.T) {
+	r := twoFactorRig(t)
+	admin, adminCSRF := r.client, r.csrf
+	r.client = &http.Client{Jar: newJar(), Timeout: 30 * time.Second}
+	r.loginAs("anna", annaPassword)
+	var tok struct{ Token string }
+	r.call("POST", "/tokens", map[string]any{"name": "ci", "role": "operator"}, &tok)
+	r.client, r.csrf = admin, adminCSRF
+	r.requireTwoFactor("admins")
+	r.client, r.csrf = &http.Client{}, ""
+	if code, _, _ := r.do("GET", "/sites", nil, "Authorization", "Bearer "+tok.Token); code != 200 {
+		t.Errorf("an API token: %d", code)
+	}
+}
+
+// A person with a passkey who uses the password reaches the setup, and so does an only
+// administrator after a reset from the command line: nobody is locked out.
+func TestTwoFactorRuleLocksNobodyOut(t *testing.T) {
+	r := twoFactorRig(t)
+	r.requireTwoFactor("admins")
+	r.m.db.Exec(`INSERT INTO passkeys (id, user_id, name, credential_id, credential, rp_id, created_at)
+		SELECT 'pk', id, 'Laptop', 'x', '{}', 'localhost', '' FROM users WHERE username = 'anna'`)
+	r.loginAs("anna", annaPassword)
+	if !r.needsSetup() {
+		t.Error("password sign-in of a person with a passkey must lead to the setup")
+	}
+	if err := r.m.ResetPassword(context.Background(), testAdmin, "a brand new password"); err != nil {
+		t.Fatal(err)
+	}
+	r.loginAs(testAdmin, "a brand new password")
+	if !r.needsSetup() {
+		t.Error("after a reset the administrator must be led to the setup")
+	}
+	r.setUpCodes()
+	r.call("GET", "/settings", nil, nil)
+}

@@ -68,6 +68,7 @@ type session struct {
 	LastSeen   string
 	IP         string
 	UserAgent  string
+	Method     string // password, mfa, passkey, sso; empty counts as password
 }
 
 type apiToken struct {
@@ -215,7 +216,7 @@ func (m *Manager) userByName(ctx context.Context, name string) (*User, error) {
 
 // ---- sessions ----
 
-func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, u *User, mfaPending bool) (*session, error) {
+func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, u *User, mfaPending bool, method string) (*session, error) {
 	raw := randomToken(32)
 	st := m.settings(ctx)
 	ttl := time.Duration(st.SessionHours) * time.Hour
@@ -223,10 +224,10 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 		ttl = 5 * time.Minute
 	}
 	s := &session{IDHash: sha256hex(raw), UserID: u.ID, CSRF: randomToken(24), MFAPending: mfaPending,
-		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.clientIP(r), UserAgent: truncate(r.UserAgent(), 200)}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
-		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent)
+		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.clientIP(r), UserAgent: truncate(r.UserAgent(), 200), Method: method}
+	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
+		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +247,8 @@ func (m *Manager) sessionUser(ctx context.Context, raw string) (*session, *User)
 	}
 	var s session
 	var exp string
-	err := m.db.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent
-		FROM sessions WHERE id_hash = ?`, sha256hex(raw)).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent)
+	err := m.db.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method
+		FROM sessions WHERE id_hash = ?`, sha256hex(raw)).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent, &s.Method)
 	if err != nil {
 		return nil, nil
 	}
@@ -483,7 +484,7 @@ func (m *Manager) hLogin(c *ctx) error {
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
 	}
 	m.limiter.reset(userKey)
-	s, err := m.newSession(rctx, c.w, c.r, u, u.TOTPEnabled)
+	s, err := m.newSession(rctx, c.w, c.r, u, u.TOTPEnabled, "password")
 	if err != nil {
 		return err
 	}
@@ -539,7 +540,7 @@ func (m *Manager) hMFA(c *ctx) error {
 	m.limiter.reset(key)
 	// A new session replaces the half-finished one, so the cookie value changes at sign-in.
 	m.db.ExecContext(rctx, "DELETE FROM sessions WHERE id_hash = ?", c.sess.IDHash)
-	s, err := m.newSession(rctx, c.w, c.r, c.user, false)
+	s, err := m.newSession(rctx, c.w, c.r, c.user, false, "mfa")
 	if err != nil {
 		return err
 	}
@@ -563,6 +564,9 @@ func (m *Manager) hMe(c *ctx) error {
 	out := map[string]any{"user": c.user, "role": c.role()}
 	if c.sess != nil {
 		out["csrf"] = c.sess.CSRF
+		if needsTwoFactorSetup(m.settings(c.r.Context()).RequireTwoFactor, c.sess, c.user) {
+			out["twoFactorSetup"] = true
+		}
 	}
 	return c.ok(out)
 }
@@ -668,6 +672,9 @@ func (m *Manager) hTOTPDisable(c *ctx) error {
 	}
 	if c.token != nil {
 		return errForbidden("An API token cannot change two-factor settings.")
+	}
+	if twoFactorApplies(m.settings(c.r.Context()).RequireTwoFactor, c.user) {
+		return errConflict("Two-factor sign-in is required for your account.")
 	}
 	if !m.checkPassword(c.user.passwordHash, in.Password) {
 		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")

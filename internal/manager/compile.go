@@ -162,7 +162,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		if err := json.Unmarshal(r.Data, &p); err != nil {
 			return nil, fmt.Errorf("access policy %s: %v", r.Name, err)
 		}
-		cp := config.AccessPolicy{ID: p.ID, Name: p.Name, Type: p.Type, Realm: p.Realm, Forward: p.Forward}
+		cp := config.AccessPolicy{ID: p.ID, Name: p.Name, Type: p.Type, Realm: p.Realm, Forward: p.Forward, SignIn: p.SignIn}
 		for _, u := range p.Users {
 			cp.Users = append(cp.Users, config.BasicUser{Username: u.Username, Hash: u.Hash})
 		}
@@ -175,6 +175,17 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		}
 		if !sr.Enabled {
 			continue
+		}
+		if isSignInSite(&sr) {
+			u, err := m.signInURL(&sr)
+			if err != nil {
+				return nil, err
+			}
+			key, err := m.signInKey(context.Background())
+			if err != nil {
+				return nil, err
+			}
+			g.SignIn = &config.SignInPage{URL: u, PublicKey: publicKeyText(key)}
 		}
 		tls, page := sr.effective(e.SiteDefaults)
 		site := config.Site{ID: sr.ID, Name: sr.Name, Domains: sr.Domains, TLS: tls, ProfileID: sr.ProfileID,
@@ -409,6 +420,7 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 	if warnings == nil {
 		warnings = []string{}
 	}
+	warnings = append(warnings, openAppWarnings(snap)...)
 	for _, name := range consoleSites(snap) {
 		warnings = append(warnings, fmt.Sprintf("The website %s leads to this console, so the firewall of its security profile is off for it. The rest of the profile still applies.", name))
 	}
@@ -902,6 +914,9 @@ func (m *Manager) syncEngine(ctx context.Context) {
 			m.rulesDirty.Store(true)
 			m.log.Warn("IP rules could not be sent to the engine", "error", err.Error())
 		}
+	}
+	if restarted || m.visitorsDirty.Load() {
+		m.pushVisitors(ctx) // it stays marked as due when this does not work
 	}
 	m.engineStarted = st.StartedAt
 }

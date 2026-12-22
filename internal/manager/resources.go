@@ -137,12 +137,13 @@ type AccessUser struct {
 }
 
 type AccessPolicyRes struct {
-	ID      string              `json:"id"`
-	Name    string              `json:"name"`
-	Type    string              `json:"type"`
-	Realm   string              `json:"realm"`
-	Users   []AccessUser        `json:"users"`
-	Forward *config.ForwardAuth `json:"forward,omitempty"`
+	ID      string               `json:"id"`
+	Name    string               `json:"name"`
+	Type    string               `json:"type"`
+	Realm   string               `json:"realm"`
+	Users   []AccessUser         `json:"users"`
+	Forward *config.ForwardAuth  `json:"forward,omitempty"`
+	SignIn  *config.SignInPolicy `json:"signIn,omitempty"`
 }
 
 type IPRuleRes struct {
@@ -592,6 +593,15 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		if old != nil {
 			json.Unmarshal(old.Data, &prev)
 		}
+		if p.Type == config.PolicySignIn {
+			p.Users, p.Forward = nil, nil
+			if p.SignIn == nil {
+				p.SignIn = &config.SignInPolicy{}
+			}
+			f = append(f, m.cleanSignInPolicy(ctx, p.SignIn)...)
+		} else {
+			p.SignIn = nil
+		}
 		oldHash := map[string]string{}
 		for _, u := range prev.Users {
 			oldHash[u.Username] = u.Hash
@@ -860,7 +870,7 @@ func (m *Manager) resourceRoutes() {
 				return err
 			}
 			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
-				return errForbidden("Only an administrator can open the console through a website.")
+				return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
 			}
 			r, ae := m.saveResource(c.r.Context(), def, "", in, c.actor())
 			if ae != nil {
@@ -876,7 +886,7 @@ func (m *Manager) resourceRoutes() {
 				return err
 			}
 			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
-				return errForbidden("Only an administrator can open the console through a website.")
+				return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
 			}
 			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor())
 			if ae != nil {
@@ -1048,7 +1058,7 @@ func validID(id string) bool {
 	return true
 }
 
-// opensConsole says whether a website sends any request to the console itself. Only an
+// opensConsole says whether a website sends any request to the console itself or is the sign-in page. Only an
 // administrator may set that up: it puts the sign-in page on a public name.
 func opensConsole(data json.RawMessage) bool {
 	var site struct {
@@ -1062,7 +1072,7 @@ func opensConsole(data json.RawMessage) bool {
 		return false
 	}
 	for _, r := range site.Routes {
-		if r.Action.Type == config.ActionConsole {
+		if r.Action.Type == config.ActionConsole || r.Action.Type == config.ActionSignIn {
 			return true
 		}
 	}

@@ -42,9 +42,6 @@ func (m *Manager) exemptConsole(s *config.Snapshot) {
 			}
 		}
 	}
-	if len(self) == 0 {
-		return
-	}
 	made := map[string]bool{}
 	for i := range s.Sites {
 		site := &s.Sites[i]
@@ -56,6 +53,9 @@ func (m *Manager) exemptConsole(s *config.Snapshot) {
 			if a := rt.Action.Proxy; a != nil && self[a.PoolID] {
 				leads = true
 			}
+			// The same goes for the console's own address and for the sign-in page: a good password
+			// looks like an attack to the firewall.
+			leads = leads || rt.Action.Type == config.ActionConsole || rt.Action.Type == config.ActionSignIn
 		}
 		if !leads {
 			continue

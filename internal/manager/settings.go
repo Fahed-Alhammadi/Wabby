@@ -28,7 +28,13 @@ type Settings struct {
 	UploadMaxMB      int    `json:"uploadMaxMB"`
 	PublicURL        string `json:"publicUrl"`
 	RequireTwoFactor string `json:"requireTwoFactor"` // off, admins, everyone
-	Retention        struct {
+	// SignIn is for visitors at the sign-in page, not for the console.
+	SignIn struct {
+		RequireSecondFactor bool `json:"requireSecondFactor"`
+		SessionHours        int  `json:"sessionHours"` // signed in for at most this long
+		IdleHours           int  `json:"idleHours"`    // and signed out after this long without use
+	} `json:"signIn"`
+	Retention struct {
 		MinuteDays int `json:"minuteDays"`
 		HourDays   int `json:"hourDays"`
 		EventDays  int `json:"eventDays"`
@@ -80,6 +86,7 @@ func defaultSettings() Settings {
 	s.SessionHours, s.LoginMaxFailures, s.LockoutMinutes, s.UploadMaxMB = 24, 5, 15, 512
 	s.Retention.MinuteDays, s.Retention.HourDays, s.Retention.EventDays, s.Retention.AuditDays, s.Retention.TopDays = 7, 365, 30, 365, 30
 	s.ACME.Directory, s.ACME.RenewDays = "letsencrypt", 30
+	s.SignIn.SessionHours, s.SignIn.IdleHours = 30*24, 7*24
 	s.Backup.Hour, s.Backup.Keep = 3, 14
 	s.Backup.Remote.Keep, s.Backup.Remote.SFTP.Port = 30, 22
 	s.OIDC.ButtonLabel = "Single sign-on"
@@ -109,6 +116,8 @@ func (s *Settings) clamp() {
 	cl(&s.Retention.AuditDays, 30, 3650)
 	cl(&s.Retention.TopDays, 1, 365)
 	cl(&s.ACME.RenewDays, 5, 60)
+	cl(&s.SignIn.SessionHours, 1, 90*24)
+	cl(&s.SignIn.IdleHours, 1, s.SignIn.SessionHours)
 	cl(&s.Backup.Hour, 0, 23)
 	cl(&s.Backup.Keep, 1, 365)
 	cl(&s.Backup.Remote.Keep, 0, 3650)

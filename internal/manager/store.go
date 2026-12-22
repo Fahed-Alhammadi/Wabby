@@ -141,6 +141,31 @@ var migrations = []string{
 		id TEXT PRIMARY KEY, backup_id TEXT NOT NULL, file TEXT NOT NULL, place TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt TEXT NOT NULL,
 		error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, uploaded_at TEXT NOT NULL DEFAULT '');`,
+	// Visitors: people who may open websites behind the sign-in page. They have nothing to do with
+	// the users of the console. Times that are compared with the engine's are Unix milliseconds.
+	// visitor_sessions.full = 0: the password was right, the two-factor code is still missing.
+	`CREATE TABLE visitors (
+		id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL DEFAULT '',
+		email TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', totp_secret TEXT NOT NULL DEFAULT '',
+		totp_enabled INTEGER NOT NULL DEFAULT 0, recovery_codes TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0,
+		not_before INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL DEFAULT '');
+	CREATE TABLE visitor_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at TEXT NOT NULL);
+	CREATE TABLE visitor_members (
+		visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,
+		group_id TEXT NOT NULL REFERENCES visitor_groups(id) ON DELETE CASCADE, PRIMARY KEY (visitor_id, group_id)) WITHOUT ROWID;
+	CREATE TABLE visitor_passkeys (
+		id TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE, name TEXT NOT NULL,
+		credential_id TEXT NOT NULL UNIQUE, credential TEXT NOT NULL, rp_id TEXT NOT NULL,
+		created_at TEXT NOT NULL, last_used_at TEXT NOT NULL DEFAULT '');
+	CREATE TABLE visitor_sessions (
+		id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,
+		csrf TEXT NOT NULL, full INTEGER NOT NULL, signed_in_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+		last_seen INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
+	CREATE INDEX visitor_sessions_visitor ON visitor_sessions(visitor_id);
+	CREATE TABLE visitor_ended (session_id TEXT PRIMARY KEY, ends_at INTEGER NOT NULL);
+	CREATE TABLE visitor_invites (
+		token_hash TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,
+		totp_secret TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL);`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

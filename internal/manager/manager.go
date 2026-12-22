@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -70,6 +71,11 @@ type Manager struct {
 	hashGate     chan struct{}
 	passkeyState passkeyCeremonies
 
+	// the sign-in page for visitors, on a socket of its own
+	signInHandler   http.Handler
+	signInSrv       *http.Server
+	visitorKeyState passkeyCeremonies
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -89,12 +95,18 @@ type Manager struct {
 	kickCh        chan struct{}
 	certMu        sync.Mutex // one certificate pass at a time
 	copyMu        sync.Mutex // one round of backup copies at a time
-	openTarget    func(context.Context, BackupRemote) (backupTarget, error)
-	setupProblem  atomic.Pointer[string]
-	acmeMu        sync.Mutex
-	oidcMu        sync.Mutex
-	oidcCache     *oidcProvider
-	alertState    sync.Map
+	visitorMu     sync.Mutex // one list of visitors on its way to the engine at a time
+	visitorsDirty atomic.Bool
+	signInCache   atomic.Pointer[signInMap]
+
+	signInKeyMu    sync.Mutex
+	signInKeyCache ed25519.PrivateKey
+	openTarget     func(context.Context, BackupRemote) (backupTarget, error)
+	setupProblem   atomic.Pointer[string]
+	acmeMu         sync.Mutex
+	oidcMu         sync.Mutex
+	oidcCache      *oidcProvider
+	alertState     sync.Map
 }
 
 // New opens the databases and prepares the console. Nothing listens until Start.
@@ -156,9 +168,14 @@ func New(opt Options) (*Manager, error) {
 		m.Close()
 		return nil, err
 	}
+	if err := m.signOutAfterRestore(ctx); err != nil {
+		m.Close()
+		return nil, err
+	}
 	m.adoptBackupFiles(ctx)
 	m.installGeoIP()
 	m.buildRoutes()
+	m.buildSignInRoutes()
 	return m, nil
 }
 
@@ -196,6 +213,7 @@ func (m *Manager) Start() error {
 	m.background("housekeeping", 10*time.Minute, m.housekeeping)
 	m.background("alerts", 30*time.Second, m.alertTick)
 	m.background("iplists", time.Minute, m.listTick)
+	m.background("visitors", visitorCollect, m.visitorTick)
 	m.background("backup copies", 30*time.Second, m.copyTick)
 	return nil
 }
@@ -244,11 +262,13 @@ func (m *Manager) Close() error {
 		cancel()
 		m.srv.Close()
 	}
-	if m.sockSrv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		m.sockSrv.Shutdown(ctx)
-		cancel()
-		m.sockSrv.Close()
+	for _, srv := range []*http.Server{m.sockSrv, m.signInSrv} {
+		if srv != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			srv.Shutdown(ctx)
+			cancel()
+			srv.Close()
+		}
 	}
 	m.hub.closeAll()
 	m.wg.Wait()
@@ -271,6 +291,7 @@ func (m *Manager) kick() {
 
 // listenConsoleSocket opens the private socket the engine forwards console requests to. Only
 // the same user (the engine) can connect, so the headers the engine sets are believed there.
+// Next to it is the socket of the sign-in page, which leads to nothing of the console.
 func (m *Manager) listenConsoleSocket() error {
 	path := m.opt.ConsoleSocket
 	if path == "" {
@@ -279,22 +300,31 @@ func (m *Manager) listenConsoleSocket() error {
 		}
 		path = filepath.Join(filepath.Dir(m.opt.ControlSocket), "console.sock")
 	}
-	os.Remove(path) // left by a console that did not stop cleanly
-	ln, err := net.Listen("unix", path)
+	ln, srv, err := m.listenSocket(path, m.handler())
 	if err != nil {
 		return err
 	}
+	m.sockLn, m.sockSrv = ln, srv
+	_, srv, err = m.listenSocket(filepath.Join(filepath.Dir(path), "signin.sock"), m.signInHandler)
+	m.signInSrv = srv
+	return err
+}
+
+func (m *Manager) listenSocket(path string, h http.Handler) (net.Listener, *http.Server, error) {
+	os.Remove(path) // left by a console that did not stop cleanly
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		ln.Close()
-		return err
+		return nil, nil, err
 	}
-	m.sockLn = ln
-	srv := &http.Server{Handler: m.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
 		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(m.log.Handler(), slog.LevelDebug),
 		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
 			return context.WithValue(ctx, viaEngineKey{}, true)
 		}}
-	m.sockSrv = srv
 	go srv.Serve(ln)
-	return nil
+	return ln, srv, nil
 }

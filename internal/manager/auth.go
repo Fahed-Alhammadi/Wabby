@@ -469,7 +469,7 @@ func (m *Manager) hLogin(c *ctx) error {
 		ok = m.checkPassword(u.passwordHash, in.Password)
 	} else {
 		// Spend the same time for unknown users, so the answer does not reveal who exists.
-		m.checkPassword("$argon2id$v=19$m=65536,t=2,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", in.Password)
+		m.checkPassword(noSuchUserHash, in.Password)
 	}
 	if !ok {
 		window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute

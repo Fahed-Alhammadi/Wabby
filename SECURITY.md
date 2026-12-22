@@ -50,6 +50,7 @@ In scope:
 - the console: API, sign-in (passwords, passkeys, two-factor codes, single sign-on, sessions, API tokens, lockout), roles,
   file uploads, versions and Git deploy, backups and restore;
 - the web interface served by the console;
+- the sign-in page for visitors: signing in, invitations, groups, and reaching an app or the console without the right to;
 - the control channel between console and engine;
 - how secrets are stored (certificate keys, DNS credentials, notification passwords);
 - the container image and its start-up script (`docker/entrypoint.sh`);
@@ -76,6 +77,8 @@ Out of scope:
 | Secrets at rest | Certificate keys, DNS tokens, notification passwords, the OIDC client secret and the backup passphrase are encrypted with AES-256-GCM. The master key is created on first start (`/data/console/master.key`, mode 0600). The API never returns a stored secret. |
 | Passwords | Argon2id. At least 12 characters. The example password from `.env.example` is refused. |
 | Sign-in | Lockout after repeated failures (per account and per address), optional two-factor (TOTP) with recovery codes, optional passkeys (WebAuthn, checked on the device with fingerprint, face or PIN, bound to the address of the console, only over HTTPS), optional OpenID Connect. An administrator can require a second factor for administrators or for everyone; a session without it can do nothing but set it up. A sign-in from an address the account has not used in 90 days sends an alert. Sessions are random tokens stored as hashes; cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` whenever the request arrived over HTTPS. |
+| The sign-in page for visitors | Visitors are not console users: other tables, other sessions, and a socket that leads to nothing of the console. A ticket signed by the console signs a browser in at one website: for one minute, once, and only in the browser that asked. Each website has a cookie of its own that no app sees. What a visitor may open is checked at every request. Passwords as for the console; five wrong tries lock the account for that address, and wrong ones count towards a ban. |
+| One app against another | On websites behind the sign-in page, writes and WebSockets that a page of another address starts are refused, and answers are cached only when the app marks them for everyone. `Remote-User` and its relatives are removed from what visitors send, wherever the same app is reached. |
 | Cross-site requests | Every change needs the session's CSRF token and a same-origin request. API tokens are sent as a bearer header and are not affected by cookies. |
 | Files | Uploads and ZIP archives are confined to the website's folder: no path traversal, no symlinks leaving it, size and entry limits. The engine serves only from the folders it was started with. |
 | Requests to upstreams | TLS certificates of upstreams are verified by default. Headers a visitor could forge (`X-Forwarded-*`, identity headers of forward-auth) are removed and set by Wabby. `X-Forwarded-For` from a client is believed only from the trusted proxies you list. |
@@ -91,6 +94,8 @@ Out of scope:
 - **An account whose password is known and that has no two-factor codes yet.** With required two-factor sign-in, whoever signs in first with that password sets up the codes. This is also true for an account with a passkey: signing in with the passkey satisfies the rule, but the password still works until codes are set up. Have everyone set theirs up before you turn the rule on.
 - **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. With "Check answers for data leaks" it also looks at what apps send back, but only answers up to its limit and never streams or downloads. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.
+- **Open connections after signing out.** Signing a visitor out ends the next request, not a WebSocket or download that is already running.
+- **An app behind the sign-in page that can also be reached another way.** Whoever reaches it directly can claim to be anybody with `Remote-User`. Let only Wabby reach it.
 - **Bot rules** match the user agent a client claims. A client that lies passes them.
 - **The firewall does not inspect requests to Wabby's own console.** On a website that leads to the console, the firewall of its security profile is off, because the console's forms look like attacks to it. The console checks its own input, sign-in and request origin; rate limits, IP rules and sign-in protection on that website still apply.
 - **The console on the open internet without HTTPS.** Over plain HTTP the session cookie can be read on the network. Keep the console on your LAN or VPN, or put it behind HTTPS (Wabby can proxy its own console).

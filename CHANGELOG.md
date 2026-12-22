@@ -12,7 +12,26 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+**One sign-in for all your apps: Wabby has a sign-in page of its own, with passkeys, two-factor codes and groups.**
+
+**Before you update:** nothing to do, and nothing changes until you set the page up. Afterwards an older Wabby cannot run
+a configuration that uses it.
+
+**New**
+- A sign-in page at one address of yours, such as `login.example.com`. People sign in once and then open every website
+  you allow them, without Authelia or Authentik (Security, Sign-in protection). See the
+  [guide](docs/guides/sign-in-page.md).
+- Visitors: accounts for your websites, without any access to the console. Each gets a link that works once, and
+  chooses a passkey or a password with two-factor codes.
+- Groups and a new kind of policy say who may open which website or route. Changes count at once.
+- "Your apps": the sign-in address shows each visitor what they may open, their passkeys, and where they are signed in.
+- Signed-in people keep working while the console restarts.
+- Apps can be told who signed in (`Remote-User`, `Remote-Name`, `Remote-Email`, `Remote-Groups`).
+
+**Changed**
+- The firewall is off for a website that opens the console with the "Open the Wabby console" action, as the documentation
+  said already. The rest of its security profile applies.
+- Go module update: `klauspost/compress` 1.20.2.
 
 ## 1.2.0 (2026-12-22)
 

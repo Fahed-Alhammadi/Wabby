@@ -89,7 +89,8 @@ to write.
 - IP rules for an address, a range or a whole list, for all websites, one website or one security profile; a global block can drop the connection before TLS
 - Custom rules per security profile or website: conditions on the path, query, method, address, IP list, country, user agent, referrer, any header or host, grouped with and/or; block, allow, redirect or log; hit counts and a "try on a request" check
 - Bot and AI-crawler rules, and country rules with a country database built in (DB-IP "IP to Country Lite", as new as the Wabby release) or your own `.mmdb`. A country is a hint, never proof
-- Sign-in protection in front of any website: username and password, or a forward-auth service such as Authelia or Authentik
+- One sign-in for all your apps: a sign-in page of Wabby's own with passkeys, two-factor codes, invitations and groups that say who may open what
+- Or simpler protection per website: username and password, or a forward-auth service such as Authelia or Authentik
 - Security headers and CORS per profile
 - Optional: decisions from your own CrowdSec installation
 
@@ -263,6 +264,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 ## Guides
 
 - [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md): the trusted proxy addresses and the header with the visitor's address, also for several CDNs on one server, so logs, rate limits and bans see the visitor and not the CDN.
+- [One sign-in for all your apps](docs/guides/sign-in-page.md): the sign-in page, visitors and groups, phone apps, and telling an app who signed in.
 - [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps. Written from each app's documentation; tell us in an issue if a step differs for you.
 
 ## Screenshots

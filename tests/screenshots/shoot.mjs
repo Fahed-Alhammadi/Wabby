@@ -107,5 +107,49 @@ await session({ width: 390, height: 844 }, 'dark', async (page, go, shot) => { a
   await th(); await page.waitForTimeout(500); await page.screenshot({ path: `${out}/20-sign-in.png` })
   await ctx.close()
 }
+// The sign-in page for visitors comes last: its websites would show up in the pictures above.
+await session(big, 'dark', async (page, go, shot) => {
+  const api = async (method, path, data) => {
+    const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
+    const r = await page.request.fetch(base + '/api/v1' + path, { method, headers: { 'X-CSRF-Token': me.csrf }, data })
+    if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
+    return r.json().catch(() => null)
+  }
+  const site = (name, type, domain, action, extra = {}) => api('POST', '/sites', { data: { name, type, enabled: true, domains: [domain], certMode: 'internal', tls: { enabled: true, redirectHttp: true }, accessLog: true, profileId: 'balanced', routes: [{ match: { path: '/', pathType: 'prefix' }, action }], ...extra } })
+  const files = { type: 'static', static: { root: '@managed', index: ['index.html'] } }
+  await site('Sign-in page', 'signin', 'login.localhost', { type: 'signin', signIn: {} })
+  const family = await api('POST', '/visitor-groups', { name: 'Family' }), admins = await api('POST', '/visitor-groups', { name: 'Admins' }), friends = await api('POST', '/visitor-groups', { name: 'Friends' })
+  const policy = (name, signIn) => api('POST', '/access-policies', { data: { name, type: 'signin', signIn } })
+  const forFamily = await policy('Family', { groups: [family.id] }), forAll = await policy('Every visitor', { everyone: true })
+  await site('Photos', 'static', 'photos.localhost', files, { accessPolicyId: forFamily.id })
+  await site('Recipes', 'static', 'recipes.localhost', files, { accessPolicyId: forAll.id })
+  await site('Music', 'static', 'music.localhost', files, { accessPolicyId: forFamily.id })
+  await api('POST', '/config/publish', { comment: 'Sign-in page' })
+  const add = (username, name, groups) => api('POST', '/visitors', { username, name, groups: groups.map((g) => g.id) })
+  const maha = await add('maha', 'Maha', [family, admins])
+  await add('omar', 'Omar', [family]); await add('lina', 'Lina', [friends])
+  // Visitors see it in their own browser, which takes the test certificate for a real one.
+  const theirs = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors'] })
+  const visitor = async (viewport, scheme) => {
+    const ctx = await theirs.newContext({ viewport, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: 'reduce' })
+    const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(String(e)))
+    const cdp = await ctx.newCDPSession(p)
+    await cdp.send('WebAuthn.enable')
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+    return p
+  }
+  const photos = `https://photos.localhost:${process.env.SHOT_HTTPS_PORT}/`
+  const wide = await visitor(big, 'light')
+  for (let i = 0; ; i++) { try { await wide.goto(photos); break } catch (e) { if (i > 30) throw e; await wide.waitForTimeout(500) } }
+  await wide.getByRole('button', { name: 'Sign in with a passkey' }).waitFor(); await wide.waitForTimeout(500)
+  await wide.screenshot({ path: `${out}/35-visitor-sign-in.png` })
+  const phone = await visitor({ width: 390, height: 844 }, 'dark')
+  await phone.goto(maha.link)
+  await phone.getByRole('button', { name: 'Make a passkey' }).click()
+  await phone.getByRole('heading', { name: 'Your apps' }).waitFor(); await phone.waitForTimeout(500)
+  await phone.screenshot({ path: `${out}/36-visitor-apps-phone.png` })
+  await theirs.close()
+  await go('/security/visitors'); await page.getByText('Maha').first().waitFor(); await shot('37-visitors')
+})
 if (errors.length) console.log('ERRORS\n' + [...new Set(errors)].join('\n'))
 await browser.close(); console.log('done')

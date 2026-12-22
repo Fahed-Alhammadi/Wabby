@@ -71,7 +71,7 @@ Out of scope:
 
 | Area | How |
 | --- | --- |
-| The public engine | Runs as a non-root user with no Linux capabilities, `no-new-privileges`, and no shell access to the host. It listens on unprivileged ports inside the container. |
+| The public engine | Runs as a non-root user with no Linux capabilities, `no-new-privileges`, and no shell access to the host. |
 | Control of the engine | Only over a Unix socket inside the container, with a random token (file mode 0600). The socket is never a network port. |
 | A broken configuration | Every configuration is validated by the console and again by the engine. If the engine refuses it, the running one stays. The last good configuration is kept on disk. |
 | Secrets at rest | Certificate keys, DNS tokens, notification passwords, the OIDC client secret and the backup passphrase are encrypted with AES-256-GCM. The master key is created on first start (`/data/console/master.key`, mode 0600). The API never returns a stored secret. |

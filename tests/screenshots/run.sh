@@ -64,4 +64,5 @@ for p in backups:16-backups certificates:08-certificates dashboard-light:21-dash
     sips -z 1050 1680 "$ROOT/screenshots/web/${p#*:}.png" --out "$ROOT/Website/assets/${p%%:*}.png" >/dev/null
 done
 sips -z 900 416 "$ROOT/screenshots/web/22-dashboard-phone.png" --out "$ROOT/Website/assets/dashboard-phone.png" >/dev/null
+node "$ROOT/tests/screenshots/readme.mjs"   # the header and the cut pictures of the README
 echo "Pictures retaken: $(find "$WORK/out" -name '*.png' | wc -l | tr -d ' ')"

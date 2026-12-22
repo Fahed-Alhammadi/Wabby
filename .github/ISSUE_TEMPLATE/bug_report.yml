@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. Please leave out passwords, tokens, and real addresses of your server or its visitors.
+        **For a security problem, do not go on here:** [report it privately](https://github.com/Fahed-Alhammadi/Wabby/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Version of Wabby
+      description: At the bottom of the menu in the console.
+      placeholder: "1.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you get instead? A picture helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+      placeholder: |
+        1. Add a website with ...
+        2. Open ...
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where is it?
+      options:
+        - A website or an app behind Wabby
+        - Certificates and HTTPS
+        - Firewall, rules and bans
+        - Sign-in page for apps
+        - The console
+        - Installing, updating or backups
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: around
+    attributes:
+      label: What is around it?
+      description: The app behind Wabby, a CDN or another proxy in front, changes to the compose file, the browser.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: The lines around the problem, from `docker logs wabby` or from Security events.
+      render: text

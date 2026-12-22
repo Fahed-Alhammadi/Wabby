@@ -187,11 +187,21 @@ type signInMap struct {
 type signInSite struct {
 	name     string
 	domains  []string
-	policies []*config.SignInPolicy
+	policies []sitePolicy
+	root     *config.SignInPolicy // of the start page; nil: it needs no sign-in here
+}
+
+type sitePolicy struct {
+	start string // where a visitor of this policy can begin; "" for a pattern
+	p     *config.SignInPolicy
 }
 
 // site finds the website of a host, as the engine does, when a policy of the sign-in page is on it.
 func (s *signInMap) site(host string) *signInSite {
+	// Only a plain name: what comes in here is written by strangers and becomes an address.
+	if h, err := config.NormalizeDomain(host); err != nil || h != host || strings.HasPrefix(host, "*") {
+		return nil
+	}
 	_, parent, _ := strings.Cut(host, ".")
 	var wild *signInSite
 	for i := range s.sites {
@@ -207,10 +217,21 @@ func (s *signInMap) site(host string) *signInSite {
 	return wild
 }
 
-func (s *signInSite) opens(v *Visitor) bool {
-	return slices.ContainsFunc(s.policies, func(p *config.SignInPolicy) bool {
-		return p.Everyone || slices.Contains(p.Visitors, v.ID) || slices.ContainsFunc(p.Groups, func(g string) bool { return slices.Contains(v.Groups, g) })
-	})
+func mayPass(p *config.SignInPolicy, v *Visitor) bool {
+	return p.Everyone || slices.Contains(p.Visitors, v.ID) || slices.ContainsFunc(p.Groups, func(g string) bool { return slices.Contains(v.Groups, g) })
+}
+
+// start is the first page of the website that the visitor may open.
+func (s *signInSite) start(v *Visitor) (string, bool) {
+	if s.root == nil || mayPass(s.root, v) {
+		return "/", true
+	}
+	for _, sp := range s.policies {
+		if sp.start != "" && mayPass(sp.p, v) {
+			return sp.start, true
+		}
+	}
+	return "", false
 }
 
 func (m *Manager) signInMap(ctx context.Context) *signInMap {
@@ -245,15 +266,21 @@ func (m *Manager) signInMap(ctx context.Context) *signInMap {
 			continue
 		}
 		site := signInSite{name: s.Name, domains: s.Domains}
-		seen := map[string]bool{}
 		for i := range s.Routes {
 			id := s.AccessPolicyID
 			if s.Routes[i].AccessPolicyID != "" {
 				id = s.Routes[i].AccessPolicyID
 			}
-			if p := policies[id]; p != nil && !seen[id] {
-				seen[id] = true
-				site.policies = append(site.policies, p)
+			p, match := policies[id], s.Routes[i].Match
+			if match.PathType == config.PathPrefix && match.Path == "/" {
+				site.root = p
+			}
+			if p != nil {
+				start := match.Path
+				if match.PathType == config.PathRegex {
+					start = ""
+				}
+				site.policies = append(site.policies, sitePolicy{start, p})
 			}
 		}
 		if len(site.policies) > 0 {
@@ -378,6 +405,8 @@ func (m *Manager) visitorTick(ctx context.Context) {
 	m.db.ExecContext(ctx, "DELETE FROM visitor_sessions WHERE ends_at < ? OR last_seen < ?", ms, ms-idle.Milliseconds())
 	m.db.ExecContext(ctx, "DELETE FROM visitor_ended WHERE ends_at < ?", ms)
 	m.db.ExecContext(ctx, "DELETE FROM visitor_invites WHERE expires_at < ?", now())
+	m.db.ExecContext(ctx, "DELETE FROM visitor_places WHERE seen_at < ?", ms-(90*24*time.Hour).Milliseconds())
+	m.visitorTries.sweep()
 }
 
 // endVisitorSessions signs visitors out everywhere: from this moment on only new sign-ins count.
@@ -494,27 +523,24 @@ func (m *Manager) invite(ctx context.Context, v *Visitor) (link, until string, a
 	return page.url + "/invite#" + token, until, nil
 }
 
-// mailInvite sends the link through the first email channel that is switched on.
-func (m *Manager) mailInvite(ctx context.Context, v *Visitor, link string) *apiError {
-	if v.Email == "" {
-		return errInvalid([]fieldError{{"email", "This visitor has no email address."}}, "This visitor has no email address.")
-	}
+// mailChannel is the first email channel that is switched on.
+func (m *Manager) mailChannel(ctx context.Context) *ChannelRes {
 	channels, _ := listRes[ChannelRes](m, ctx, kindChannel)
 	for _, ch := range channels {
-		if ch.Type != "smtp" || !ch.Enabled || ch.SMTP == nil {
-			continue
+		if ch.Type == "smtp" && ch.Enabled && ch.SMTP != nil {
+			return &ch
 		}
-		cp, smtp := ch, *ch.SMTP
-		smtp.To = []string{v.Email}
-		cp.SMTP = &smtp
-		sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		if err := m.sendSMTP(sctx, &cp, "info", "Your sign-in", fmt.Sprintf("Open this link to set up how you sign in. It works once, for 72 hours:\n\n%s\n\nYour username is %s.", link, v.Username)); err != nil {
-			return errConflict("The email could not be sent: %s", truncate(err.Error(), 300))
-		}
-		return nil
 	}
-	return errConflict("No email channel is set up. Copy the link instead, or add one under Notification channels.")
+	return nil
+}
+
+func (m *Manager) mailInvite(ctx context.Context, ch *ChannelRes, v *Visitor, link string) error {
+	cp, smtp := *ch, *ch.SMTP
+	smtp.To = []string{v.Email}
+	cp.SMTP = &smtp
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return m.sendSMTP(sctx, &cp, "", "Your sign-in", fmt.Sprintf("Open this link to set up how you sign in. It works once, for 72 hours:\n\n%s\n\nYour username is %s.", link, v.Username))
 }
 
 func (m *Manager) visitorRoutes() {
@@ -619,6 +645,8 @@ func (m *Manager) visitorRoutes() {
 		if err != nil {
 			return errMissing
 		}
+		m.editMu.Lock() // no policy may be saved with them in this moment
+		defer m.editMu.Unlock()
 		for _, r := range m.policiesOf(rctx, func(p *config.SignInPolicy) bool { return slices.Contains(p.Visitors, v.ID) }) {
 			return errConflict("%s is named in the policy \"%s\". Take them out there first.", v.Username, r)
 		}
@@ -639,14 +667,23 @@ func (m *Manager) visitorRoutes() {
 		if err != nil {
 			return errMissing
 		}
+		var ch *ChannelRes
+		if in.Send { // looked at first: making a new link ends the one they may have already
+			if v.Email == "" {
+				return errInvalid([]fieldError{{"email", "This visitor has no email address."}}, "This visitor has no email address.")
+			}
+			if ch = m.mailChannel(rctx); ch == nil {
+				return errConflict("No email channel is set up. Copy the link instead, or add one under Notification channels.")
+			}
+		}
 		link, until, ae := m.invite(rctx, v)
 		if ae != nil {
 			return ae
 		}
 		c.audit("visitor.invite", "visitor", v.ID, v.Username, "Link for signing in made")
 		if in.Send {
-			if ae := m.mailInvite(rctx, v, link); ae != nil {
-				return ae
+			if err := m.mailInvite(rctx, ch, v, link); err != nil {
+				return fresh(c, v.ID, map[string]any{"link": link, "until": until, "sent": false, "problem": "The email could not be sent: " + truncate(err.Error(), 300)})
 			}
 		}
 		return fresh(c, v.ID, map[string]any{"link": link, "until": until, "sent": in.Send})
@@ -735,6 +772,8 @@ func (m *Manager) visitorRoutes() {
 		if m.db.QueryRowContext(rctx, "SELECT name FROM visitor_groups WHERE id = ?", id).Scan(&name) != nil {
 			return errMissing
 		}
+		m.editMu.Lock()
+		defer m.editMu.Unlock()
 		if used := m.policiesOf(rctx, func(p *config.SignInPolicy) bool { return slices.Contains(p.Groups, id) }); len(used) > 0 {
 			return errConflict("The group \"%s\" is used by the policy %s.", name, strings.Join(used, ", "))
 		}
@@ -758,7 +797,7 @@ func (m *Manager) visitorRoutes() {
 		weak := []string{}
 		if vs, err := m.listVisitors(rctx); err == nil {
 			for _, v := range vs {
-				if !v.secondFactor() && v.HasPassword {
+				if v.HasPassword && !v.TOTPEnabled && m.usableKeys(rctx, v) == 0 {
 					weak = append(weak, v.ID)
 				}
 			}
@@ -776,13 +815,13 @@ func (m *Manager) visitorRoutes() {
 		if err := m.saveSetting(rctx, m.db, "console", st); err != nil {
 			return err
 		}
-		m.visitorsChanged(rctx)
+		ok := m.visitorsChanged(rctx)
 		c.audit("visitor.settings", "settings", "signIn", "Sign-in page", "Settings of the sign-in page changed")
-		return c.ok(st.SignIn)
+		return c.ok(map[string]any{"settings": st.SignIn, "pending": !ok})
 	})
 }
 
-// policiesOf names the policies of the draft for which f is true.
+// policiesOf names the policies for which f is true, in the draft and in what is running.
 func (m *Manager) policiesOf(ctx context.Context, f func(*config.SignInPolicy) bool) []string {
 	var out []string
 	ps, _ := listRes[AccessPolicyRes](m, ctx, kindPolicy)
@@ -791,7 +830,54 @@ func (m *Manager) policiesOf(ctx context.Context, f func(*config.SignInPolicy) b
 			out = append(out, p.Name)
 		}
 	}
+	if rev, err := m.activeRevision(ctx); err == nil && rev != nil {
+		if d, err := rev.load(); err == nil {
+			for _, r := range d.Resources[kindPolicy] {
+				var p AccessPolicyRes
+				if json.Unmarshal(r.Data, &p) == nil && p.SignIn != nil && f(p.SignIn) && !slices.Contains(out, p.Name) {
+					out = append(out, p.Name+" (still running, publish your changes first)")
+				}
+			}
+		}
+	}
 	return out
+}
+
+// nobodyWarnings names policies of a revision whose people were all deleted since.
+func (m *Manager) nobodyWarnings(ctx context.Context, s *config.Snapshot) []string {
+	var out []string
+	groups, _ := m.listVisitorGroups(ctx)
+	visitors, _ := m.listVisitors(ctx)
+	for _, p := range s.AccessPolicies {
+		if p.SignIn == nil || p.SignIn.Everyone || slices.ContainsFunc(groups, func(g *VisitorGroup) bool { return slices.Contains(p.SignIn.Groups, g.ID) }) ||
+			slices.ContainsFunc(visitors, func(v *Visitor) bool { return slices.Contains(p.SignIn.Visitors, v.ID) }) {
+			continue
+		}
+		out = append(out, fmt.Sprintf("Nobody can pass the policy %s: none of its groups and visitors exists any more.", p.Name))
+	}
+	return out
+}
+
+// movedPageWarnings says who cannot sign in any more because the sign-in page has another name:
+// a passkey belongs to the address it was made at.
+func (m *Manager) movedPageWarnings(ctx context.Context, s *config.Snapshot) []string {
+	host := ""
+	for i := range s.Sites {
+		if slices.ContainsFunc(s.Sites[i].Routes, func(r config.Route) bool { return r.Action.Type == config.ActionSignIn }) && len(s.Sites[i].Domains) > 0 {
+			host = s.Sites[i].Domains[0]
+		}
+	}
+	if host == "" {
+		return nil
+	}
+	var lost, stuck int
+	m.db.QueryRowContext(ctx, "SELECT COUNT(DISTINCT visitor_id) FROM visitor_passkeys WHERE rp_id <> ?", host).Scan(&lost)
+	if lost == 0 {
+		return nil
+	}
+	m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM visitors v WHERE v.password_hash = '' AND EXISTS (SELECT 1 FROM visitor_passkeys k WHERE k.visitor_id = v.id)
+		AND NOT EXISTS (SELECT 1 FROM visitor_passkeys k WHERE k.visitor_id = v.id AND k.rp_id = ?)`, host).Scan(&stuck)
+	return []string{fmt.Sprintf("Passkeys made at an earlier address of the sign-in page do not work at %s. Visitors who have such passkeys: %d. Visitors who cannot sign in without a new link: %d.", host, lost, stuck)}
 }
 
 // cleanSignInPolicy tidies what the form sent and names what does not exist.
@@ -802,19 +888,21 @@ func (m *Manager) cleanSignInPolicy(ctx context.Context, p *config.SignInPolicy)
 	p.Groups, p.Visitors = uniq(p.Groups), uniq(p.Visitors)
 	for _, id := range p.Groups {
 		if !slices.ContainsFunc(groups, func(g *VisitorGroup) bool { return g.ID == id }) {
-			fe = append(fe, fieldError{"signIn.groups", "One of the groups does not exist."})
+			fe = append(fe, fieldError{"signIn.groups", "A group of this policy does not exist here (" + clipText(id) + "). An export has no groups and visitors: add them, then choose them in the policy."})
 			break
 		}
 	}
 	for _, id := range p.Visitors {
 		if !slices.ContainsFunc(visitors, func(v *Visitor) bool { return v.ID == id }) {
-			fe = append(fe, fieldError{"signIn.visitors", "One of the visitors does not exist."})
+			fe = append(fe, fieldError{"signIn.visitors", "A visitor of this policy does not exist here (" + clipText(id) + "). An export has no groups and visitors: add them, then choose them in the policy."})
 			break
 		}
 	}
 	p.OpenPaths = uniq(p.OpenPaths)
 	return fe
 }
+
+func clipText(s string) string { return truncate(s, 40) }
 
 func uniq(in []string) []string {
 	out := []string{}

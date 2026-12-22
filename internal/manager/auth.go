@@ -353,6 +353,17 @@ func (l *loginLimiter) count(key string, max int, window, lock time.Duration) {
 	}
 }
 
+// sweep forgets what is over. The keys come from strangers.
+func (l *loginLimiter) sweep() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, e := range l.entries {
+		if time.Since(e.first) > 15*time.Minute && time.Now().After(e.locked) {
+			delete(l.entries, k)
+		}
+	}
+}
+
 // loginTry is one limit that a try counts against.
 type loginTry struct {
 	key string
@@ -503,6 +514,9 @@ func (m *Manager) hLogin(c *ctx) error {
 	// A username is locked per address, so someone else's wrong guesses do not lock the real
 	// user out. The limit for one username from all addresses together is much higher.
 	name := strings.ToLower(in.Username)
+	if len(name) > 64 { // no account has such a name, and it would stay in memory
+		name = sha256hex(name)
+	}
 	ipKey, userKey, nameKey := "ip:"+c.ip, "user:"+name+"|"+c.ip, "name:"+name
 	window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
 	tries := []loginTry{{key: ipKey, max: st.LoginMaxFailures * 4}, {key: userKey, max: st.LoginMaxFailures}, {key: nameKey, max: st.LoginMaxFailures * 20}}
@@ -635,6 +649,14 @@ func (m *Manager) hProfile(c *ctx) error {
 	return c.ok(u)
 }
 
+// takePassword counts a try of somebody who is signed in and is asked for the password again.
+func (m *Manager) takePassword(userID string) *apiError {
+	if m.limiter.takeAll([]loginTry{{"passkey:" + userID, 5}}, 10*time.Minute, 15*time.Minute) > 0 {
+		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong passwords. Try again later."}
+	}
+	return nil
+}
+
 func (m *Manager) hPassword(c *ctx) error {
 	var in struct{ Current, New string }
 	if err := c.bind(&in); err != nil {
@@ -643,9 +665,13 @@ func (m *Manager) hPassword(c *ctx) error {
 	if c.token != nil {
 		return errForbidden("An API token cannot change a password.")
 	}
+	if ae := m.takePassword(c.user.ID); ae != nil {
+		return ae
+	}
 	if !m.checkPassword(c.user.passwordHash, in.Current) {
 		return errInvalid([]fieldError{{"current", "The current password is not correct."}}, "The current password is not correct.")
 	}
+	m.limiter.reset("passkey:" + c.user.ID)
 	if err := checkPasswordPolicy(in.New); err != nil {
 		return err
 	}
@@ -716,9 +742,13 @@ func (m *Manager) hTOTPDisable(c *ctx) error {
 	if twoFactorApplies(m.settings(c.r.Context()).RequireTwoFactor, c.user) {
 		return errConflict("Two-factor sign-in is required for your account.")
 	}
+	if ae := m.takePassword(c.user.ID); ae != nil {
+		return ae
+	}
 	if !m.checkPassword(c.user.passwordHash, in.Password) {
 		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
 	}
+	m.limiter.reset("passkey:" + c.user.ID)
 	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET totp_enabled = 0, totp_secret = '', recovery_codes = '[]', updated_at = ? WHERE id = ?",
 		now(), c.user.ID); err != nil {
 		return err

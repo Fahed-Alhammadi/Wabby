@@ -226,8 +226,12 @@ func (m *Manager) sendSMTP(ctx context.Context, ch *ChannelRes, severity, title,
 		return err
 	}
 	clean := func(v string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(v) }
+	subject := title
+	if severity != "" { // an alert; mail to visitors is none
+		subject = "[Wabby " + severity + "] " + title
+	}
 	msg := "From: Wabby <" + s.From + ">\r\nTo: " + strings.Join(s.To, ", ") + "\r\nSubject: " +
-		mime.QEncoding.Encode("utf-8", "[Wabby "+severity+"] "+clean(title)) + "\r\nDate: " + time.Now().Format(time.RFC1123Z) +
+		mime.QEncoding.Encode("utf-8", clean(subject)) + "\r\nDate: " + time.Now().Format(time.RFC1123Z) +
 		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nAuto-Submitted: auto-generated\r\n\r\n" +
 		strings.ReplaceAll(strings.ReplaceAll(title+"\n\n"+body, "\r\n", "\n"), "\n", "\r\n") + "\r\n"
 	if _, err := w.Write([]byte(msg)); err != nil {

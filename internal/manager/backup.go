@@ -499,6 +499,11 @@ func ApplyPendingRestore(dataDir, sitesDir string, log func(string)) error {
 	if err := os.MkdirAll(keep, 0o700); err != nil {
 		return err
 	}
+	// The sessions of visitors in the backup are old: the console ends them when it opens the data.
+	// Written before anything is moved, so that it holds also when this stops half-way.
+	if err := os.WriteFile(filepath.Join(dataDir, signOutMarker), nil, 0o600); err != nil {
+		return err
+	}
 	for _, name := range []string{"wabby.db", "wabby.db-wal", "wabby.db-shm", "master.key"} {
 		if _, err := os.Stat(filepath.Join(dataDir, name)); err == nil {
 			if err := os.Rename(filepath.Join(dataDir, name), filepath.Join(keep, name)); err != nil {
@@ -528,10 +533,6 @@ func ApplyPendingRestore(dataDir, sitesDir string, log func(string)) error {
 		}
 	}
 	os.RemoveAll(sitesStage)
-	// The sessions of visitors in the backup are old: the console ends them when it opens the data.
-	if err := os.WriteFile(filepath.Join(dataDir, signOutMarker), nil, 0o600); err != nil {
-		return err
-	}
 	log("Backup from " + man.CreatedAt + " restored. The previous data was kept in " + keep)
 	return nil
 }

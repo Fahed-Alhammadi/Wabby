@@ -1087,6 +1087,25 @@ func sameConsoleSites(a, b *Dump) bool {
 	return reflect.DeepEqual(was, is)
 }
 
+// keepsConsoleSites refuses a change of the whole draft by somebody who is no administrator when
+// it would change the sign-in page or the address of the console, against the draft or against
+// what is running.
+func (m *Manager) keepsConsoleSites(c *ctx, d *Dump) *apiError {
+	if c.role() == roleAdmin {
+		return nil
+	}
+	no := errForbidden("This changes the sign-in page or the address of the console. Only an administrator can do that.")
+	if cur, err := m.loadDraft(c.r.Context(), m.db); err != nil || !sameConsoleSites(cur, d) {
+		return no
+	}
+	if rev, err := m.activeRevision(c.r.Context()); err == nil && rev != nil {
+		if run, err := rev.load(); err != nil || !sameConsoleSites(run, d) {
+			return no
+		}
+	}
+	return nil
+}
+
 // opensConsole says whether a website sends any request to the console itself or is the sign-in page. Only an
 // administrator may set that up: it puts the sign-in page on a public name.
 func opensConsole(data json.RawMessage) bool {

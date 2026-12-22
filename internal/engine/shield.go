@@ -193,7 +193,7 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	allowed := false
 	profileID := ""
 	if p.profile != nil {
-		profileID = p.profile.cfg.ID
+		profileID = p.profile.cfg.Original()
 	}
 	verdict, trusted := e.ipRules.verdict(ip, p.siteID, profileID)
 	switch verdict {
@@ -371,7 +371,7 @@ func (p *policyRT) customRules(w http.ResponseWriter, r *http.Request, info *req
 	var prof *rules.Set
 	profileID := ""
 	if p.profile != nil {
-		prof, profileID = p.profile.custom, p.profile.cfg.ID
+		prof, profileID = p.profile.custom, p.profile.cfg.Original()
 	}
 	if p.siteRules.Len() == 0 && prof.Len() == 0 {
 		return ruleNone

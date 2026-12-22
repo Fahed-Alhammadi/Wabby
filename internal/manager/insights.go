@@ -536,8 +536,12 @@ func (m *Manager) insightRoutes() {
 		if c.query("security") == "1" {
 			where = append(where, "type IN ('waf','ratelimit','bot','ip','geo','auth','ban','hook','rule')")
 		}
+		message := "message"
+		if roleRank(c.role()) < roleRank(roleOperator) { // who the visitors are is not for them
+			message = "CASE WHEN type = 'auth' AND message LIKE 'Visitor % may not open this' THEN 'A visitor may not open this' ELSE message END"
+		}
 		if v := c.query("q"); v != "" {
-			where, args = append(where, "(message LIKE ? OR path LIKE ? OR host LIKE ? OR request_id = ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%", v)
+			where, args = append(where, "("+message+" LIKE ? OR path LIKE ? OR host LIKE ? OR request_id = ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%", v)
 		}
 		if v := c.queryInt("before", 0, 0, 1<<62); v > 0 {
 			where, args = append(where, "id < ?"), append(args, v)
@@ -545,7 +549,7 @@ func (m *Manager) insightRoutes() {
 		if h := c.queryInt("hours", 0, 0, 24*3650); h > 0 {
 			where, args = append(where, "time >= ?"), append(args, time.Now().Add(-time.Duration(h)*time.Hour).Unix())
 		}
-		rows, err := m.insights.QueryContext(rctx, `SELECT id, time, type, action, severity, site, route, host, path, method, request_id, client_ip, country, rule_id, message
+		rows, err := m.insights.QueryContext(rctx, `SELECT id, time, type, action, severity, site, route, host, path, method, request_id, client_ip, country, rule_id, `+message+`
 			FROM events WHERE `+strings.Join(where, " AND ")+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
 		if err != nil {
 			return err

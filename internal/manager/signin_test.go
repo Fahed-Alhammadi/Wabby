@@ -407,9 +407,9 @@ func TestVisitorLockAndBan(t *testing.T) {
 	if s.call("GET", "/engine/bans", nil, &bans); len(bans) != 0 {
 		t.Errorf("somebody who forgot a password bans the whole home: %v", bans)
 	}
-	s.m.limiter = newLoginLimiter()
+	s.m.visitorTries = newLoginLimiter()
 	for i := 0; i < 30; i++ {
-		s.m.limiter = newLoginLimiter()
+		s.m.visitorTries = newLoginLimiter()
 		p.password("jane", "x")
 	}
 	if s.call("GET", "/engine/bans", nil, &bans); len(bans) != 1 {
@@ -692,7 +692,7 @@ func TestWrongPasswordsAtTheSameTime(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the console waited %v", d)
 	}
-	s.m.limiter = newLoginLimiter()
+	s.m.visitorTries = newLoginLimiter()
 	if code, _ := s.person().password("jane", visitorPassword); code != 503 {
 		t.Errorf("a full queue answers %d, want 503", code)
 	}
@@ -746,12 +746,17 @@ func TestKnownDevicesAreNotLockedOutByStrangers(t *testing.T) {
 	s := signInRig(t)
 	id, p := s.joined("jane", s.family)
 	for range visitorAttempts * 20 {
-		s.m.limiter.fail("visitor-name:jane", visitorAttempts*20, visitorLock, visitorLock)
+		s.m.visitorTries.fail("visitor-name:jane", visitorAttempts*20, visitorLock, visitorLock)
 	}
 	if code, out := p.password("jane", visitorPassword); code != 200 {
 		t.Errorf("from an address she uses: %d %v", code, out)
 	}
-	s.m.db.Exec("UPDATE visitor_sessions SET ip = '198.51.100.7' WHERE visitor_id = ?", id)
+	// Also when nobody is signed in there any more.
+	p.must("POST", "/s/signout", map[string]string{})
+	if code, out := s.person().password("jane", visitorPassword); code != 200 {
+		t.Errorf("at home after signing out: %d %v", code, out)
+	}
+	s.m.db.Exec("UPDATE visitor_places SET network = '198.51.100.7' WHERE visitor_id = ?", id)
 	if code, _ := s.person().password("jane", visitorPassword); code != 429 {
 		t.Errorf("from a new address: %d", code)
 	}
@@ -811,5 +816,213 @@ func TestSharedProfileCannotLeadVisitorsAway(t *testing.T) {
 	}
 	if _, body := s.edge("GET", "https://login.test/a//..//x", "Accept", "text/html"); strings.Contains(body, "evil.test") {
 		t.Errorf("a page of the operator at the sign-in address: %.200s", body)
+	}
+}
+
+// A request that was started before a reset must not finish after it.
+func TestHeldRequestDoesNotOutliveAReset(t *testing.T) {
+	s := signInRig(t)
+	id, p := s.joined("jane", s.family)
+	hold := func(path, body string, meanwhile func()) int {
+		pr, pw := io.Pipe()
+		req, _ := http.NewRequest("POST", "https://login.test"+path, pr)
+		req.ContentLength = int64(len(body))
+		req.Header.Set("Origin", "https://login.test")
+		req.Header.Set("X-CSRF-Token", p.csrf)
+		go func() {
+			io.WriteString(pw, body[:5])
+			time.Sleep(700 * time.Millisecond) // the session has been looked up by now
+			meanwhile()
+			io.WriteString(pw, body[5:])
+			pw.Close()
+		}()
+		resp, err := p.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	const theirs = "a password of the intruder"
+	token := ""
+	code := hold("/s/me/password", `{"password":"`+visitorPassword+`","new":"`+theirs+`"}`, func() {
+		var out struct{ Link string }
+		s.call("POST", "/visitors/"+id+"/invite", map[string]any{}, &out)
+		_, token, _ = strings.Cut(out.Link, "#")
+		s.person().must("POST", "/s/invite/accept", map[string]string{"token": token, "password": "another good password"})
+	})
+	if code != 401 {
+		t.Errorf("a password change that was held open: %d", code)
+	}
+	if code, _ := s.person().password("jane", theirs); code != 401 {
+		t.Errorf("the intruder's password: %d", code)
+	}
+	if code, _ := s.person().password("jane", "another good password"); code != 200 {
+		t.Errorf("jane's own password: %d", code)
+	}
+}
+
+func TestOnlyPlainNamesBecomeAddresses(t *testing.T) {
+	s := signInRig(t)
+	wild := s.site
+	wild["name"], wild["domains"] = "Wild", []string{"*.wild.test"}
+	s.create("sites", wild)
+	s.publish()
+	_, p := s.joined("jane", s.family)
+	ask := func(host string) any { return p.must("GET", "/s/state?app="+url.QueryEscape(host), nil)["app"] }
+	if app, _ := ask("a.wild.test").(map[string]any); app["name"] != "Wild" || app["url"] != "https://a.wild.test/" {
+		t.Errorf("%v", app)
+	}
+	for _, h := range []string{"evil\u3002com/x.wild.test", "[2001:db8::1]/x.wild.test", "evil.example/.wild.test", "a@b.wild.test", "a:1.wild.test", "*.wild.test", "A.wild.test", "evil%2Ecom%2F.wild.test"} {
+		if app := ask(h); app != nil {
+			t.Errorf("%q was taken for a website: %v", h, app)
+		}
+	}
+}
+
+// Family may open the app, Admins only /admin.
+func TestStartPageForEachVisitor(t *testing.T) {
+	s := signInRig(t)
+	_, fam := s.joined("jane", s.family)
+	_, adm := s.joined("boss", s.admins)
+	_, none := s.joined("fred")
+	app := func(p *person) map[string]any {
+		return p.must("GET", "/s/state?app=app.test", nil)["app"].(map[string]any)
+	}
+	if a := app(fam); a["open"] != "https://app.test/" {
+		t.Errorf("family: %v", a)
+	}
+	if a := app(adm); a["open"] != "https://app.test/admin" {
+		t.Errorf("admins: %v", a)
+	}
+	if a := app(none); a["open"] != nil {
+		t.Errorf("nobody: %v", a)
+	}
+	if apps := adm.must("GET", "/s/me", nil)["apps"].([]any); len(apps) != 1 || apps[0].(map[string]any)["url"] != "https://app.test/admin" {
+		t.Errorf("%v", apps)
+	}
+}
+
+func TestOperatorCannotRollTheSignInPageBack(t *testing.T) {
+	s := signInRig(t)
+	s.call("POST", "/users", map[string]any{"username": "olivia", "role": "operator", "password": olivPassword}, nil)
+	var page struct{ SiteID string }
+	s.call("GET", "/signin-page", nil, &page)
+	var site Resource
+	s.call("GET", "/sites/"+page.SiteID, nil, &site)
+	var data map[string]any
+	jsonInto(t, site.Data, &data)
+	data["notes"] = "changed"
+	s.call("PUT", "/sites/"+page.SiteID, map[string]any{"data": data}, nil)
+	s.loginAs("olivia", olivPassword)
+	s.fail(403, "POST", "/config/discard", nil)
+	s.login()
+	s.publish()
+	s.loginAs("olivia", olivPassword)
+	s.fail(403, "POST", "/config/revisions/1/rollback", nil)
+	s.create("sites", staticSite("Other", "other.test"))
+	s.call("POST", "/config/discard", nil, nil) // the page is not touched by this one
+}
+
+func TestPeopleOfTheRunningPolicyCannotBeDeleted(t *testing.T) {
+	s := signInRig(t)
+	var ps []Resource
+	s.call("GET", "/access-policies", nil, &ps)
+	for _, p := range ps {
+		var d map[string]any
+		jsonInto(t, p.Data, &d)
+		if d["name"] == "Family" {
+			d["signIn"] = map[string]any{"groups": []string{s.admins}}
+			s.call("PUT", "/access-policies/"+p.ID, map[string]any{"data": d}, nil)
+		}
+	}
+	if msg := s.fail(409, "DELETE", "/visitor-groups/"+s.family, nil); !strings.Contains(msg, "still running") {
+		t.Errorf("%s", msg)
+	}
+	s.publish()
+	s.call("DELETE", "/visitor-groups/"+s.family, nil, nil)
+}
+
+func TestIPRulesOfAProfileCoverTheSignInPage(t *testing.T) {
+	s := signInRig(t)
+	if at, code, _ := s.person().open("https://login.test/"); code != 200 {
+		t.Fatalf("%s %d", at, code)
+	}
+	s.call("POST", "/ip-rules", map[string]any{"data": map[string]any{"cidr": "127.0.0.0/8", "action": "deny", "profileId": "balanced"}}, nil)
+	waitFor(t, "the rule to count at the sign-in page", func() bool {
+		_, code, _ := s.person().open("https://login.test/")
+		return code == 403
+	})
+}
+
+func TestCodesMoveToAnotherPhone(t *testing.T) {
+	s := signInRig(t)
+	id, p := s.joined("jane", s.family)
+	setup := func(code string) (int, string) {
+		c, out := p.api("POST", "/s/me/codes/setup", map[string]string{"password": visitorPassword, "code": code})
+		secret, _ := out["secret"].(string)
+		return c, secret
+	}
+	_, first := setup("")
+	spare := p.must("POST", "/s/me/codes", map[string]string{"code": totpCode(first, time.Now())})["recoveryCodes"].([]any)
+	if c, _ := setup("000000"); c != 422 {
+		t.Errorf("without a code of the old phone: %d", c)
+	}
+	c, second := setup(spare[0].(string))
+	if c != 200 || second == first {
+		t.Fatalf("%d", c)
+	}
+	var secret, next string
+	s.m.db.QueryRow("SELECT totp_secret, totp_next FROM visitors WHERE id = ?", id).Scan(&secret, &next)
+	if now, _ := s.m.unseal(secret); now != first || next == "" {
+		t.Error("the old phone stopped working before the new one was confirmed")
+	}
+	if me := p.must("GET", "/s/me", nil); me["recoveryLeft"] != 9.0 {
+		t.Errorf("recovery codes left: %v", me["recoveryLeft"])
+	}
+	p.must("POST", "/s/me/codes", map[string]string{"code": totpCode(second, time.Now())})
+	s.m.db.QueryRow("SELECT totp_secret, totp_next FROM visitors WHERE id = ?", id).Scan(&secret, &next)
+	if now, _ := s.m.unseal(secret); now != second || next != "" {
+		t.Error("the new phone does not count")
+	}
+}
+
+func TestLinkStaysWhenItCannotBeSent(t *testing.T) {
+	s := signInRig(t)
+	id, token := s.add("jane", s.family)
+	s.fail(422, "POST", "/visitors/"+id+"/invite", map[string]any{"send": true}) // no address
+	s.call("PUT", "/visitors/"+id, map[string]any{"email": "jane@example.com"}, nil)
+	s.fail(409, "POST", "/visitors/"+id+"/invite", map[string]any{"send": true}) // no channel
+	s.person().must("POST", "/s/invite", map[string]string{"token": token})
+}
+
+// With a required second factor, a new password gives no new time.
+func TestNewPasswordIsNoSecondFactor(t *testing.T) {
+	s := signInRig(t)
+	id, p := s.joined("jane", s.family)
+	s.call("PUT", "/signin-page", map[string]any{"requireSecondFactor": true}, nil)
+	ends := func() (n int64) {
+		s.m.db.QueryRow("SELECT ends_at FROM visitor_sessions WHERE visitor_id = ?", id).Scan(&n)
+		return n
+	}
+	s.m.db.Exec("UPDATE visitor_sessions SET ends_at = ends_at - 86400000")
+	before := ends()
+	p.must("POST", "/s/me/password", map[string]string{"password": visitorPassword, "new": "another good password"})
+	if after := ends(); after > before+1000 || after < before-1000 {
+		t.Errorf("ends %d, then %d", before, after)
+	}
+}
+
+func TestLimiterForgetsNamesOfStrangers(t *testing.T) {
+	s := signInRig(t)
+	s.person().password(strings.Repeat("x", 20000), "x")
+	for k, e := range s.m.visitorTries.entries {
+		if len(k) > 200 {
+			t.Errorf("a key of %d bytes", len(k))
+		}
+		e.first = time.Now().Add(-time.Hour)
+	}
+	if s.m.visitorTries.sweep(); len(s.m.visitorTries.entries) != 0 {
+		t.Errorf("%d entries are left", len(s.m.visitorTries.entries))
 	}
 }

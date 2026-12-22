@@ -146,7 +146,7 @@ var migrations = []string{
 	// visitor_sessions.full = 0: the password was right, the two-factor code is still missing.
 	`CREATE TABLE visitors (
 		id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL DEFAULT '',
-		email TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', totp_secret TEXT NOT NULL DEFAULT '',
+		email TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', totp_secret TEXT NOT NULL DEFAULT '', totp_next TEXT NOT NULL DEFAULT '',
 		totp_enabled INTEGER NOT NULL DEFAULT 0, recovery_codes TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0,
 		not_before INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL DEFAULT '');
 	CREATE TABLE visitor_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at TEXT NOT NULL);
@@ -162,6 +162,8 @@ var migrations = []string{
 		csrf TEXT NOT NULL, full INTEGER NOT NULL, signed_in_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
 		last_seen INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
 	CREATE INDEX visitor_sessions_visitor ON visitor_sessions(visitor_id);
+	CREATE TABLE visitor_places (visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE, network TEXT NOT NULL,
+		seen_at INTEGER NOT NULL, PRIMARY KEY (visitor_id, network)) WITHOUT ROWID;
 	CREATE TABLE visitor_ended (session_id TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE, ends_at INTEGER NOT NULL);
 	CREATE TABLE visitor_invites (
 		token_hash TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,

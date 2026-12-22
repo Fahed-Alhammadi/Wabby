@@ -75,7 +75,9 @@ type Manager struct {
 	// the sign-in page for visitors, on a socket of its own
 	signInHandler   http.Handler
 	signInSrv       *http.Server
-	visitorKeyState passkeyCeremonies
+	visitorKeyState passkeyCeremonies // sign-ins, which strangers can start
+	visitorKeyNew   passkeyCeremonies // new passkeys, which only visitors can
+	visitorTries    *loginLimiter
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -139,7 +141,7 @@ func New(opt Options) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{openTarget: openBackupTarget, opt: opt, log: opt.Logger, db: db, insights: ins, masterKey: key,
-		engine: control.NewClient(opt.ControlSocket), hub: newHub(), limiter: newLoginLimiter(),
+		engine: control.NewClient(opt.ControlSocket), hub: newHub(), limiter: newLoginLimiter(), visitorTries: newLoginLimiter(),
 		hashGate: make(chan struct{}, 2), visitorGate: make(chan struct{}, 2), kickCh: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 	for _, c := range opt.TrustedProxies {
 		p, err := config.ParseCIDR(c)

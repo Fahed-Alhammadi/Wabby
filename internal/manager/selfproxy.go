@@ -43,65 +43,70 @@ func (m *Manager) exemptConsole(s *config.Snapshot) {
 			}
 		}
 	}
-	made := map[string]bool{}
 	for i := range s.Sites {
 		site := &s.Sites[i]
-		if site.ProfileID == "" {
-			continue
-		}
-		leads := false
-		for _, rt := range site.Routes {
-			if a := rt.Action.Proxy; a != nil && self[a.PoolID] {
-				leads = true
-			}
-			// The same goes for the console's own address.
-			leads = leads || rt.Action.Type == config.ActionConsole
-		}
-		if !leads {
-			continue
-		}
-		for _, p := range s.Profiles {
-			if p.ID != site.ProfileID || p.WAF.Mode == "off" || p.WAF.Mode == "" {
+		for j := range site.Routes {
+			rt := &site.Routes[j]
+			leads := rt.Action.Proxy != nil && self[rt.Action.Proxy.PoolID] || rt.Action.Type == config.ActionConsole
+			if !leads {
 				continue
 			}
-			id := p.ID + consoleProfileSuffix
-			if !made[id] {
-				cp := p
-				cp.ID, cp.Name = id, p.Name+" (console)"
-				cp.WAF.Mode = "off"
-				s.Profiles = append(s.Profiles, cp)
-				made[id] = true
-			}
-			site.ProfileID = id
-			break
+			copyProfile(s, &site.ProfileID, consoleProfileSuffix, " (console)", withoutFirewall)
+			copyProfile(s, &rt.ProfileID, consoleProfileSuffix, " (console)", withoutFirewall)
 		}
 	}
+}
+
+func withoutFirewall(p *config.SecurityProfile) bool {
+	if p.WAF.Mode == "off" || p.WAF.Mode == "" {
+		return false
+	}
+	p.WAF.Mode = "off"
+	return true
+}
+
+// copyProfile puts a changed copy of a security profile in its place. change says whether there
+// is anything to change.
+func copyProfile(s *config.Snapshot, id *string, suffix, name string, change func(*config.SecurityProfile) bool) {
+	if *id == "" || strings.HasSuffix(*id, suffix) {
+		return
+	}
+	i := slices.IndexFunc(s.Profiles, func(p config.SecurityProfile) bool { return p.ID == *id })
+	if i < 0 {
+		return
+	}
+	p := s.Profiles[i]
+	if !change(&p) {
+		return
+	}
+	p.Base, p.ID, p.Name = p.ID, p.ID+suffix, p.Name+name
+	if !slices.ContainsFunc(s.Profiles, func(q config.SecurityProfile) bool { return q.ID == p.ID }) {
+		s.Profiles = append(s.Profiles, p)
+	}
+	*id = p.ID
 }
 
 // protectSignInPage takes out of the security profile of the sign-in page what could lead
 // visitors elsewhere or weaken the page's own rules: redirects and browser headers. An operator
 // can change profiles, and the same profile is used by other websites.
 func protectSignInPage(s *config.Snapshot) {
+	keep := func(rules []config.CustomRule) []config.CustomRule {
+		return slices.DeleteFunc(slices.Clone(rules), func(r config.CustomRule) bool { return r.Action == "redirect" })
+	}
+	clean := func(p *config.SecurityProfile) bool {
+		p.Headers, p.CustomRules = config.HeaderPolicy{}, keep(p.CustomRules)
+		p.WAF.Mode = "off" // see exemptConsole
+		return true
+	}
 	for i := range s.Sites {
 		site := &s.Sites[i]
 		if !slices.ContainsFunc(site.Routes, func(r config.Route) bool { return r.Action.Type == config.ActionSignIn }) {
 			continue
 		}
-		keep := func(rules []config.CustomRule) []config.CustomRule {
-			return slices.DeleteFunc(slices.Clone(rules), func(r config.CustomRule) bool { return r.Action == "redirect" })
-		}
 		site.CustomRules = keep(site.CustomRules)
-		for _, p := range s.Profiles {
-			if p.ID == site.ProfileID {
-				p.ID, p.Headers, p.CustomRules = p.ID+"-page", config.HeaderPolicy{}, keep(p.CustomRules)
-				p.WAF.Mode = "off" // see exemptConsole
-				s.Profiles = append(s.Profiles, p)
-				site.ProfileID = p.ID
-				for j := range site.Routes {
-					site.Routes[j].ProfileID = ""
-				}
-				break
-			}
+		copyProfile(s, &site.ProfileID, "-page", " (sign-in page)", clean)
+		for j := range site.Routes {
+			copyProfile(s, &site.Routes[j].ProfileID, "-page", " (sign-in page)", clean)
 		}
 	}
 }

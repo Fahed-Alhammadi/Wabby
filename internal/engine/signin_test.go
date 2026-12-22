@@ -505,3 +505,15 @@ func (r *signInRig) rawTLS(host, target string) string {
 	defer a.Body.Close()
 	return fmt.Sprintf("HTTP %d ", a.StatusCode)
 }
+
+// The way to the sign-in page starts over HTTPS, or the browser would refuse its cookie.
+func TestSignInStartsOverHTTPS(t *testing.T) {
+	r := newSignInRig(t)
+	if code, _ := r.raw("app.test", "/series?x=1"); code != 401 {
+		t.Errorf("a program over plain HTTP: %d", code)
+	}
+	resp, _ := r.testEngine.get("http://app.test/series?x=1", "Accept", "text/html", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document")
+	if resp.StatusCode != 302 && resp.StatusCode != 303 || !strings.HasPrefix(resp.Header.Get("Location"), "https://app.test") || !strings.HasSuffix(resp.Header.Get("Location"), "/series?x=1") || len(resp.Header.Values("Set-Cookie")) > 0 {
+		t.Errorf("%d %v", resp.StatusCode, resp.Header)
+	}
+}

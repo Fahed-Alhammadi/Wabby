@@ -379,8 +379,17 @@ type Sticky struct {
 }
 
 // SecurityProfile bundles the Shield settings a site or route uses.
+// Original is the id under which people know the profile.
+func (p *SecurityProfile) Original() string {
+	if p.Base != "" {
+		return p.Base
+	}
+	return p.ID
+}
+
 type SecurityProfile struct {
 	ID            string         `json:"id"`
+	Base          string         `json:"base,omitempty"` // the profile this one is a copy of; rules for that one count here too
 	Name          string         `json:"name"`
 	WAF           WAF            `json:"waf"`
 	RateLimits    []RateLimit    `json:"rateLimits,omitempty"`

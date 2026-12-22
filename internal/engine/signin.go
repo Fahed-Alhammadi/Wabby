@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +67,20 @@ func (a *accessRT) signIn(w http.ResponseWriter, r *http.Request, info *reqInfo,
 	if inOpenPath(r.URL.Path, pol.OpenPaths) {
 		dropSignInCookies(r)
 		return true
+	}
+	if !ok && !info.HTTPS {
+		// The cookies of the sign-in exist over HTTPS only, so the way there starts with it.
+		info.Shield = "auth"
+		if isNavigation(r) {
+			port := ""
+			if n := a.e.opt.PublicHTTPSPort; n != 0 && n != 443 {
+				port = ":" + strconv.Itoa(n)
+			}
+			redirectTo(w, "https://"+info.Host+port+r.URL.RequestURI())
+			return false
+		}
+		plainError(w, r, http.StatusUnauthorized, "")
+		return false
 	}
 	if !ok {
 		info.Shield = "auth"
@@ -251,7 +266,7 @@ func (e *Engine) serveSignIn(rec *recorder, r *http.Request, info *reqInfo, site
 		info.errPage = &config.ErrorPage{}
 	}
 	info.Shield = "auth"
-	if r.Method != http.MethodGet || r.TLS == nil {
+	if r.Method != http.MethodGet || !info.HTTPS {
 		plainError(rec, r, http.StatusBadRequest, "")
 		return
 	}

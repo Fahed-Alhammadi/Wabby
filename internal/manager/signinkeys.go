@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -50,6 +51,12 @@ func (m *Manager) visitorPasskeys(ctx context.Context, visitorID string) ([]Pass
 	return out, rows.Err()
 }
 
+// usableKeys counts the passkeys that work at the present address of the sign-in page.
+func (m *Manager) usableKeys(ctx context.Context, v *Visitor) (n int) {
+	m.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM visitor_passkeys WHERE visitor_id = ? AND rp_id = ?", v.ID, m.signInMap(ctx).host).Scan(&n)
+	return n
+}
+
 func (m *Manager) visitorCreds(ctx context.Context, visitorID string) ([]webauthn.Credential, error) {
 	rows, err := m.db.QueryContext(ctx, "SELECT credential FROM visitor_passkeys WHERE visitor_id = ?", visitorID)
 	if err != nil {
@@ -72,6 +79,10 @@ func (m *Manager) visitorCreds(ctx context.Context, visitorID string) ([]webauth
 func (m *Manager) vPasskeyBegin(c *vctx) error {
 	if ae := c.locked(c.addressKey()); ae != nil {
 		return ae
+	}
+	// Anybody can start one, and each is remembered for some minutes.
+	if m.visitorTries.takeAll([]loginTry{{key: "visitor-start:" + signInNetwork(c.ip), max: 200}}, 5*time.Minute, 5*time.Minute) > 0 {
+		return &apiError{Status: 429, Code: "locked", Message: "Too many tries from your network. Try again in 5 minutes."}
 	}
 	w, rpID, ae := m.passkeyRP(c.r)
 	if ae != nil {
@@ -105,7 +116,7 @@ func (m *Manager) vPasskey(c *vctx) error {
 		return &apiError{Status: 401, Code: "expired", Message: "That took too long. Try again."}
 	}
 	denied := func(who, why string) error {
-		m.limiter.fail(c.addressKey(), visitorAttempts*4, visitorLock, visitorLock)
+		m.visitorTries.fail(c.addressKey(), visitorAttempts*4, visitorLock, visitorLock)
 		c.wrong()
 		c.audit("login", "denied", why, who, "")
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "This passkey is not known here. Use your password, or ask for a new link."}
@@ -170,7 +181,7 @@ func (c *vctx) beginKey(v *Visitor, creds []webauthn.Credential, purpose string)
 	if err != nil {
 		return err
 	}
-	return c.ok(map[string]any{"state": c.m.visitorKeyState.put(passkeyCeremony{data: *data, userID: purpose, rpID: rpID}), "publicKey": opts.Response})
+	return c.ok(map[string]any{"state": c.m.visitorKeyNew.put(passkeyCeremony{data: *data, userID: purpose, rpID: rpID}), "publicKey": opts.Response})
 }
 
 // finishKey checks the browser's answer and returns how to store the new passkey.
@@ -179,7 +190,7 @@ func (c *vctx) finishKey(v *Visitor, creds []webauthn.Credential, purpose, state
 	if ae != nil {
 		return nil, ae
 	}
-	cer, ok := c.m.visitorKeyState.take(state)
+	cer, ok := c.m.visitorKeyNew.take(state)
 	if !ok || cer.userID != purpose || cer.rpID != rpID {
 		return nil, errBad("That took too long. Start again.")
 	}
@@ -236,7 +247,7 @@ func (m *Manager) vPasskeyAdd(c *vctx) error {
 	if ae != nil {
 		return ae
 	}
-	if err := store(m.db); err != nil {
+	if err := c.change(func(tx *sql.Tx) error { return store(tx) }); err != nil {
 		return err
 	}
 	c.audit("passkey", "ok", "Passkey added", c.v.Username, c.v.ID)
@@ -256,12 +267,17 @@ func (m *Manager) vPasskeyDelete(c *vctx) error {
 			return errConflict("A second factor is required here. Turn on two-factor codes first.")
 		}
 	}
-	res, err := m.db.ExecContext(ctx, "DELETE FROM visitor_passkeys WHERE id = ? AND visitor_id = ?", c.r.PathValue("id"), c.v.ID)
-	if err != nil {
+	if err := c.change(func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM visitor_passkeys WHERE id = ? AND visitor_id = ?", c.r.PathValue("id"), c.v.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return errMissing
+		}
+		return nil
+	}); err != nil {
 		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return errMissing
 	}
 	c.audit("passkey", "ok", "Passkey removed", c.v.Username, c.v.ID)
 	return c.ok(map[string]bool{"ok": true})

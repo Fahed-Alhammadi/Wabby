@@ -23,8 +23,9 @@ import (
 // every request, so a changed group works at once. List and key are kept in the state folder,
 // so signed-in people stay signed in over a restart, also while the console is down.
 type visitorStore struct {
-	dir string
-	key []byte
+	setMu sync.Mutex
+	dir   string
+	key   []byte
 	// keyErr is why the key could not be stored, if it could not.
 	keyErr error
 
@@ -86,6 +87,9 @@ func (s *visitorStore) apply(l control.VisitorList) {
 
 // set takes a new list. It counts from now on even when it cannot be written to disk.
 func (s *visitorStore) set(l control.VisitorList) error {
+	// One after the other, or a slow disk could keep the older list.
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
 	s.apply(l)
 	return writeJSONAtomic(filepath.Join(s.dir, visitorsFile), l)
 }

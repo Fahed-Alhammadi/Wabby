@@ -429,6 +429,8 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		warnings = []string{}
 	}
 	warnings = append(warnings, openAppWarnings(snap)...)
+	warnings = append(warnings, m.nobodyWarnings(ctx, snap)...)
+	warnings = append(warnings, m.movedPageWarnings(ctx, snap)...)
 	for _, name := range consoleSites(snap) {
 		warnings = append(warnings, fmt.Sprintf("The website %s leads to this console, so the firewall of its security profile is off for it. The rest of the profile still applies.", name))
 	}
@@ -657,6 +659,9 @@ func (m *Manager) configRoutes() {
 		}
 		m.editMu.Lock()
 		defer m.editMu.Unlock()
+		if ae := m.keepsConsoleSites(c, d); ae != nil {
+			return ae
+		}
 		if err := m.restoreDraft(rctx, d); err != nil {
 			return err
 		}
@@ -710,6 +715,10 @@ func (m *Manager) configRoutes() {
 			return err
 		}
 		m.editMu.Lock()
+		if ae := m.keepsConsoleSites(c, d); ae != nil {
+			m.editMu.Unlock()
+			return ae
+		}
 		if ae := m.checkDump(d); ae != nil {
 			m.editMu.Unlock()
 			return errConflict("This revision can no longer be used as it is: %s", ae.Message)

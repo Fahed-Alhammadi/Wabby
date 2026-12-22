@@ -6,10 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +69,11 @@ func (p *passkeyCeremonies) put(c passkeyCeremony) string {
 			}
 		}
 		if len(p.m) > 5000 {
-			p.m = map[string]passkeyCeremony{}
+			// Still full: the oldest go, so that those who are in the middle of it can finish.
+			ids := slices.SortedFunc(maps.Keys(p.m), func(a, b string) int { return p.m[a].expires.Compare(p.m[b].expires) })
+			for _, id := range ids[:1000] {
+				delete(p.m, id)
+			}
 		}
 	}
 	c.expires = time.Now().Add(passkeyCeremonyTTL)

@@ -36,7 +36,7 @@ const (
 	maxSignInBody   = 32 << 10
 	visitorAttempts = 5
 	visitorLock     = 15 * time.Minute
-	maxEnded        = 100 // sessions of one visitor remembered one by one as ended
+	maxEnded        = 500 // sessions of one visitor remembered one by one as ended
 	freshLogin      = 10 * time.Minute
 	gateWait        = 3 * time.Second
 )
@@ -59,6 +59,7 @@ type vctx struct {
 	ip   string
 	v    *Visitor // nil: nobody is signed in
 	sess *visitorSession
+	keep int64 // a new session ends when the old one would have; 0: the usual time
 }
 
 func (c *vctx) ok(v any) error {
@@ -78,6 +79,24 @@ func (c *vctx) bind(v any) error {
 		return errBad("The request could not be read.")
 	}
 	return nil
+}
+
+// change runs a change of the visitor's own account. The request may have been open for a while,
+// so it first makes sure that the session still counts: after a sign-out everywhere, a new
+// password or a used link, nothing that was started before may be finished.
+func (c *vctx) change(do func(tx *sql.Tx) error) error {
+	ctx := c.r.Context()
+	return c.m.tx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM visitor_sessions s JOIN visitors v ON v.id = s.visitor_id
+			WHERE s.id = ? AND v.id = ? AND v.not_before = ? AND v.disabled = 0`, c.sess.ID, c.v.ID, c.v.notBefore).Scan(&n); err != nil {
+			return err
+		}
+		if n != 1 {
+			return &apiError{Status: 401, Code: "unauthorized", Message: "You were signed out in the meantime. Sign in again."}
+		}
+		return do(tx)
+	})
 }
 
 func (c *vctx) audit(action, result, detail string, who string, id string) {
@@ -242,15 +261,14 @@ func (m *Manager) visitorOf(r *http.Request) (*visitorSession, *Visitor) {
 // session that was in this browser before ends.
 func (c *vctx) startSession(v *Visitor, full bool, how string) error {
 	ctx, m := c.r.Context(), c.m
-	if c.sess != nil {
-		if err := m.endSession(ctx, c.sess); err != nil {
-			return err
-		}
+	since := func() (at int64, err error) {
+		err = m.db.QueryRowContext(ctx, "SELECT not_before FROM visitors WHERE id = ? AND disabled = 0", v.ID).Scan(&at)
+		return at, err
 	}
 	// Never before the moment from which sign-ins count, even when both fall in one millisecond
 	// or the clock was set back.
-	var notBefore int64
-	if err := m.db.QueryRowContext(ctx, "SELECT not_before FROM visitors WHERE id = ? AND disabled = 0", v.ID).Scan(&notBefore); err != nil {
+	notBefore, err := since()
+	if err != nil {
 		return errForbidden("This account cannot sign in.")
 	}
 	if notBefore != v.notBefore {
@@ -258,10 +276,20 @@ func (c *vctx) startSession(v *Visitor, full bool, how string) error {
 		// what it was checked against stopped being true.
 		return errConflict("Your account was changed a moment ago. Sign in again.")
 	}
+	if c.sess != nil {
+		if err := m.endSession(ctx, c.sess); err != nil {
+			return err
+		}
+		if notBefore, err = since(); err != nil {
+			return errForbidden("This account cannot sign in.")
+		}
+	}
 	at := max(time.Now().UnixMilli(), notBefore)
 	life := time.Duration(m.settings(ctx).SignIn.SessionHours) * time.Hour
 	if !full {
 		life = pendingLogin
+	} else if c.keep > 0 {
+		life = max(0, min(life, time.Duration(c.keep-at)*time.Millisecond))
 	}
 	token := randomToken(32)
 	s := &visitorSession{ID: randomToken(12), Visitor: v.ID, CSRF: randomToken(24), Full: full, At: at, Ends: at + life.Milliseconds()}
@@ -273,6 +301,7 @@ func (c *vctx) startSession(v *Visitor, full bool, how string) error {
 		SameSite: http.SameSiteLaxMode, MaxAge: int(life.Seconds())})
 	c.sess, c.v = s, v
 	if full {
+		m.db.ExecContext(ctx, "INSERT OR REPLACE INTO visitor_places (visitor_id, network, seen_at) VALUES (?, ?, ?)", v.ID, signInNetwork(c.ip), at)
 		m.db.ExecContext(ctx, "UPDATE visitors SET last_login_at = ? WHERE id = ?", now(), v.ID)
 		c.audit("login", "ok", "Signed in ("+how+")", v.Username, v.ID)
 	}
@@ -344,7 +373,7 @@ func (c *vctx) hash(password string) (string, *apiError) {
 
 // take counts a try against its limits before anything is checked.
 func (c *vctx) take(tries []loginTry) *apiError {
-	d := c.m.limiter.takeAll(tries, visitorLock, visitorLock)
+	d := c.m.visitorTries.takeAll(tries, visitorLock, visitorLock)
 	if d == 0 {
 		return nil
 	}
@@ -352,21 +381,11 @@ func (c *vctx) take(tries []loginTry) *apiError {
 	return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many wrong tries. Try again in %d minutes.", int(d.Minutes())+1)}
 }
 
-// knows says whether the visitor is signed in, or was lately, from the address of this request.
+// knows says whether the visitor signed in from the address of this request in the last months.
 func (c *vctx) knows(v *Visitor) bool {
-	rows, err := c.m.db.QueryContext(c.r.Context(), "SELECT DISTINCT ip FROM visitor_sessions WHERE visitor_id = ? AND full = 1", v.ID)
-	if err != nil {
-		return false
-	}
-	defer rows.Close()
-	here := signInNetwork(c.ip)
-	for rows.Next() {
-		var ip string
-		if rows.Scan(&ip) == nil && here != "" && signInNetwork(ip) == here {
-			return true
-		}
-	}
-	return false
+	var n int
+	c.m.db.QueryRowContext(c.r.Context(), "SELECT COUNT(*) FROM visitor_places WHERE visitor_id = ? AND network = ?", v.ID, signInNetwork(c.ip)).Scan(&n)
+	return n > 0
 }
 
 func (c *vctx) done() error {
@@ -427,8 +446,16 @@ func (m *Manager) vContinue(c *vctx) error {
 func (m *Manager) vState(c *vctx) error {
 	ctx := c.r.Context()
 	out := map[string]any{"app": nil, "me": nil, "minPassword": minPasswordLen}
-	if s := m.signInMap(ctx).site(c.r.URL.Query().Get("app")); s != nil {
-		out["app"] = map[string]string{"name": s.name, "host": c.r.URL.Query().Get("app")}
+	if host := c.r.URL.Query().Get("app"); host != "" {
+		if s := m.signInMap(ctx).site(host); s != nil {
+			app := map[string]any{"name": s.name, "host": host, "url": "https://" + host + m.httpsPort() + "/"}
+			if c.v != nil && c.sess.Full { // refused at a part of it, but not everywhere
+				if start, ok := s.start(c.v); ok {
+					app["open"] = "https://" + host + m.httpsPort() + start
+				}
+			}
+			out["app"] = app
+		}
 	}
 	if c.v != nil {
 		out["csrf"] = c.sess.CSRF
@@ -445,7 +472,7 @@ func (m *Manager) vState(c *vctx) error {
 
 func (c *vctx) locked(keys ...string) *apiError {
 	for _, k := range keys {
-		if d := c.m.limiter.blocked(k); d > 0 {
+		if d := c.m.visitorTries.blocked(k); d > 0 {
 			c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
 			return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many wrong tries. Try again in %d minutes.", int(d.Minutes())+1)}
 		}
@@ -462,6 +489,9 @@ func (m *Manager) vPassword(c *vctx) error {
 	}
 	ctx := c.r.Context()
 	name := strings.ToLower(strings.TrimSpace(in.Username))
+	if !validUsername(name) { // nobody has it; it must not stay in memory either
+		name = sha256hex(name)
+	}
 	v, err := m.visitorBy(ctx, "username", name)
 	hash := noSuchUserHash
 	if err == nil && !v.Disabled && v.passwordHash != "" {
@@ -478,7 +508,7 @@ func (m *Manager) vPassword(c *vctx) error {
 	}
 	right, ae := c.matches(hash, in.Password)
 	if ae != nil {
-		m.limiter.giveBackAll(tries)
+		m.visitorTries.giveBackAll(tries)
 		return ae
 	}
 	if !right || hash == noSuchUserHash {
@@ -486,8 +516,8 @@ func (m *Manager) vPassword(c *vctx) error {
 		c.audit("login", "denied", "Wrong username or password", truncate(in.Username, 64), "")
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
 	}
-	m.limiter.giveBackAll(tries)
-	m.limiter.reset(tries[1].key)
+	m.visitorTries.giveBackAll(tries)
+	m.visitorTries.reset(tries[1].key)
 	if v.TOTPEnabled {
 		if err := c.startSession(v, false, ""); err != nil {
 			return err
@@ -497,7 +527,7 @@ func (m *Manager) vPassword(c *vctx) error {
 	if m.settings(ctx).SignIn.RequireSecondFactor {
 		c.audit("login", "denied", "The password is right, but a second factor is required and there is none", v.Username, v.ID)
 		msg := "Your account needs a second factor now. Ask for a new link to set it up."
-		if v.Passkeys > 0 {
+		if m.usableKeys(ctx, v) > 0 {
 			msg = "A password alone is not enough here. Sign in with your passkey."
 		}
 		return &apiError{Status: 403, Code: "needs_link", Message: msg}
@@ -526,7 +556,7 @@ func (m *Manager) vCode(c *vctx) error {
 		c.audit("login", "denied", "Wrong two-factor code", c.v.Username, c.v.ID)
 		return &apiError{Status: 401, Code: "bad_code", Message: "That code is not correct."}
 	}
-	m.limiter.reset(key)
+	m.visitorTries.reset(key)
 	if err := c.startSession(c.v, true, how); err != nil {
 		return err
 	}
@@ -607,7 +637,7 @@ func (c *vctx) invited(token string) (*Visitor, string, *apiError) {
 			return v, secret, nil
 		}
 	}
-	m.limiter.fail(c.addressKey(), visitorAttempts*4, visitorLock, visitorLock)
+	m.visitorTries.fail(c.addressKey(), visitorAttempts*4, visitorLock, visitorLock)
 	c.wrong()
 	return nil, "", &apiError{Status: 410, Code: "link_over", Message: "This link was used already or is too old. Ask for a new one."}
 }
@@ -667,7 +697,7 @@ func (m *Manager) useInvite(ctx context.Context, token string, v *Visitor, set f
 		if n, _ := res.RowsAffected(); n != 1 {
 			return &apiError{Status: 410, Code: "link_over", Message: "This link was used already or is too old. Ask for a new one."}
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE visitors SET password_hash = '', totp_secret = '', totp_enabled = 0, recovery_codes = '[]' WHERE id = ?", v.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE visitors SET password_hash = '', totp_secret = '', totp_next = '', totp_enabled = 0, recovery_codes = '[]' WHERE id = ?", v.ID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM visitor_passkeys WHERE visitor_id = ?", v.ID); err != nil {
@@ -737,12 +767,13 @@ func (m *Manager) vMe(c *vctx) error {
 	apps := []map[string]string{}
 	for i := range page.sites {
 		s := &page.sites[i]
-		if !s.opens(c.v) {
+		start, ok := s.start(c.v)
+		if !ok {
 			continue
 		}
 		for _, d := range s.domains {
 			if !strings.HasPrefix(d, "*") {
-				apps = append(apps, map[string]string{"name": s.name, "host": d, "url": "https://" + d + m.httpsPort() + "/"})
+				apps = append(apps, map[string]string{"name": s.name, "host": d, "url": "https://" + d + m.httpsPort() + start})
 				break
 			}
 		}
@@ -769,7 +800,7 @@ func (m *Manager) vMe(c *vctx) error {
 		}
 		sessions = append(sessions, map[string]any{"id": id, "signedInAt": at, "lastSeen": seen, "ip": ip, "userAgent": ua, "current": id == c.sess.ID})
 	}
-	return c.ok(map[string]any{"username": c.v.Username, "name": c.v.Name, "csrf": c.sess.CSRF, "hasPassword": c.v.HasPassword, "totpEnabled": c.v.TOTPEnabled,
+	return c.ok(map[string]any{"username": c.v.Username, "name": c.v.Name, "csrf": c.sess.CSRF, "hasPassword": c.v.HasPassword, "totpEnabled": c.v.TOTPEnabled, "recoveryLeft": len(c.v.recoveryCodes),
 		"apps": apps, "passkeys": keys, "sessions": sessions, "minPassword": minPasswordLen,
 		"needsSecondFactor": m.settings(ctx).SignIn.RequireSecondFactor && !c.v.secondFactor()})
 }
@@ -781,17 +812,19 @@ func (c *vctx) confirm(password string) *apiError {
 		return c.fresh()
 	}
 	key := "visitor-confirm:" + c.v.ID
-	if ae := c.take([]loginTry{{key: key, max: visitorAttempts}}); ae != nil {
+	tries := []loginTry{{key: key, max: visitorAttempts}}
+	if ae := c.take(tries); ae != nil {
 		return ae
 	}
 	right, ae := c.matches(c.v.passwordHash, password)
 	if ae != nil {
+		c.m.visitorTries.giveBackAll(tries)
 		return ae
 	}
 	if !right {
 		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
 	}
-	c.m.limiter.reset(key)
+	c.m.visitorTries.reset(key)
 	return nil
 }
 
@@ -819,7 +852,7 @@ func (m *Manager) vChangePassword(c *vctx) error {
 		return ae
 	}
 	// Whoever knew the old password is signed out everywhere. This browser gets a new session.
-	err := m.tx(ctx, func(tx *sql.Tx) error {
+	err := c.change(func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE visitors SET password_hash = ? WHERE id = ?", hash, c.v.ID); err != nil {
 			return err
 		}
@@ -830,6 +863,9 @@ func (m *Manager) vChangePassword(c *vctx) error {
 	}
 	m.visitorsChanged(ctx)
 	c.audit("password", "ok", "Password changed", c.v.Username, c.v.ID)
+	if m.settings(ctx).SignIn.RequireSecondFactor && !c.v.secondFactor() {
+		c.keep = c.sess.Ends // a new password is no second factor: the time they had left stays
+	}
 	c.sess = nil
 	if c.v, err = m.visitorBy(ctx, "id", c.v.ID); err != nil {
 		return err
@@ -840,13 +876,12 @@ func (m *Manager) vChangePassword(c *vctx) error {
 	return c.done()
 }
 
+// vCodesSetup starts codes, or moves them to another phone when they are on already. The codes
+// in use keep working until the new ones are confirmed.
 func (m *Manager) vCodesSetup(c *vctx) error {
-	var in struct{ Password string }
+	var in struct{ Password, Code string }
 	if err := c.bind(&in); err != nil {
 		return err
-	}
-	if c.v.TOTPEnabled {
-		return errConflict("Two-factor codes are on already.")
 	}
 	if !c.v.HasPassword {
 		return errConflict("You sign in with a passkey, which needs no code.")
@@ -854,8 +889,21 @@ func (m *Manager) vCodesSetup(c *vctx) error {
 	if ae := c.confirm(in.Password); ae != nil {
 		return ae
 	}
+	if c.v.TOTPEnabled {
+		key := "visitor-code:" + c.v.ID
+		if ae := c.take([]loginTry{{key: key, max: visitorAttempts}}); ae != nil {
+			return ae
+		}
+		if _, ok := m.visitorCode(c.r.Context(), c.v, in.Code); !ok {
+			return errInvalid([]fieldError{{"code", "That code is not correct. Use one of the phone you have now, or a recovery code."}}, "That code is not correct. Use one of the phone you have now, or a recovery code.")
+		}
+		m.visitorTries.reset(key)
+	}
 	secret, uri := newTOTP(m.signInMap(c.r.Context()).host, c.v.Username)
-	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE visitors SET totp_secret = ? WHERE id = ? AND totp_enabled = 0", m.seal(secret), c.v.ID); err != nil {
+	if err := c.change(func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(c.r.Context(), "UPDATE visitors SET totp_next = ? WHERE id = ?", m.seal(secret), c.v.ID)
+		return err
+	}); err != nil {
 		return err
 	}
 	return c.ok(map[string]string{"secret": secret, "uri": uri})
@@ -866,18 +914,36 @@ func (m *Manager) vCodesEnable(c *vctx) error {
 	if err := c.bind(&in); err != nil {
 		return err
 	}
-	secret, _ := m.unseal(c.v.totpSecret)
-	if c.v.TOTPEnabled || secret == "" {
+	ctx := c.r.Context()
+	var next string
+	if err := m.db.QueryRowContext(ctx, "SELECT totp_next FROM visitors WHERE id = ?", c.v.ID).Scan(&next); err != nil {
+		return err
+	}
+	secret, _ := m.unseal(next)
+	if next == "" || secret == "" {
 		return errConflict("Start the setup first.")
 	}
 	if !totpValid(secret, strings.ReplaceAll(in.Code, " ", "")) {
 		return errInvalid([]fieldError{{"code", "That code is not correct. Check the clock of your phone."}}, "That code is not correct. Check the clock of your phone.")
 	}
 	codes, hashes := newRecoveryCodes()
-	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE visitors SET totp_enabled = 1, recovery_codes = ? WHERE id = ?", mustJSON(hashes), c.v.ID); err != nil {
+	if err := c.change(func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE visitors SET totp_enabled = 1, totp_secret = totp_next, totp_next = '', recovery_codes = ? WHERE id = ? AND totp_next = ?", mustJSON(hashes), c.v.ID, next)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return errConflict("Start the setup again.")
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	c.audit("codes", "ok", "Two-factor codes turned on", c.v.Username, c.v.ID)
+	detail := "Two-factor codes turned on"
+	if c.v.TOTPEnabled {
+		detail = "Two-factor codes moved to another phone"
+	}
+	c.audit("codes", "ok", detail, c.v.Username, c.v.ID)
 	return c.ok(map[string]any{"recoveryCodes": codes})
 }
 
@@ -886,13 +952,16 @@ func (m *Manager) vCodesOff(c *vctx) error {
 	if err := c.bind(&in); err != nil {
 		return err
 	}
-	if m.settings(c.r.Context()).SignIn.RequireSecondFactor && c.v.Passkeys == 0 {
+	if m.settings(c.r.Context()).SignIn.RequireSecondFactor && m.usableKeys(c.r.Context(), c.v) == 0 {
 		return errConflict("A second factor is required here. Add a passkey first.")
 	}
 	if ae := c.confirm(in.Password); ae != nil {
 		return ae
 	}
-	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE visitors SET totp_enabled = 0, totp_secret = '', recovery_codes = '[]' WHERE id = ?", c.v.ID); err != nil {
+	if err := c.change(func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(c.r.Context(), "UPDATE visitors SET totp_enabled = 0, totp_secret = '', totp_next = '', recovery_codes = '[]' WHERE id = ?", c.v.ID)
+		return err
+	}); err != nil {
 		return err
 	}
 	c.audit("codes", "ok", "Two-factor codes turned off", c.v.Username, c.v.ID)

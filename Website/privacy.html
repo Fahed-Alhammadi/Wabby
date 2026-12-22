@@ -30,6 +30,7 @@
   <p>Everything stays in the Docker volumes on your server:</p>
   <ul>
     <li>Your configuration, user accounts (passwords as Argon2id hashes) and the audit log.</li>
+    <li>If you use the sign-in page for visitors: their username, name and email as you enter them, passwords as Argon2id hashes, passkeys (the public part), and for each sign-in the time, address and browser name. The apps behind it are told the username, name, email and groups. Browsers get cookies only for signing in.</li>
     <li>Certificates and their private keys, and tokens you enter for DNS or notifications, encrypted with a key Wabby creates on your server.</li>
     <li>Access logs and security events of your websites. They contain the address of each visitor, the path requested, the browser name and the referring page. Query strings, cookies and authorization headers are never stored.</li>
     <li>Traffic statistics, kept as totals. Visitor counts are estimates kept as a compact sketch, not as a list of addresses.</li>

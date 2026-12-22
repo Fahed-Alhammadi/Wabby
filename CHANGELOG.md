@@ -12,6 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.3.0 (2026-12-22)
+
 **One sign-in for all your apps: Wabby has a sign-in page of its own, with passkeys, two-factor codes and groups.**
 
 **Before you update:** nothing to do, and nothing changes until you set the page up. Older versions of Wabby cannot open the

@@ -23,7 +23,7 @@ COPY legal.go LICENSE NOTICE CHANGELOG.md ./
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/internal/manager/webui/dist ./internal/manager/webui/dist
-ARG VERSION=1.2.1
+ARG VERSION=1.3.0
 ARG BUILD=dev
 # Set by BuildKit to the platform being built (linux/amd64 or linux/arm64).
 ARG TARGETOS TARGETARCH

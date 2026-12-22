@@ -466,6 +466,8 @@ type AutoBan struct {
 	Threshold int `json:"threshold"`
 	WindowSec int `json:"windowSec"`
 	BanSec    int `json:"banSec"`
+	// Escalate makes every new ban of an address twice as long as the one before.
+	Escalate bool `json:"escalate,omitempty"`
 }
 
 // AccessPolicy protects a site or route with a sign-in.

@@ -175,7 +175,7 @@ export type Profile = {
   bots: { mode: string; blockAiCrawlers: boolean; blockScanners: boolean; blockEmptyUa: boolean; deny?: string[]; allow?: string[] }
   geo: { mode: string; countries?: string[]; unknown?: string }
   headers: { contentTypeOptions: boolean; referrerPolicy?: string; frameOptions?: string; csp?: string; cspReportOnly?: boolean; permissionsPolicy?: string; cors?: { allowOrigins: string[]; allowMethods?: string[]; allowHeaders?: string[]; allowCredentials?: boolean; maxAgeSec?: number } | null }
-  autoBan?: { threshold: number; windowSec: number; banSec: number } | null
+  autoBan?: { threshold: number; windowSec: number; banSec: number; escalate?: boolean } | null
   responses?: { hideServer: boolean; hideErrors: boolean; inspect?: string; inspectLimitBytes?: number }
   customRules?: CustomRule[]
 }

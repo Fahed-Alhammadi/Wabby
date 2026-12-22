@@ -127,12 +127,15 @@ export function ProfileSection({ section, value: p, set }: { section: Section; v
             </>
           ) : null}
         </div>
-        <Toggle label="Ban addresses that keep getting blocked" hint="An address that is refused again and again is shut out completely for a while." checked={!!p.autoBan} onChange={(v) => set({ autoBan: v ? { threshold: 20, windowSec: 60, banSec: 600 } : null })} />
+        <Toggle label="Ban addresses that keep getting blocked" hint="An address that is refused again and again is shut out completely for a while." checked={!!p.autoBan} onChange={(v) => set({ autoBan: v ? { threshold: 20, windowSec: 60, banSec: 600, escalate: true } : null })} />
         {p.autoBan ? (
           <div className="ml-12 grid gap-4 sm:grid-cols-3">
             <NumberField label="After blocked requests" min={2} value={p.autoBan.threshold} onChange={(v) => set({ autoBan: { ...p.autoBan!, threshold: v } })} />
             <NumberField label="Within" suffix="s" min={1} value={p.autoBan.windowSec} onChange={(v) => set({ autoBan: { ...p.autoBan!, windowSec: v } })} />
             <NumberField label="Ban for" suffix="min" min={1} value={Math.round(p.autoBan.banSec / 60)} onChange={(v) => set({ autoBan: { ...p.autoBan!, banSec: v * 60 } })} />
+            <div className="sm:col-span-3">
+              <Toggle label="Longer for repeat offenders" hint="Every new ban lasts twice as long as the one before, up to 30 days. Forgotten after 30 quiet days." checked={!!p.autoBan.escalate} onChange={(v) => set({ autoBan: { ...p.autoBan!, escalate: v || undefined } })} />
+            </div>
           </div>
         ) : null}
       </div>

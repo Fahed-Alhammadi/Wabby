@@ -46,7 +46,16 @@ type banList struct {
 	mu       sync.Mutex
 	bans     map[netip.Prefix]time.Time
 	offences map[netip.Prefix]*offence
-	changes  uint64 // counts bans added or lifted, so they are saved soon after
+	history  map[netip.Prefix]banHistory
+	changes  uint64           // counts bans added or lifted, so they are saved soon after
+	now      func() time.Time // time.Now, except in tests
+}
+
+// banHistory is how often an address was banned by a profile with longer bans for repeat
+// offenders, and when the last of those bans ends. It is forgotten banMemory after that.
+type banHistory struct {
+	count int
+	until time.Time
 }
 
 type offence struct {
@@ -54,10 +63,15 @@ type offence struct {
 	start time.Time
 }
 
-const banListMax = 100_000
+const (
+	banListMax = 100_000
+	maxBan     = 30 * 24 * time.Hour // the longest a ban grows
+	banMemory  = 30 * 24 * time.Hour
+)
 
 func newBanList() *banList {
-	return &banList{bans: map[netip.Prefix]time.Time{}, offences: map[netip.Prefix]*offence{}}
+	return &banList{bans: map[netip.Prefix]time.Time{}, offences: map[netip.Prefix]*offence{},
+		history: map[netip.Prefix]banHistory{}, now: time.Now}
 }
 
 func (b *banList) banned(ip netip.Addr) bool {
@@ -68,7 +82,7 @@ func (b *banList) banned(ip netip.Addr) bool {
 	if !ok {
 		return false
 	}
-	if time.Now().After(until) {
+	if b.now().After(until) {
 		delete(b.bans, key)
 		return false
 	}
@@ -78,7 +92,7 @@ func (b *banList) banned(ip netip.Addr) bool {
 // offence records one blocked request. When it causes a ban, it returns how long that lasts.
 func (b *banList) offence(ip netip.Addr, cfg *config.AutoBan) time.Duration {
 	key := banKey(ip)
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.offences[key]
@@ -112,13 +126,41 @@ func (b *banList) offence(ip netip.Addr, cfg *config.AutoBan) time.Duration {
 		}
 	}
 	length := time.Duration(cfg.BanSec) * time.Second
+	if cfg.Escalate {
+		length = b.escalate(key, now, length)
+	}
 	b.bans[key] = now.Add(length)
 	b.changes++
 	return length
 }
 
+// escalate doubles the length once for every earlier ban and remembers this one. b.mu is held.
+func (b *banList) escalate(key netip.Prefix, now time.Time, length time.Duration) time.Duration {
+	h, known := b.history[key]
+	if h.forgotten(now) {
+		h = banHistory{}
+	}
+	for i := 0; i < h.count && length < maxBan; i++ {
+		length = min(2*length, maxBan)
+	}
+	if !known && len(b.history) >= banListMax {
+		for k, old := range b.history {
+			if old.forgotten(now) {
+				delete(b.history, k)
+			}
+		}
+		if len(b.history) >= banListMax {
+			return length
+		}
+	}
+	b.history[key] = banHistory{h.count + 1, now.Add(length)}
+	return length
+}
+
+func (h banHistory) forgotten(now time.Time) bool { return now.After(h.until.Add(banMemory)) }
+
 func (b *banList) count() int {
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := 0
@@ -131,7 +173,7 @@ func (b *banList) count() int {
 }
 
 func (b *banList) list() []control.Ban {
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := []control.Ban{}
@@ -143,12 +185,13 @@ func (b *banList) list() []control.Ban {
 	return out
 }
 
-// unban lifts the ban that covers this address.
+// unban lifts the ban that covers this address and forgets its earlier ones.
 func (b *banList) unban(ip netip.Addr) {
 	key := banKey(ip)
 	b.mu.Lock()
 	delete(b.bans, key)
 	delete(b.offences, key)
+	delete(b.history, key)
 	b.changes++
 	b.mu.Unlock()
 }

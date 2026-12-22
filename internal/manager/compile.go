@@ -946,14 +946,14 @@ func (m *Manager) seed(ctx context.Context) error {
 	balanced := base("balanced", "Balanced", "block", 1)
 	balanced.Bots.Mode = "block"
 	balanced.RateLimits = []config.RateLimit{{ID: "per-ip", Name: "Per visitor", Key: "ip", Requests: 600, WindowSec: 60, Burst: 200, Action: "reject"}}
-	balanced.AutoBan = &config.AutoBan{Threshold: 30, WindowSec: 600, BanSec: 3600}
+	balanced.AutoBan = &config.AutoBan{Threshold: 30, WindowSec: 600, BanSec: 3600, Escalate: true}
 	strict := base("strict", "Strict", "block", 2)
 	strict.WAF.OversizeAction = "reject"
 	strict.Bots = config.BotPolicy{Mode: "block", BlockScanners: true, BlockAICrawlers: true, BlockEmptyUA: true}
 	strict.RateLimits = []config.RateLimit{{ID: "per-ip", Name: "Per visitor", Key: "ip", Requests: 240, WindowSec: 60, Burst: 80, Action: "reject"}}
 	strict.MaxConnsPerIP = 50
 	strict.Headers.FrameOptions = "SAMEORIGIN"
-	strict.AutoBan = &config.AutoBan{Threshold: 10, WindowSec: 600, BanSec: 86400}
+	strict.AutoBan = &config.AutoBan{Threshold: 10, WindowSec: 600, BanSec: 86400, Escalate: true}
 	strict.Responses = config.ResponsePolicy{HideServer: true, HideErrors: true}
 	t := now()
 	for _, p := range []config.SecurityProfile{monitor, balanced, strict} {

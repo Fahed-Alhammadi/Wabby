@@ -139,3 +139,99 @@ func TestWrongPasswordsLeadToABan(t *testing.T) {
 	times(6, get, "wrong", 401)
 	times(1, get, right, 200)
 }
+
+// banAgain lets the current ban end, moves the clock on and earns the next ban.
+func banAgain(b *banList, clock *time.Time, wait time.Duration, cfg *config.AutoBan) time.Duration {
+	*clock = clock.Add(wait)
+	return b.offence(netip.MustParseAddr("198.51.100.9"), cfg)
+}
+
+func clockedBans() (*banList, *time.Time) {
+	b, clock := newBanList(), time.Now()
+	b.now = func() time.Time { return clock }
+	return b, &clock
+}
+
+func TestRepeatedBansGetLonger(t *testing.T) {
+	cfg := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 3600, Escalate: true}
+	b, clock := clockedBans()
+	last := time.Duration(0)
+	for i, want := range []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour} {
+		if last = banAgain(b, clock, last+time.Second, cfg); last != want {
+			t.Fatalf("ban %d: %v, want %v", i+1, last, want)
+		}
+	}
+	for i := 0; i < 70; i++ { // enough to overflow a plain shift
+		last = banAgain(b, clock, last+time.Second, cfg)
+	}
+	if last != 720*time.Hour {
+		t.Errorf("the longest ban is %v, want 30 days", last)
+	}
+
+	// Forgotten 30 days after the last ban ended, not before.
+	for wait, want := range map[time.Duration]time.Duration{29 * 24 * time.Hour: 2 * time.Hour, 30*24*time.Hour + time.Second: time.Hour} {
+		b, clock := clockedBans()
+		first := banAgain(b, clock, 0, cfg)
+		if got := banAgain(b, clock, first+wait, cfg); got != want {
+			t.Errorf("after %v: %v, want %v", wait, got, want)
+		}
+	}
+}
+
+func TestBanLengthWithoutEscalationAndBeyondTheCap(t *testing.T) {
+	b, clock := clockedBans()
+	plain := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 3600}
+	for i := 0; i < 3; i++ {
+		if d := banAgain(b, clock, 2*time.Hour, plain); d != time.Hour {
+			t.Errorf("without escalation: %v", d)
+		}
+	}
+	if len(b.history) != 0 {
+		t.Error("a profile without escalation keeps no history")
+	}
+	long := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 60 * 86400, Escalate: true}
+	for i := 0; i < 2; i++ {
+		if d := banAgain(b, clock, 61*24*time.Hour, long); d != 60*24*time.Hour {
+			t.Errorf("a ban is never shorter than the profile says: %v", d)
+		}
+	}
+}
+
+func TestBanHistoryIsClearedByHandAndBounded(t *testing.T) {
+	cfg := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 3600, Escalate: true}
+	b, clock := clockedBans()
+	banAgain(b, clock, 0, cfg)
+	banAgain(b, clock, 2*time.Hour, cfg)
+	b.unban(netip.MustParseAddr("198.51.100.9"))
+	if d := banAgain(b, clock, time.Second, cfg); d != time.Hour {
+		t.Errorf("after lifting by hand: %v", d)
+	}
+
+	b, clock = clockedBans()
+	for i := 0; i < banListMax; i++ {
+		b.history[netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), 32)] = banHistory{1, *clock}
+	}
+	if d := banAgain(b, clock, time.Second, cfg); d != time.Hour || len(b.history) > banListMax {
+		t.Errorf("full history: ban %v, %d entries", d, len(b.history))
+	}
+}
+
+func TestBanHistorySurvivesARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), bansFile)
+	cfg := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 3600, Escalate: true}
+	b, clock := clockedBans()
+	banAgain(b, clock, 0, cfg)
+	banAgain(b, clock, 2*time.Hour, cfg)
+	*clock = clock.Add(3 * time.Hour) // the second ban, two hours long, is over
+	if err := b.save(path); err != nil {
+		t.Fatal(err)
+	}
+	again := newBanList()
+	again.now = b.now
+	if n := again.load(path); n != 0 {
+		t.Errorf("%d active bans, want 0", n)
+	}
+	if d := banAgain(again, clock, 0, cfg); d != 4*time.Hour {
+		t.Errorf("the third ban after a restart: %v, want 4h", d)
+	}
+}

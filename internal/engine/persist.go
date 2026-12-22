@@ -67,6 +67,9 @@ func (s *stats) load(path string) int {
 type savedBan struct {
 	IP    string    `json:"ip"`
 	Until time.Time `json:"until"`
+	// Count is how often the address was banned, for longer bans. An entry whose ban is over
+	// is kept for its count only.
+	Count int `json:"count,omitempty"`
 }
 
 // changed reports the change counter, to tell whether the bans need saving.
@@ -77,35 +80,46 @@ func (b *banList) changed() uint64 {
 }
 
 func (b *banList) save(path string) error {
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	list := make([]savedBan, 0, len(b.bans))
 	for key, until := range b.bans {
 		if until.After(now) {
-			list = append(list, savedBan{banLabel(key), until})
+			list = append(list, savedBan{banLabel(key), until, b.history[key].count})
+		}
+	}
+	for key, h := range b.history {
+		if until, ok := b.bans[key]; (!ok || !until.After(now)) && !h.forgotten(now) {
+			list = append(list, savedBan{banLabel(key), h.until, h.count})
 		}
 	}
 	b.mu.Unlock()
 	return writeJSONAtomic(path, list)
 }
 
-// load brings back the bans that have not ended yet.
+// load brings back the bans that have not ended yet, and says how many, and the history of
+// earlier ones.
 func (b *banList) load(path string) int {
 	var list []savedBan
 	if err := readJSON(path, &list); err != nil {
 		return 0
 	}
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := 0
 	for _, s := range list {
 		key, err := parseBan(s.IP)
-		if err != nil || !s.Until.After(now) || len(b.bans) >= banListMax {
+		if err != nil {
 			continue
 		}
-		b.bans[key] = s.Until
-		n++
+		if h := (banHistory{s.Count, s.Until}); s.Count > 0 && !h.forgotten(now) && len(b.history) < banListMax {
+			b.history[key] = h
+		}
+		if s.Until.After(now) && len(b.bans) < banListMax {
+			b.bans[key] = s.Until
+			n++
+		}
 	}
 	return n
 }

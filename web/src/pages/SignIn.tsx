@@ -18,13 +18,19 @@ import { GroupsDialog, howTheySignIn, usePersonActions, useVisitorForm } from '.
 // Who can open what, on one page: the websites on one side, the people on the other. Policies are
 // found or made by the server, so nobody meets that word here unless they want more than this.
 
-type Access = { protected: boolean; everyone?: boolean; groups?: string[]; visitors?: string[]; openPaths?: string[] }
+type Access = { version?: number; protected: boolean; everyone?: boolean; groups?: string[]; visitors?: string[]; openPaths?: string[] }
 
 const colours = ['#0f766e', '#a16207', '#be185d', '#4d7c0f', '#0369a1', '#7c3aed', '#b91c1c', '#4338ca']
 function Tile({ name }: { name: string }) {
   let n = 0
   for (const c of name) n = (n * 31 + (c.codePointAt(0) ?? 0)) % 9973
   return <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] font-bold text-white" style={{ background: colours[n % 8] }}>{[...name][0]?.toUpperCase() ?? '?'}</span>
+}
+
+/** Whether the routes of a website decide who can open it, whatever is chosen for the website. */
+const ownRules = (s: Site) => {
+  const root = s.routes.find((r) => r.match.pathType === 'prefix' && r.match.path === '/')
+  return root ? !!root.accessPolicyId : s.routes.length > 0 && s.routes.every((r) => r.accessPolicyId)
 }
 
 /** Apps whose phone apps and helpers use /api with a key of their own. */
@@ -83,7 +89,7 @@ function Apps() {
         {(all) => {
           const rows = all.filter((s) => s.data.enabled && s.data.type !== 'signin').sort((a, b) => a.name.localeCompare(b.name))
           const shown = rows.filter((s) => `${s.name} ${s.data.domains.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))
-          const closed = rows.filter((s) => s.data.accessPolicyId).length
+          const closed = rows.filter((s) => s.data.accessPolicyId && !ownRules(s.data)).length
           if (!rows.length) return <p className="px-5 py-8 text-center text-muted">There is no website yet. <Link className="text-primary-ink hover:underline" to="/sites/new">Add one</Link></p>
           return (
             <>
@@ -110,9 +116,9 @@ function App({ site, policy }: { site: Res<Site>; policy?: Res<AccessPolicy> }) 
   const [choosing, setChoosing] = useState(false)
   const now: SignInPolicy | null = policy?.data.type === 'signin' ? policy.data.signIn ?? {} : null
   const save = useMutation({
-    mutationFn: (a: Access) => put(`/signin-page/apps/${site.id}`, a),
+    mutationFn: (a: Access) => put(`/signin-page/apps/${site.id}`, { ...a, version: site.version }),
     onSuccess: () => (setChoosing(false), invalidateConfig(qc), toast('Saved. Publish to make it live.')),
-    onError: (e) => { if (!choosing) toast(errText(e), 'bad') },
+    onError: (e) => { if (!choosing) (toast(errText(e), 'bad'), invalidateConfig(qc)) },
   })
   const members = (id: string) => people.filter((v) => v.groups.includes(id)).map((v) => v.name || v.username).join(', ')
   const names = now ? [...(now.groups ?? []).map((id) => groups.find((g) => g.id === id)?.name ?? '?'), ...(now.visitors ?? []).map((id) => { const v = people.find((v) => v.id === id); return v ? v.name || v.username : '?' })] : []
@@ -127,6 +133,7 @@ function App({ site, policy }: { site: Res<Site>; policy?: Res<AccessPolicy> }) 
   const console = site.data.type === 'console' || site.data.domains.includes(location.hostname)
   const parts = site.data.routes.some((r) => r.accessPolicyId)
   const ready = site.data.tls.enabled
+  const own = ownRules(site.data)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
       <Tile name={site.name} />
@@ -134,11 +141,11 @@ function App({ site, policy }: { site: Res<Site>; policy?: Res<AccessPolicy> }) 
         <Link to={`/sites/${site.id}`} className="font-semibold hover:underline">{site.name}</Link>
         <div className="truncate text-[13px] text-muted">{site.data.domains[0]}{site.data.domains.length > 1 ? ` and ${site.data.domains.length - 1} more` : ''}</div>
         {console ? <div className="text-[13px] text-muted">This is Wabby's own console. You would sign in twice.</div> : null}
-        {parts ? <div className="text-[13px] text-muted">Some paths have a rule of their own.</div> : null}
+        {parts && !own ? <div className="text-[13px] text-muted">Some paths have a rule of their own.</div> : null}
         {paths.length ? <div className="text-[13px] text-muted"><span className="font-mono">{paths.join(', ')}</span> {paths.length === 1 ? 'needs' : 'need'} no sign-in. <button type="button" className="text-primary-ink hover:underline" onClick={() => setChoosing(true)}>Change</button></div>
           : now && withKey.test(site.name + ' ' + site.data.domains.join(' ')) ? <div className="text-[13px] text-muted">Using a phone app or a helper with it? <button type="button" className="text-primary-ink hover:underline" onClick={() => save.mutate({ protected: true, everyone: now.everyone, groups: now.groups, visitors: now.visitors, openPaths: ['/api'] })}>Leave /api open</button>, the app protects it with its own key.</div> : null}
       </div>
-      {ready ? (
+      {own ? <span className="max-w-72 text-[13px] text-muted">Its routes have rules of their own about who can open them. <Link className="text-primary-ink hover:underline" to={`/sites/${site.id}#routes`}>Look at them</Link></span> : ready ? (
         <Dropdown label={`Who can open ${site.name}`} className="w-60" minWidth={280} value={value} disabled={save.isPending || (console && !isAdmin)} onChange={pick} options={[
           { value: 'open', label: 'Everyone, no sign-in' },
           { value: 'all', label: 'Everybody who signs in', hint: 'All the people on this page' },
@@ -156,8 +163,8 @@ function App({ site, policy }: { site: Res<Site>; policy?: Res<AccessPolicy> }) 
 function Choose({ name, now, busy, error, onClose, onSave }: { name: string; now: SignInPolicy | null; busy: boolean; error: unknown; onClose: () => void; onSave: (a: Access) => void }) {
   const groups = useGroups().data ?? []
   const people = useVisitors().data?.visitors ?? []
-  const [g, setG] = useState(now?.groups ?? [])
-  const [v, setV] = useState(now?.visitors ?? [])
+  const [g, setG] = useState((now?.groups ?? []).filter((id) => groups.some((x) => x.id === id)))
+  const [v, setV] = useState((now?.visitors ?? []).filter((id) => people.some((x) => x.id === id)))
   const [paths, setPaths] = useState(now?.openPaths ?? [])
   const all = !!now?.everyone && !g.length && !v.length
   return (

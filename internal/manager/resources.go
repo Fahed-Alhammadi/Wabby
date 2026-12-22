@@ -967,6 +967,9 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 			m.log.Error("cannot create the site folder", "site", id, "error", err.Error())
 		}
 	}
+	if def.kind == kindSite {
+		m.dropUnusedAuto(ctx)
+	}
 	m.afterChange(def.kind)
 	r, _ := m.getResource(ctx, m.db, def.kind, id)
 	return r, nil
@@ -1019,6 +1022,9 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 			m.db.ExecContext(ctx, "DELETE FROM releases WHERE site_id = ?", id)
 			m.db.ExecContext(ctx, "DELETE FROM site_folders WHERE site_id = ?", id)
 		}
+	}
+	if def.kind == kindSite {
+		m.dropUnusedAuto(ctx)
 	}
 	m.afterChange(def.kind)
 	return old, nil

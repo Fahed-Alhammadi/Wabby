@@ -12,7 +12,20 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+**The sign-in for your websites is set up on one page.**
+
+**New**
+- Security, Sign-in protection shows who can open which website and the people who may sign in, side by side. Next to each
+  website you choose everyone, everybody who signs in, a group, or single people. Wabby makes the access policy for it.
+- The first setup asks for the address, checks whether the name leads to your server, uses a certificate you have, and
+  puts the sign-in in front of the websites you tick. One publish makes it live.
+
+**Changed**
+- Visitors and Groups are part of that page now. Policies are under Advanced, and work as before.
+- The people who sign in are called people, no longer visitors.
+
+**Fixed**
+- Publishing no longer lists a change "A secret value changed" when a website was changed and changed back.
 
 ## 1.3.1 (2026-12-22)
 

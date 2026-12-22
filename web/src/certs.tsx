@@ -329,7 +329,7 @@ function Summary({ children }: { children: ReactNode }) {
 
 // ---- the certificate of a website or redirect ----
 
-export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains, suggest }: { certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; suggest?: boolean; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
+export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains, suggest, account }: { account?: ReactNode; certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; suggest?: boolean; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
   const wildcard = domains.some((d) => d.startsWith('*.'))
   const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates') })
   const have = coveredBy(domains, certs.data)
@@ -359,7 +359,7 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
         <>
           <ChallengeChoice value={acmeChallenge || 'http-01'} wildcard={wildcard} onChange={(v) => onChange({ acmeChallenge: v })} />
           {acmeChallenge === 'dns-01' ? <DnsProviderSelect value={dnsProviderId} onChange={(id) => onChange({ dnsProviderId: id })} /> : null}
-          <AccountSetupCard />
+          {account ?? <AccountSetupCard />}
         </>
       ) : null}
       {certMode === 'auto' || certMode === 'internal' ? <details><summary>Advanced certificate settings</summary><SelectField label="Key type" name="keyType" value={keyType || 'ec256'} onChange={(v) => onChange({ keyType: v })} options={KEY_TYPES} hint={KEY_TYPE_HINT} className="max-w-sm" /></details> : null}

@@ -45,41 +45,86 @@ func TestWhoCanOpenAWebsite(t *testing.T) {
 	wiki, notes := s.create("sites", secure("Wiki", "wiki.test")), s.create("sites", secure("Notes", "notes.test"))
 	who := func(site string, body map[string]any) { s.call("PUT", "/signin-page/apps/"+site, body, nil) }
 	before := len(s.policies())
+	changes := func() (n int) {
+		var st struct{ Changes int }
+		s.call("GET", "/config/status", nil, &st)
+		return st.Changes
+	}
+	s.publish()
 
-	// Two websites with the same people share one policy, which nobody had to make.
+	// Each website has a policy of its own, which nobody had to make. Its name says nothing about people.
 	who(wiki, map[string]any{"protected": true, "everyone": true})
-	who(notes, map[string]any{"protected": true, "everyone": true, "groups": []string{s.family}})
+	who(notes, map[string]any{"protected": true, "visitors": []string{id}, "openPaths": []string{"/api"}})
 	a, p := s.policyOf(wiki)
-	b, _ := s.policyOf(notes)
-	if a == "" || a != b || !p.Auto || p.Name != "Everybody who signs in" || len(s.policies()) != before+1 {
-		t.Errorf("%q %q %+v %v", a, b, p, s.policies())
+	b, q := s.policyOf(notes)
+	if a == "" || a == b || !p.Auto || p.Name != "Who can open Wiki" || q.Name != "Who can open Notes" || len(q.SignIn.OpenPaths) != 1 {
+		t.Errorf("%q %q %+v %+v", a, b, p, q)
 	}
-	// One of them changes: the other keeps what it has.
-	who(wiki, map[string]any{"protected": true, "visitors": []string{id}, "openPaths": []string{"/api"}})
-	if a2, p := s.policyOf(wiki); a2 == a || p.Name != "jane (open: /api)" || len(p.SignIn.OpenPaths) != 1 {
-		t.Errorf("%+v", p)
+	// Changed again, it stays the same policy, and the other website is not touched.
+	who(notes, map[string]any{"protected": true, "groups": []string{s.family}})
+	if b2, q := s.policyOf(notes); b2 != b || len(q.SignIn.Visitors) != 0 || !q.Auto {
+		t.Errorf("%s %+v", b2, q)
 	}
-	if b2, _ := s.policyOf(notes); b2 != b {
-		t.Error("the other website changed too")
+	// The policy "Family" that somebody made for another website is not joined.
+	if b2, _ := s.policyOf(notes); b2 == s.policies()["Family"] {
+		t.Error("joined a policy of another website")
 	}
-	// A policy that somebody made by hand is used as it is, and never removed.
-	who(notes, map[string]any{"protected": true, "groups": []string{s.family}, "openPaths": []string{"/api"}})
-	if b3, p := s.policyOf(notes); p.Name != "Family" || p.Auto || s.policies()["Everybody who signs in"] != "" {
-		t.Errorf("%s %+v %v", b3, p, s.policies())
-	}
+	// Back to how it was: nothing is left behind, and there is nothing to publish.
 	who(notes, map[string]any{"protected": false})
 	who(wiki, map[string]any{"protected": false})
-	if a, _ := s.policyOf(wiki); a != "" || len(s.policies()) != before {
-		t.Errorf("left behind: %v", s.policies())
+	if a, _ := s.policyOf(wiki); a != "" || len(s.policies()) != before || changes() != 0 {
+		t.Errorf("left behind: %v, changes %d", s.policies(), changes())
 	}
-	// Edited by hand, it is theirs.
+	// A policy made by hand stays with its website while the same people are chosen.
+	hand := s.create("access-policies", map[string]any{"name": "By hand", "type": "signin", "signIn": map[string]any{"groups": []string{s.family}, "allowCrossSite": true}})
+	var r Resource
+	s.call("GET", "/sites/"+notes, nil, &r)
+	var d map[string]any
+	jsonInto(t, r.Data, &d)
+	d["accessPolicyId"] = hand
+	s.call("PUT", "/sites/"+notes, map[string]any{"data": d}, nil)
+	who(notes, map[string]any{"protected": true, "groups": []string{s.family}})
+	if b, _ := s.policyOf(notes); b != hand {
+		t.Error("the same choice moved the website to another policy")
+	}
+	who(notes, map[string]any{"protected": true, "everyone": true})
+	if b, q := s.policyOf(notes); b == hand || !q.SignIn.AllowCrossSite || s.policies()["By hand"] == "" {
+		t.Errorf("%s %+v", b, q)
+	}
+	// Edited by hand, an automatic one is theirs.
 	who(wiki, map[string]any{"protected": true, "everyone": true})
-	pid, p := s.policyOf(wiki)
+	pid, _ := s.policyOf(wiki)
 	s.call("PUT", "/access-policies/"+pid, map[string]any{"data": map[string]any{"name": "Mine", "type": "signin", "auto": true, "signIn": map[string]any{"everyone": true}}}, nil)
+	who(wiki, map[string]any{"protected": true, "visitors": []string{id}})
+	if w, _ := s.policyOf(wiki); w == pid || s.policies()["Mine"] != pid {
+		t.Errorf("a policy that was edited by hand was changed: %v", s.policies())
+	}
 	who(wiki, map[string]any{"protected": false})
 	if s.policies()["Mine"] == "" {
 		t.Error("a policy that was edited by hand is gone")
 	}
+
+	// A website that goes takes its policy along, so that the person can go too.
+	long := s.create("sites", secure(strings.Repeat("موقع ", 11), "long.test"))
+	who(long, map[string]any{"protected": true, "visitors": []string{id}})
+	s.call("DELETE", "/sites/"+long, nil, nil)
+	for name := range s.policies() {
+		if strings.Contains(name, "موقع") {
+			t.Errorf("left behind: %s", name)
+		}
+	}
+	// Somebody else was faster.
+	s.call("GET", "/sites/"+wiki, nil, &r)
+	who(wiki, map[string]any{"protected": true, "everyone": true, "version": r.Version})
+	s.fail(409, "PUT", "/signin-page/apps/"+wiki, map[string]any{"protected": false, "version": r.Version})
+	// A rule on the path / decides, so a choice for the website would be a lie.
+	open := secure("Open root", "root.test")
+	open["routes"].([]map[string]any)[0]["accessPolicyId"] = "none"
+	root := s.create("sites", open)
+	if msg := s.fail(409, "PUT", "/signin-page/apps/"+root, map[string]any{"protected": true, "everyone": true}); !strings.Contains(msg, "rules of their own") {
+		t.Errorf("%s", msg)
+	}
+	s.call("DELETE", "/sites/"+root, nil, nil)
 
 	// It is really asked for once published, and the rest of the website is as before.
 	who(wiki, map[string]any{"protected": true, "groups": []string{s.family}})

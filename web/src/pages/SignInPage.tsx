@@ -5,7 +5,7 @@ import { DoorOpen, ExternalLink, LogOut, Save, Send } from 'lucide-react'
 import { get, post, put } from '../api'
 import type { Certificate, Site, Visitor } from '../api'
 import type { SignInPage as Page } from '../api'
-import { CertFields } from '../certs'
+import { AccountFields, CertFields, useAccountSetup } from '../certs'
 import { invalidateConfig, useAuth, useConfigStatus, useList } from '../data'
 import { clone } from '../lib'
 import { blankSite, coveredBy } from '../parts'
@@ -55,6 +55,10 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
   const have = good ? coveredBy([good], certs.data) : null
   const certMode = have && !other ? 'manual' : (cert.certMode ?? (noPublic.test(good) ? 'internal' : 'auto'))
   const sites = (useList<Site>('sites').data ?? []).filter((s) => s.data.enabled && s.data.tls.enabled && !s.data.accessPolicyId && s.data.type !== 'console' && !s.data.domains.includes(location.hostname))
+  // Let's Encrypt asks for an address and its terms once. They are saved with the rest.
+  const account = useAccountSetup()
+  const askAccount = certMode === 'auto' && account.needed && account.canEdit
+  const missing = askAccount ? account.local : null
   const [asked, setAsked] = useState('')
   useEffect(() => {
     const t = setTimeout(() => setAsked(good), 500)
@@ -63,6 +67,7 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
   const create = useMutation({
     mutationFn: async () => {
       if (certMode === 'auto' && cert.acmeChallenge === 'dns-01' && !cert.dnsProviderId) throw new Error('Choose a DNS provider, or another way to check the name.')
+      if (askAccount) await account.save()
       const site: Site = {
         ...clone(blankSite), name: 'Sign-in page', type: 'signin', domains: [good], ...cert, certMode, profileId: 'balanced',
         tls: { enabled: true, redirectHttp: true, hsts: null }, own: { https: true, errorPage: false },
@@ -89,11 +94,11 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
   return (
     <Card className="max-w-[860px]" title="Set up the sign-in" icon={DoorOpen}>
       <FormErrors error={create.error}>
-        <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), create.mutate())}>
+        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget && good && !missing) create.mutate() }}>
           <TextField label="Where should people sign in?" name="domains" mono placeholder="auth.example.com" value={name} onChange={(v) => (setName(v), setOther(false))} hint="A name of its own. Pick one you will keep: passkeys belong to it." error={problem ?? undefined} />
           {asked && asked === good ? <NameCheck name={asked} /> : null}
           {have && !other ? <Notice tone="ok" title="The certificate is ready" actions={<Button small onClick={() => setOther(true)}>Choose another</Button>}>{have.map((c) => c.domains[0]).join(', ')} covers this name already.</Notice>
-            : good && certs.data ? <CertFields {...cert} certMode={certMode} domains={[good]} onChange={(p) => setCert((c) => ({ ...c, ...p }) as typeof c)} /> : null}
+            : good && certs.data ? <CertFields {...cert} certMode={certMode} domains={[good]} account={<AccountFields setup={account} />} onChange={(p) => setCert((c) => ({ ...c, ...p }) as typeof c)} /> : null}
           {sites.length ? (
             <fieldset>
               <legend className="font-medium">Which websites should ask for it?</legend>
@@ -110,8 +115,8 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
           ) : null}
           <p>You are added as <b>{user.username}</b>. This is not your login for the console: you choose a passkey or a password for it after publishing.</p>
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-            <Button type="submit" variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!good}>Set up and publish</Button>
-            <span className="text-[13px] text-muted">You see what changes before it goes live.</span>
+            <Button type="submit" variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!good || !!missing}>Set up and publish</Button>
+            <span className="text-[13px] text-muted">{missing ?? 'You see what changes before it goes live.'}</span>
           </div>
           <SaveError error={create.error} />
         </form>

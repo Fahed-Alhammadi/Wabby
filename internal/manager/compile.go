@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -552,7 +553,7 @@ func diffDumps(a, b *Dump) []diffEntry {
 			switch {
 			case !ok:
 				out = append(out, diffEntry{Kind: def.kind, Label: def.label, ID: r.ID, Name: r.Name, Change: "added", After: pretty(def, r.Data)})
-			case !bytes.Equal(old.Data, r.Data):
+			case !bytes.Equal(old.Data, r.Data) && !sameJSON(old.Data, r.Data):
 				e := diffEntry{Kind: def.kind, Label: def.label, ID: r.ID, Name: r.Name, Change: "changed", Before: pretty(def, old.Data), After: pretty(def, r.Data)}
 				if e.Before == e.After {
 					e.Note = "A secret value changed."
@@ -567,6 +568,12 @@ func diffDumps(a, b *Dump) []diffEntry {
 		}
 	}
 	return out
+}
+
+// sameJSON says whether two documents hold the same, in whatever order.
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 // dumpByRef resolves "draft", "active" or a revision number.

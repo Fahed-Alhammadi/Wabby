@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/signin"
 )
 
 const acmeChallengePrefix = "/.well-known/acme-challenge/"
@@ -124,6 +126,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.serveDeployHook(rec, r, info, site, h)
 		return
 	}
+	if site.ticket != nil && rt.signIn != nil && r.URL.Path == signin.Path {
+		e.serveSignIn(rec, r, info, site, rt.signIn)
+		return
+	}
 	if m := site.maint; m != nil && !m.open(info.ClientIP) {
 		info.Shield = "maintenance"
 		m.serve(rec, r, site.cfg.ErrorPage)
@@ -140,6 +146,15 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.RouteID = route.cfg.ID
+	if route.hideIdentity {
+		for _, h := range identityHeaders {
+			r.Header.Del(h)
+		}
+	}
+	// The cookies of the sign-in are for the engine and the sign-in page, never for an app.
+	if a := route.policy.access; (a == nil || a.cfg.Type != config.PolicySignIn) && route.cfg.Action.Type != config.ActionSignIn {
+		dropSignInCookies(r)
+	}
 
 	// Response headers are applied when the header is written, so they also cover responses
 	// that come from an upstream.

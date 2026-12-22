@@ -41,6 +41,8 @@ type reqInfo struct {
 	BytesIn        int64
 	errPage        *config.ErrorPage // the page for the engine's own error answers, if one is wanted
 	done           []func()
+	personal       bool // the app is told who the visitor is, so its answer may be for them only
+	strike         bool // the sign-in page said that a password was wrong
 }
 
 func infoFrom(r *http.Request) *reqInfo {

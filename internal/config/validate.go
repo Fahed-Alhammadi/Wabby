@@ -1,7 +1,9 @@
 package config
 
 import (
+	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -129,6 +131,7 @@ func Validate(s *Snapshot, opt Options) error {
 		v.customRules(f+".customRules", p.CustomRules)
 	}
 	policies := map[string]bool{}
+	signIn := map[string]bool{} // policies that use the sign-in page
 	for i := range s.AccessPolicies {
 		p := &s.AccessPolicies[i]
 		f := fmt.Sprintf("accessPolicies[%d]", i)
@@ -137,11 +140,13 @@ func Validate(s *Snapshot, opt Options) error {
 			v.add(f+".id", "duplicate access policy id %q", p.ID)
 		}
 		policies[p.ID] = true
+		signIn[p.ID] = p.Type == PolicySignIn
 		v.accessPolicy(f, p)
 	}
 
 	domains := map[string]string{}
 	siteIDs := map[string]bool{}
+	signInSite := ""
 	for i := range s.Sites {
 		site := &s.Sites[i]
 		f := fmt.Sprintf("sites[%d]", i)
@@ -198,6 +203,7 @@ func Validate(s *Snapshot, opt Options) error {
 		}
 		v.customRules(f+".customRules", site.CustomRules)
 		v.routes(f, site, pools, profiles, policies, opt)
+		v.signIn(f, s, site, signIn, &signInSite)
 	}
 
 	listens := map[string]bool{}
@@ -225,6 +231,14 @@ func (v *validator) id(field, id string) {
 }
 
 func (v *validator) global(g *Global) {
+	if p := g.SignIn; p != nil {
+		if u, err := url.Parse(p.URL); err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" {
+			v.add("global.signIn.url", "must be an https address without a path")
+		}
+		if k, err := base64.StdEncoding.DecodeString(p.PublicKey); err != nil || len(k) != ed25519.PublicKeySize {
+			v.add("global.signIn.publicKey", "is not a key")
+		}
+	}
 	for i, c := range g.TrustedProxies {
 		if _, err := ParseCIDR(c); err != nil {
 			v.add(fmt.Sprintf("global.trustedProxies[%d]", i), "%v", err)
@@ -523,7 +537,7 @@ func (v *validator) root(f, root string, opt Options) {
 
 func (v *validator) action(f string, a *Action, pools map[string]bool, opt Options) {
 	set := 0
-	for _, ok := range []bool{a.Static != nil, a.Proxy != nil, a.Redirect != nil, a.Fixed != nil, a.FastCGI != nil, a.Console != nil} {
+	for _, ok := range []bool{a.Static != nil, a.Proxy != nil, a.Redirect != nil, a.Fixed != nil, a.FastCGI != nil, a.Console != nil, a.SignIn != nil} {
 		if ok {
 			set++
 		}
@@ -635,8 +649,12 @@ func (v *validator) action(f string, a *Action, pools map[string]bool, opt Optio
 		if a.Console == nil {
 			v.add(f+".console", "required for type console")
 		}
+	case ActionSignIn:
+		if a.SignIn == nil {
+			v.add(f+".signIn", "required for type signin")
+		}
 	default:
-		v.add(f+".type", "must be static, proxy, redirect, fixed, fastcgi or console")
+		v.add(f+".type", "must be static, proxy, redirect, fixed, fastcgi, console or signin")
 	}
 }
 
@@ -890,8 +908,56 @@ func (v *validator) accessPolicy(f string, p *AccessPolicy) {
 		if p.Forward.TimeoutSec < 0 || p.Forward.TimeoutSec > 60 {
 			v.add(f+".forward.timeoutSec", "must be between 0 and 60")
 		}
+	case PolicySignIn:
+		if p.SignIn == nil {
+			v.add(f+".signIn", "required for type signin")
+			return
+		}
+		if !p.SignIn.Everyone && len(p.SignIn.Groups) == 0 && len(p.SignIn.Visitors) == 0 {
+			v.add(f+".signIn", "choose who may pass: every visitor, groups or visitors")
+		}
+		for i, o := range p.SignIn.OpenPaths {
+			if !strings.HasPrefix(o, "/") || path.Clean(o) != strings.TrimSuffix(o, "/") || strings.ContainsAny(o, "\\?#%") {
+				v.add(fmt.Sprintf("%s.signIn.openPaths[%d]", f, i), "must be a plain path such as /api, not the whole website")
+			}
+		}
 	default:
-		v.add(f+".type", "must be basic or forward")
+		v.add(f+".type", "must be basic, forward or signin")
+	}
+}
+
+// signIn checks what the sign-in page needs of a website, whether it is the page or is behind it.
+func (v *validator) signIn(f string, s *Snapshot, site *Site, policies map[string]bool, page *string) {
+	behind := false
+	for i := range site.Routes {
+		r := &site.Routes[i]
+		id := site.AccessPolicyID
+		if r.AccessPolicyID != "" {
+			id = r.AccessPolicyID
+		}
+		behind = behind || policies[id]
+		if policies[id] && (r.Action.Type == ActionSignIn || r.Action.Type == ActionConsole) {
+			v.add(f+".accessPolicyId", "the sign-in page and the console cannot be behind the sign-in page")
+		}
+		if r.Action.Type != ActionSignIn {
+			continue
+		}
+		if *page != "" && *page != site.ID {
+			v.add(f+".routes", "there is a sign-in page already, and there can be only one")
+		}
+		*page = site.ID
+		if !site.TLS.Enabled {
+			v.add(f+".tls", "the sign-in page needs HTTPS")
+		}
+	}
+	if !behind {
+		return
+	}
+	if s.Global.SignIn == nil {
+		v.add(f+".accessPolicyId", "uses the sign-in page, but there is none (or it is switched off)")
+	}
+	if !site.TLS.Enabled {
+		v.add(f+".tls", "a website behind the sign-in page needs HTTPS")
 	}
 }
 

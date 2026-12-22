@@ -19,6 +19,7 @@ import (
 // builds a new runtime and swaps the pointer, and requests already running keep the one they
 // started with.
 type runtime struct {
+	signIn    *signInRT // Wabby's own sign-in page, if there is one
 	snap      *config.Snapshot
 	hash      string
 	appliedAt time.Time
@@ -86,6 +87,9 @@ func (rt *runtime) isTrusted(a netip.Addr) bool {
 }
 
 type siteRT struct {
+	// ticket is the policy of the address that takes a sign-in ticket. Nil: no route of this
+	// website is behind the sign-in page.
+	ticket      *policyRT
 	cfg         *config.Site
 	routes      []*routeRT
 	tlsOverride *tls.Config
@@ -102,6 +106,9 @@ type routeRT struct {
 	handler http.Handler
 	policy  *policyRT
 	maxBody int64
+	// hideIdentity: the app is behind the sign-in page somewhere, so what a visitor says about
+	// who they are is taken out.
+	hideIdentity bool
 }
 
 // compile validates a snapshot and builds every handler it needs. Nothing that is live is
@@ -159,6 +166,8 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 	}
 	rt.closers = append(rt.closers, shield.close)
 
+	rt.signIn = newSignInRT(snap.Global.SignIn)
+	behind := behindSignIn(snap)
 	for i := range snap.Sites {
 		sc := &snap.Sites[i]
 		site := &siteRT{cfg: sc, maint: newMaintenance(sc.Maintenance)}
@@ -224,6 +233,12 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
 				r.maxBody = 0 // the console has its own limits, which the settings change
+			case config.ActionSignIn:
+				h := newSignInHandler(e.signInSocket())
+				h.policy = shield.policyFor(sc, rc)
+				rt.closers = append(rt.closers, h.close)
+				r.handler = h
+				r.maxBody = 64 << 10 // names, passwords and passkeys are small
 			case config.ActionRedirect:
 				r.handler = &redirectHandler{cfg: rc.Action.Redirect}
 			case config.ActionFixed:
@@ -237,6 +252,13 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				r.handler = h
 			}
 			r.policy = shield.policyFor(sc, rc)
+			if a := r.policy.access; a != nil && a.cfg.Type == config.PolicySignIn && site.ticket == nil {
+				site.ticket = shield.policyFor(sc, &config.Route{})
+				site.ticket.access, site.ticket.hook = nil, true
+			}
+			for _, a := range appAddresses(snap, rc) {
+				r.hideIdentity = r.hideIdentity || behind[a]
+			}
 			site.routes = append(site.routes, r)
 		}
 		sortRoutes(site.routes)

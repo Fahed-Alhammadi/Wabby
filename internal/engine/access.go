@@ -21,6 +21,7 @@ type accessRT struct {
 	e      *Engine
 	users  map[string]string
 	client *http.Client
+	page   *signInRT // the sign-in page, for a policy that uses it
 
 	mu      sync.Mutex
 	cache   map[[32]byte]time.Time      // right passwords, for five minutes
@@ -54,8 +55,11 @@ func newAccessRT(cfg *config.AccessPolicy, e *Engine) *accessRT {
 }
 
 func (a *accessRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo, p *policyRT) bool {
-	if a.cfg.Type == "forward" {
+	switch a.cfg.Type {
+	case "forward":
 		return a.forward(w, r, info, p)
+	case config.PolicySignIn:
+		return a.signIn(w, r, info, p)
 	}
 	return a.basic(w, r, info, p)
 }

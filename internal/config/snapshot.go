@@ -23,6 +23,9 @@ const (
 	// ActionConsole sends requests to the Wabby console itself, over a private socket. It gives
 	// the console a name and HTTPS, which passkeys need.
 	ActionConsole = "console"
+	// ActionSignIn sends requests to the sign-in page of the console, on another private socket
+	// that has no way to the console itself.
+	ActionSignIn = "signin"
 )
 
 // Path match types.
@@ -89,6 +92,14 @@ type Global struct {
 	CrowdSec       *CrowdSec `json:"crowdsec,omitempty"`
 	// ErrorPage is used for requests that belong to no site (an unknown host name).
 	ErrorPage *ErrorPage `json:"errorPage,omitempty"`
+	// SignIn is Wabby's own sign-in page, when one of the websites is it.
+	SignIn *SignInPage `json:"signIn,omitempty"`
+}
+
+// SignInPage tells the engine where people sign in and how to check what the console vouches for.
+type SignInPage struct {
+	URL       string `json:"url"`       // https://login.example.com, without a path
+	PublicKey string `json:"publicKey"` // Ed25519, base64
 }
 
 // AccessLog controls the engine's request log files.
@@ -234,7 +245,12 @@ type Action struct {
 	Fixed    *FixedAction    `json:"fixed,omitempty"`
 	FastCGI  *FastCGIAction  `json:"fastcgi,omitempty"`
 	Console  *ConsoleAction  `json:"console,omitempty"`
+	SignIn   *SignInAction   `json:"signIn,omitempty"`
 }
+
+// SignInAction makes a website Wabby's sign-in page. It has no options: the engine knows where
+// the console serves it, on a socket that leads to nothing else.
+type SignInAction struct{}
 
 // ConsoleAction has no options: the engine knows where the console listens.
 type ConsoleAction struct{}
@@ -472,13 +488,28 @@ type AutoBan struct {
 
 // AccessPolicy protects a site or route with a sign-in.
 type AccessPolicy struct {
-	ID      string       `json:"id"`
-	Name    string       `json:"name"`
-	Type    string       `json:"type"` // basic or forward
-	Realm   string       `json:"realm,omitempty"`
-	Users   []BasicUser  `json:"users,omitempty"`
-	Forward *ForwardAuth `json:"forward,omitempty"`
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Type    string        `json:"type"` // basic, forward or signin
+	Realm   string        `json:"realm,omitempty"`
+	Users   []BasicUser   `json:"users,omitempty"`
+	Forward *ForwardAuth  `json:"forward,omitempty"`
+	SignIn  *SignInPolicy `json:"signIn,omitempty"`
 }
+
+// SignInPolicy says who may pass after signing in at Wabby's sign-in page.
+type SignInPolicy struct {
+	Everyone bool     `json:"everyone,omitempty"` // every visitor
+	Groups   []string `json:"groups,omitempty"`   // by id
+	Visitors []string `json:"visitors,omitempty"` // by id
+	// OpenPaths need no sign-in, for phone apps and scripts. Each covers what is below it.
+	OpenPaths []string `json:"openPaths,omitempty"`
+	// AllowCrossSite lets pages of other addresses write to the app in the visitor's name.
+	AllowCrossSite bool `json:"allowCrossSite,omitempty"`
+}
+
+// PolicySignIn is the type of an AccessPolicy that uses the sign-in page.
+const PolicySignIn = "signin"
 
 // BasicUser is one HTTP Basic account; Hash is a bcrypt hash.
 type BasicUser struct {

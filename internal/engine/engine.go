@@ -65,6 +65,7 @@ type Engine struct {
 	events     *eventLog
 	ipRules    *ipRuleStore
 	lists      *listStore
+	visitors   *visitorStore
 	ruleHits   ruleHitCounter
 	bans       *banList
 	geo        *geoDB
@@ -110,6 +111,10 @@ func New(opt Options) (*Engine, error) {
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.lists = newListStore(filepath.Join(opt.StateDir, "iplists"))
 	e.ipRules = newIPRuleStore(e.lists)
+	var err error
+	if e.visitors, err = newVisitorStore(opt.StateDir); err != nil {
+		return nil, err
+	}
 	e.streams = newStreamManager(e)
 	e.stopSaving = make(chan struct{})
 	if opt.CacheDir != "" {
@@ -143,7 +148,7 @@ func New(opt Options) (*Engine, error) {
 		Hash     string          `json:"hash"`
 		Snapshot json.RawMessage `json:"snapshot"`
 	}
-	err := readJSON(filepath.Join(opt.StateDir, "snapshot.json"), &saved)
+	err = readJSON(filepath.Join(opt.StateDir, "snapshot.json"), &saved)
 	switch {
 	case err == nil && len(saved.Snapshot) > 0 && string(saved.Snapshot) != "null":
 		sum := sha256.Sum256(saved.Snapshot)

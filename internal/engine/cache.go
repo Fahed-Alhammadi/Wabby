@@ -666,9 +666,9 @@ func freshFor(cfg *config.Cache, r *http.Request, status int, h http.Header, now
 	}
 	_, public := d["public"]
 	_, shared := d["s-maxage"]
-	// An answer to a request with cookies may be personal. Keep it only when the upstream says
+	// An answer to a request with cookies, or to a visitor the app was told about, may be personal. Keep it only when the upstream says
 	// plainly that it is for everyone.
-	if r.Header.Get("Cookie") != "" && !public && !shared {
+	if (r.Header.Get("Cookie") != "" || infoFrom(r).personal) && !public && !shared {
 		return 0
 	}
 	var ttl time.Duration

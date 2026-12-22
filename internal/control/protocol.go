@@ -246,6 +246,28 @@ type Ban struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
+// VisitorList is who may sign in at the sign-in page, as far as the engine needs to know. It
+// holds no password, code or passkey. It changes at once, without a new configuration.
+type VisitorList struct {
+	IdleSec  int64             `json:"idleSec"` // a sign-in ends after this long without use
+	Groups   map[string]string `json:"groups"`  // id to name
+	Visitors []Visitor         `json:"visitors"`
+	// Ended are single sessions that were signed out, with the time they would have ended.
+	Ended map[string]int64 `json:"ended"`
+}
+
+// Visitor is an account for the websites behind the sign-in page, never for the console.
+type Visitor struct {
+	ID       string   `json:"id"`
+	Username string   `json:"username"`
+	Name     string   `json:"name,omitempty"`
+	Email    string   `json:"email,omitempty"`
+	Groups   []string `json:"groups,omitempty"` // by id
+	Disabled bool     `json:"disabled,omitempty"`
+	// NotBefore: sign-ins made before this moment (Unix milliseconds) do not count any more.
+	NotBefore int64 `json:"notBefore,omitempty"`
+}
+
 // ErrorResponse is the body of a failed control call.
 type ErrorResponse struct {
 	Error string `json:"error"`

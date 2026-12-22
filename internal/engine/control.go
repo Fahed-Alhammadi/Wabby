@@ -77,6 +77,7 @@ func (e *Engine) startControl() error {
 	})
 	e.controlExtra(mux)
 	e.controlLists(mux)
+	e.controlVisitors(mux)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(control.VersionHeader, strconv.Itoa(control.ProtocolVersion))

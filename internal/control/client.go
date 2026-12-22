@@ -159,6 +159,18 @@ func (c *Client) SetIPRules(ctx context.Context, rules []config.IPRule) error {
 	return c.do(ctx, http.MethodPut, "/v1/iprules", IPRulesRequest{Rules: rules}, nil)
 }
 
+// SetVisitors replaces the engine's visitor list.
+func (c *Client) SetVisitors(ctx context.Context, l *VisitorList) error {
+	return c.do(ctx, http.MethodPut, "/v1/visitors", l, nil)
+}
+
+// VisitorUse returns when each session was last used at a website (Unix milliseconds).
+func (c *Client) VisitorUse(ctx context.Context) (map[string]int64, error) {
+	out := map[string]int64{}
+	err := c.do(ctx, http.MethodGet, "/v1/visitors/use", nil, &out)
+	return out, err
+}
+
 // PutHTTPChallenge hands an HTTP-01 answer to the engine.
 func (c *Client) PutHTTPChallenge(ctx context.Context, ch HTTPChallenge) error {
 	return c.do(ctx, http.MethodPut, "/v1/challenges/http", ch, nil)

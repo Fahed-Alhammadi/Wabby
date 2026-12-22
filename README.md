@@ -89,7 +89,7 @@ to write.
 - IP rules for an address, a range or a whole list, for all websites, one website or one security profile; a global block can drop the connection before TLS
 - Custom rules per security profile or website: conditions on the path, query, method, address, IP list, country, user agent, referrer, any header or host, grouped with and/or; block, allow, redirect or log; hit counts and a "try on a request" check
 - Bot and AI-crawler rules, and country rules with a country database built in (DB-IP "IP to Country Lite", as new as the Wabby release) or your own `.mmdb`. A country is a hint, never proof
-- One sign-in for all your apps: a sign-in page of Wabby's own with passkeys, two-factor codes, invitations and groups that say who may open what
+- One sign-in for all your apps: a sign-in page of Wabby's own with passkeys, two-factor codes, invitations and groups, and one page that says who can open what
 - Or simpler protection per website: username and password, or a forward-auth service such as Authelia or Authentik
 - Security headers and CORS per profile
 - Optional: decisions from your own CrowdSec installation
@@ -242,7 +242,7 @@ docker compose up -d
 
 Make a backup first (Backups, Back up now) and read [CHANGELOG.md](CHANGELOG.md): a section marked
 **Before you update** needs an action from you. Websites are away for a few seconds while the container restarts.
-To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.3.1`.
+To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.4.0`.
 
 **Ports.** Inside the container Wabby listens on 80 and 443, so the port lines read `"80:80"`, `"443:443"` and
 `"443:443/udp"`. A compose file from before 0.2.7 has `"80:8080"` and `"443:8443"` instead. Those old ports are
@@ -264,7 +264,7 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 ## Guides
 
 - [Wabby behind Cloudflare or another CDN](docs/guides/behind-a-cdn.md): the trusted proxy addresses and the header with the visitor's address, also for several CDNs on one server, so logs, rate limits and bans see the visitor and not the CDN.
-- [One sign-in for all your apps](docs/guides/sign-in-page.md): the sign-in page, visitors and groups, phone apps, and telling an app who signed in.
+- [One sign-in for all your apps](docs/guides/sign-in-page.md): setting it up, people and groups, phone apps, and telling an app who signed in.
 - [Putting common apps behind Wabby](docs/guides/apps.md): Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich and PHP apps. Written from each app's documentation; tell us in an issue if a step differs for you.
 
 ## Screenshots
@@ -279,10 +279,10 @@ closed since 0.4.0: change the lines before you update, or your websites stop an
 | ![Upstream pools and their health](screenshots/web/07-upstreams.png) | ![Insights](screenshots/web/12-insights.png) |
 | ![Revisions](screenshots/web/15-revisions.png) | ![Settings](screenshots/web/17-settings.png) |
 | ![Where scheduled backups are copied to](screenshots/web/34-backup-destination.png) | ![Backups](screenshots/web/16-backups.png) |
-| ![The sign-in page visitors see in front of an app](screenshots/web/35-visitor-sign-in.png) | ![Visitors, who may open the websites behind it](screenshots/web/37-visitors.png) |
+| ![The sign-in page visitors see in front of an app](screenshots/web/35-visitor-sign-in.png) | ![Who can open which website, and the people who may sign in](screenshots/web/37-who-can-open-what.png) |
 | ![Passkeys on the Account page](screenshots/web/28-passkeys.png) | ![Signing in to the console, with a passkey or a password](screenshots/web/20-sign-in.png) |
 
-More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.3.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
+More are in [`screenshots/web`](screenshots/web). They were taken from Wabby 1.4.0 running on a test machine with sample websites. The visitor countries in them come from a made-up test database, because local test traffic has no country.
 
 ## Tech stack
 

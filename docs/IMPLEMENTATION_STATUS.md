@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.3.1. Last checked: 22 December 2026.
+Version 1.4.0. Last checked: 22 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -9,7 +9,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 22 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: 249 tests, one skipped because it needs real servers |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 252 tests, one skipped because it needs real servers |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
 | Browser tests | `make web-test` | pass (36 tests, Chrome on macOS) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
@@ -17,7 +17,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.3.0, and the Go tests again for 1.3.1; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.4.0; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -75,6 +75,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Two-factor sign-in required by an administrator | tested | `TestTwoFactorRuleNeedsOwnCodesFirst`, `TestTwoFactorSetupComesFirst`, `TestTwoFactorForEveryoneAndOpenSessions`, `TestTwoFactorRuleLocksNobodyOut`, browser test "two-factor can be required" |
 | The sign-in page for visitors: setting it up, invitations, password, codes, passkeys, groups, sign-out, second factor required later | tested; also by hand on 22 December 2026 with Grafana 13.4 and Gitea 28.5 (WebSocket, forms, `git clone` and `git push`), a passkey in Safari on the iOS 27 simulator, and behind a caching nginx. **Not yet on a real phone or behind a real CDN** | `TestVisitorTheWholeWay`, `TestInvitationWorksOnce`, `TestVisitorCodes`, `TestVisitorPasskey`, `TestSecondFactorRequiredLater`, `TestSigningOut`, `TestCodesMoveToAnotherPhone` and the others in `internal/manager/signin_test.go`; browser test "the sign-in page" |
 | The sign-in page and abuse: tries at the same moment, strangers locking a name, held requests, foreign addresses, operators | tested | `TestWrongPasswordsAtTheSameTime`, `TestKnownDevicesAreNotLockedOutByStrangers`, `TestHeldRequestDoesNotOutliveAReset`, `TestOnlyPlainNamesBecomeAddresses`, `TestOperatorCannotRollTheSignInPageBack` |
+| Who can open which website, chosen on one page; the access policies behind it are made and removed by Wabby | tested, also an update from 1.3.1 with a sign-in in use | `TestWhoCanOpenAWebsite`, browser test "the sign-in page" |
+| Check whether the name of the sign-in page leads to this server (DNS) | tested with made-up DNS answers | `TestNameLeadsToThisServer` |
 | Apps are told who signed in (`Remote-User` and others); nobody else can send these headers | tested with a test app | `TestVisitorTheWholeWay`, `TestVisitorCannotHaveTheirNameRemoved`, `TestOpenAppWarning` |
 | A link for a visitor sent by email | works with a test mail server (Mailpit 1.35, 22 December 2026); not sent through a real mail provider | `TestLinkStaysWhenItCannotBeSent` covers what happens without one |
 | Alert for a sign-in from a new address | tested; no alert for known addresses after an update from the 1.1.3 image | `TestNewSignInAlert`, `TestSignInAddressesFromTheAuditLog` |

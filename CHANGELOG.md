@@ -12,7 +12,14 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.4.0 (2026-12-22)
+
 **The sign-in for your websites is set up on one page.**
+
+**Before you update:** nothing to do. A sign-in page, people, groups and policies you have stay as they are and show up on the
+new page.
 
 **New**
 - Security, Sign-in protection shows who can open which website and the people who may sign in, side by side. Next to each

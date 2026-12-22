@@ -19,6 +19,7 @@ const areas = [
   ['file,release,deploy', 'Files, versions and Git deploy'],
   ['backup', 'Backups'],
   ['user,token', 'Users and API tokens'],
+  ['visitor', 'Visitors'],
   ['settings,channel', 'Settings and notifications'],
 ]
 

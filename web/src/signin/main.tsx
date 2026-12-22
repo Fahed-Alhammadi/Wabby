@@ -187,7 +187,7 @@ function Account() {
       <div role="status">{said ? <p className="note good">{said}</p> : null}</div>
       {me ? (
         <>
-          <p className="muted">{me.name ? `${me.name}, ` : ''}username {me.username}</p>
+          <p className="muted">{me.name ? `${me.name}, username ${me.username}` : `Username ${me.username}`}</p>
           <div className="sections">
             <Section title="Passkeys" state={String(me.passkeys.length)}>
               {me.passkeys.map((k) => (

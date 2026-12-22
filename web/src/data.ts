@@ -42,6 +42,8 @@ export function invalidateConfig(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['config'] })
   // An IP list says where it is used, so it changes with the configuration.
   qc.invalidateQueries({ queryKey: ['iplists'] })
+  // The sign-in page is a website: it exists, and is live, as the configuration says.
+  qc.invalidateQueries({ queryKey: ['visitors'] })
 }
 
 export function useSave<T>(kind: Kind) {

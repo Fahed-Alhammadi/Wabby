@@ -27,7 +27,7 @@ a { color: var(--link); }
 
 .page { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
 .road { position: relative; background: #14161b; color: #f4f5f7; overflow: hidden; }
-.road svg:first-child { position: absolute; inset: 0; width: 100%; height: 100%; }
+.road > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .faint { stroke: #90b7ff; stroke-opacity: 0.17; stroke-width: 1.5; }
 .lit { stroke: #2f6df0; stroke-width: 3; }
 .spark { stroke: #cfe0ff; stroke-width: 3; stroke-dasharray: 26 174; }

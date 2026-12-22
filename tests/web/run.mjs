@@ -897,6 +897,153 @@ step('two-factor can be required: others see only the setup until they have done
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
 })
 
+step('the sign-in page: an administrator sets it up, a visitor joins and opens an app', async () => {
+  const go = (to) => page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, to)
+  const httpsPort = process.env.WABBY_WEB_HTTPS_PORT
+  const api = async (method, path, data) => {
+    const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
+    const r = await page.request.fetch(base + '/api/v1' + path, { method, headers: { 'X-CSRF-Token': me.csrf }, data })
+    check(r.ok(), `${method} ${path}: ${r.status()} ${await r.text()}`)
+    return r.json().catch(() => null)
+  }
+  // The page.
+  await go('/security/sign-in')
+  await page.getByLabel('Name', { exact: true }).fill('login.localhost')
+  await page.getByRole('combobox', { name: 'Certificate source' }).click()
+  await page.getByRole('option', { name: /Internal CA/ }).click()
+  await page.getByRole('button', { name: 'Create the sign-in page' }).click()
+  await page.getByText('In the draft, not published yet').waitFor()
+  await page.locator('#main').getByRole('button', { name: 'Review & publish' }).click()
+  await page.getByRole('dialog', { name: 'Review and publish' }).getByRole('button', { name: 'Publish', exact: true }).click()
+  await page.getByRole('link', { name: /Open the sign-in page/ }).waitFor()
+  // A group.
+  await page.getByRole('link', { name: 'Groups', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Add group' }).first().click()
+  await page.getByRole('dialog').getByLabel('Name').fill('Family')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await page.getByText('Family').first().waitFor()
+  // Two visitors with links.
+  const invite = async (username, name, member) => {
+    await go('/security/visitors')
+    await page.getByRole('button', { name: 'Add visitor' }).first().click()
+    const d = page.getByRole('dialog')
+    await d.getByLabel('Username').fill(username)
+    await d.getByLabel('Name (optional)').fill(name)
+    if (member) await d.getByLabel('Family').check()
+    await d.getByRole('button', { name: 'Add and make the link' }).click()
+    const link = (await d.locator('pre').innerText()).trim()
+    check(link.startsWith(`https://login.localhost:${httpsPort}/invite#`), 'the link: ' + link)
+    await d.getByRole('button', { name: 'Done' }).click()
+    return link
+  }
+  const jane = await invite('jane', 'Jane Doe', true)
+  const tom = await invite('tom', '', false)
+  if (shots) await page.screenshot({ path: `${shots}/visitors.png` })
+  // The policy, and a website that uses it.
+  await go('/security/access')
+  await page.getByRole('button', { name: 'New policy' }).first().click()
+  const d = page.getByRole('dialog')
+  await d.getByLabel('Name', { exact: true }).fill('Only the family')
+  await d.getByText('Wabby sign-in page').click()
+  await d.getByRole('switch', { name: /Every visitor may pass/ }).click()
+  await d.getByLabel('Family').check()
+  if (shots) await page.screenshot({ path: `${shots}/policy.png` })
+  await d.getByRole('button', { name: 'Save' }).click()
+  await page.getByText('Only the family').first().waitFor()
+  const policy = (await api('GET', '/access-policies')).find((p) => p.name === 'Only the family')
+  check(policy.data.type === 'signin' && policy.data.signIn.groups.length === 1, 'the policy: ' + JSON.stringify(policy.data))
+  await api('POST', '/sites', { data: { name: 'Album', enabled: true, type: 'static', domains: ['album.localhost'], certMode: 'internal', tls: { enabled: true, redirectHttp: true }, accessLog: true, accessPolicyId: policy.id,
+    routes: [{ match: { path: '/', pathType: 'prefix' }, action: { type: 'static', static: { root: '@managed', index: ['index.html'] } } }] } })
+  await api('POST', '/config/publish', { comment: 'album' })
+
+  // The visitors. Their browser takes the test certificate for a real one, or it would refuse passkeys.
+  const theirs = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors'] })
+  try {
+    const visitor = async (size) => {
+      const ctx = await theirs.newContext({ viewport: size })
+      const p = await ctx.newPage()
+      p.setDefaultTimeout(10000)
+      p.on('pageerror', (e) => pageErrors.push('sign-in page: ' + e))
+      p.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) pageErrors.push('sign-in page: ' + m.text()) })
+      const cdp = await ctx.newCDPSession(p)
+      await cdp.send('WebAuthn.enable')
+      await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
+      return { p, ctx, shot: (n) => shots && p.screenshot({ path: `${shots}/signin-${n}.png` }), fits: async (where) => check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), where + ' scrolls sideways') }
+    }
+    const album = `https://album.localhost:${httpsPort}/`
+    // Jane on a phone, with a passkey.
+    const j = await visitor({ width: 375, height: 740 })
+    for (let i = 0; ; i++) { // the certificate is made right after publishing
+      try { await j.p.goto(album, { waitUntil: 'domcontentloaded' }); break } catch (e) { if (i > 20) throw e; await j.p.waitForTimeout(500) }
+    }
+    await j.p.getByRole('heading', { name: 'Sign in to continue' }).waitFor()
+    await j.p.getByText('Album', { exact: true }).waitFor()
+    await j.fits('the sign-in page')
+    await j.shot('start-phone')
+    await j.p.goto(jane, { waitUntil: 'domcontentloaded' })
+    await j.p.getByRole('heading', { name: 'Welcome, Jane' }).waitFor()
+    check(!j.p.url().includes('#'), 'the link stays in the address bar')
+    await j.p.getByRole('button', { name: 'Make a passkey' }).click()
+    await j.p.getByRole('heading', { name: 'Your apps' }).waitFor()
+    await j.fits('the list of apps')
+    await j.shot('apps-phone')
+    await j.p.getByRole('link', { name: /Album/ }).click()
+    await j.p.waitForURL(album)
+    await j.p.goto(`https://login.localhost:${httpsPort}/`, { waitUntil: 'domcontentloaded' })
+    await j.p.getByRole('button', { name: 'Sign out' }).click()
+    await j.p.getByRole('heading', { name: 'Sign in to continue' }).waitFor()
+    await j.p.goto(album + 'later?x=1', { waitUntil: 'domcontentloaded' })
+    await j.p.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await j.p.waitForURL(album + 'later?x=1')
+    await j.ctx.close()
+
+    // Tom on a computer, with a password and codes, and without the group.
+    const t = await visitor({ width: 1280, height: 800 })
+    await t.p.goto(tom, { waitUntil: 'domcontentloaded' })
+    await t.p.getByRole('button', { name: 'Choose a password' }).click()
+    await t.p.getByLabel('New password').fill('tom has a password')
+    await t.p.getByRole('button', { name: 'Save and sign in' }).click()
+    await t.p.getByText('There is no app for you yet').waitFor()
+    await t.p.goto(album, { waitUntil: 'domcontentloaded' })
+    await t.p.getByRole('heading', { name: 'You cannot open Album' }).waitFor()
+    await t.shot('not-for-you')
+    await t.p.getByRole('link', { name: 'Your apps' }).click()
+    await t.p.getByRole('link', { name: 'Account' }).click()
+    await t.p.getByText('Two-factor codes').click()
+    await t.p.getByRole('group').filter({ hasText: 'Two-factor codes' }).getByLabel('Your password now').fill('tom has a password')
+    await t.p.getByRole('button', { name: 'Set up', exact: true }).click()
+    const key = (await t.p.locator('.key').innerText()).replace(/\s/g, '')
+    await t.shot('codes')
+    await t.p.getByLabel('Code from the app').fill(totp(key))
+    await t.p.getByRole('button', { name: 'Turn on' }).click()
+    await t.p.getByRole('heading', { name: 'Save your recovery codes' }).waitFor()
+    const recovery = (await t.p.locator('pre').innerText()).split('\n')[0].trim()
+    await t.p.getByLabel('I have saved the recovery codes').check()
+    await t.p.getByRole('button', { name: 'Continue' }).click()
+    await t.p.getByRole('button', { name: 'Sign out', exact: true }).last().click()
+    await t.p.getByRole('heading', { name: 'Sign in to continue' }).waitFor()
+    // In the group now: at once, and with the code.
+    const id = (await api('GET', '/visitors')).visitors.find((v) => v.username === 'tom').id
+    await api('PUT', '/visitors/' + id, { groups: policy.data.signIn.groups })
+    await t.p.goto(album, { waitUntil: 'domcontentloaded' })
+    await t.p.getByRole('button', { name: 'Use a password' }).click()
+    await t.p.getByLabel('Username').fill('tom')
+    await t.p.getByLabel('Password').fill('wrong')
+    await t.p.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await t.p.getByText('Wrong username or password.').waitFor()
+    await t.shot('password')
+    await t.p.getByLabel('Password').fill('tom has a password')
+    await t.p.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await t.p.getByRole('heading', { name: 'Two-factor code' }).waitFor()
+    await t.p.getByLabel('Code').fill(recovery)
+    await t.p.getByRole('button', { name: 'Verify' }).click()
+    await t.p.waitForURL(album)
+  } finally {
+    await theirs.close()
+  }
+  await go('/')
+})
+
 step('sign out', async () => {
   await page.getByRole('button', { name: /Sign out|Log out/ }).click()
   await page.getByLabel('Password').waitFor()

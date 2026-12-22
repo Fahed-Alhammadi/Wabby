@@ -28,6 +28,9 @@ const Profiles = lazy(() => import('./pages/Profiles'))
 const IPRules = lazy(() => import('./pages/IPRules'))
 const IPLists = lazy(() => import('./pages/IPLists'))
 const AccessPolicies = lazy(() => import('./pages/AccessPolicies'))
+const Visitors = lazy(() => import('./pages/Visitors'))
+const VisitorGroups = lazy(() => import('./pages/Visitors').then((m) => ({ default: m.VisitorGroups })))
+const SignInPage = lazy(() => import('./pages/SignInPage'))
 const SecurityEvents = lazy(() => import('./pages/SecurityEvents'))
 const Analytics = lazy(() => import('./pages/Analytics'))
 const Logs = lazy(() => import('./pages/Logs'))
@@ -139,6 +142,9 @@ function App() {
           <Route path="/security/ip" element={page(<IPRules />)} />
           <Route path="/security/lists" element={page(<IPLists />)} />
           <Route path="/security/access" element={page(<AccessPolicies />)} />
+          <Route path="/security/visitors" element={page(<Visitors />)} />
+          <Route path="/security/groups" element={page(<VisitorGroups />)} />
+          <Route path="/security/sign-in" element={page(<SignInPage />)} />
           <Route path="/security/events" element={page(<SecurityEvents />)} />
           <Route path="/analytics" element={page(<Analytics />)} />
           <Route path="/logs" element={page(<Logs />)} />

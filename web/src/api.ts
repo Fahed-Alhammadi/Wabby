@@ -136,7 +136,8 @@ export type User = {
 export type Match = { path: string; pathType: 'prefix' | 'exact' | 'regex'; methods?: string[]; headers?: { name: string; value?: string }[] }
 export type HeaderOps = { set?: Record<string, string>; remove?: string[] }
 export type Action = {
-  type: 'static' | 'proxy' | 'redirect' | 'fixed' | 'fastcgi' | 'console'
+  type: 'static' | 'proxy' | 'redirect' | 'fixed' | 'fastcgi' | 'console' | 'signin'
+  signIn?: Record<string, never>
   static?: { root: string; index?: string[]; spa?: boolean; errorDocument?: string; cacheControl?: string; precompressed?: boolean; compress?: boolean; stripPrefix?: boolean }
   proxy?: { poolId: string; stripPrefix?: boolean; hostPolicy?: string; customHost?: string; connectTimeoutSec?: number; responseHeaderTimeoutSec?: number; idleTimeoutSec?: number; retries?: number; cache?: { ttlSec: number } | null }
   redirect?: { to: string; code: number; preservePath?: boolean; preserveQuery?: boolean }
@@ -155,7 +156,7 @@ export type ErrorPage = { html?: string }
 export type SiteOwn = { https: boolean; errorPage: boolean }
 export type SiteDefaults = { redirectHttp: boolean; hsts: boolean; hstsMaxAgeSec: number; errorPage: ErrorPage | null }
 export type Site = {
-  id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed' | 'console'; domains: string[]; tls: SiteTLS
+  id?: string; name: string; enabled: boolean; type: 'static' | 'proxy' | 'php' | 'mixed' | 'console' | 'signin'; domains: string[]; tls: SiteTLS
   certMode: 'auto' | 'internal' | 'manual' | 'none'; acmeChallenge: string; dnsProviderId: string; keyType?: string; routes: Route[]
   profileId: string; accessPolicyId: string; responseHeaders?: Record<string, string>; allowEncodedSlashes: boolean; accessLog: boolean; notes: string
   maintenance?: { enabled: boolean; message?: string; allowCidrs?: string[] } | null; errorPage?: ErrorPage | null
@@ -186,7 +187,17 @@ export type Profile = {
   responses?: { hideServer: boolean; hideErrors: boolean; inspect?: string; inspectLimitBytes?: number }
   customRules?: CustomRule[]
 }
-export type AccessPolicy = { name: string; type: 'basic' | 'forward'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null }
+export type AccessPolicy = { name: string; type: 'basic' | 'forward' | 'signin'; realm: string; users: { username: string; password?: string; hasPassword?: boolean }[]; forward?: { url: string; copyResponseHeaders?: string[]; timeoutSec?: number } | null; signIn?: SignInPolicy | null }
+export type SignInPolicy = { everyone?: boolean; groups?: string[]; visitors?: string[]; openPaths?: string[]; allowCrossSite?: boolean }
+export type Visitor = {
+  id: string; username: string; name: string; email: string; groups: string[]; disabled: boolean; hasPassword: boolean; totpEnabled: boolean; passkeys: number; sessions: number
+  createdAt: string; lastLoginAt: string; inviteUntil: string
+}
+export type VisitorGroup = { id: string; name: string; members: number }
+export type SignInPage = {
+  url: string; siteId: string; domain: string; enabled: boolean; withoutSecondFactor: string[]
+  settings: { requireSecondFactor: boolean; sessionHours: number; idleHours: number }
+}
 export type IPRule = {
   cidr: string; listId?: string; action: 'allow' | 'deny'; siteId: string; profileId?: string; expiresAt?: string | null; reason: string
   createdBy?: string; skipFirewall?: boolean; drop?: boolean

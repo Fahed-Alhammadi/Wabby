@@ -20,6 +20,8 @@ Go modules (built into wabby-engine, wabby-console, wabby-cli)
   maxminddb-golang v2            ISC            https://github.com/oschwald/maxminddb-golang
   modernc.org/sqlite             BSD-3-Clause   https://gitlab.com/cznic/sqlite
   go.yaml.in/yaml v3             MIT and Apache-2.0   https://github.com/yaml/go-yaml
+  minio-go v7                    Apache-2.0     https://github.com/minio/minio-go
+  pkg/sftp                       BSD-2-Clause   https://github.com/pkg/sftp
   golang.org/x/crypto, x/net     BSD-3-Clause   https://go.googlesource.com
   The Go standard library        BSD-3-Clause   https://go.dev
 

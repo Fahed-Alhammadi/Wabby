@@ -88,6 +88,8 @@ type Manager struct {
 	editMu        sync.Mutex
 	kickCh        chan struct{}
 	certMu        sync.Mutex // one certificate pass at a time
+	copyMu        sync.Mutex // one round of backup copies at a time
+	openTarget    func(context.Context, BackupRemote) (backupTarget, error)
 	setupProblem  atomic.Pointer[string]
 	acmeMu        sync.Mutex
 	oidcMu        sync.Mutex
@@ -123,7 +125,7 @@ func New(opt Options) (*Manager, error) {
 		return nil, fmt.Errorf("insights database: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{opt: opt, log: opt.Logger, db: db, insights: ins, masterKey: key,
+	m := &Manager{openTarget: openBackupTarget, opt: opt, log: opt.Logger, db: db, insights: ins, masterKey: key,
 		engine: control.NewClient(opt.ControlSocket), hub: newHub(), limiter: newLoginLimiter(),
 		hashGate: make(chan struct{}, 2), kickCh: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 	for _, c := range opt.TrustedProxies {
@@ -194,6 +196,7 @@ func (m *Manager) Start() error {
 	m.background("housekeeping", 10*time.Minute, m.housekeeping)
 	m.background("alerts", 30*time.Second, m.alertTick)
 	m.background("iplists", time.Minute, m.listTick)
+	m.background("backup copies", 30*time.Second, m.copyTick)
 	return nil
 }
 

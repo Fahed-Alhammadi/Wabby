@@ -49,6 +49,8 @@ type Settings struct {
 		IncludeSites  bool   `json:"includeSites"`
 		Passphrase    string `json:"passphrase"`
 		PassphraseSet bool   `json:"passphraseSet"`
+		// Remote is where scheduled backups are copied to.
+		Remote BackupRemote `json:"remote"`
 	} `json:"backup"`
 	OIDC struct {
 		Enabled         bool     `json:"enabled"`
@@ -79,6 +81,7 @@ func defaultSettings() Settings {
 	s.Retention.MinuteDays, s.Retention.HourDays, s.Retention.EventDays, s.Retention.AuditDays, s.Retention.TopDays = 7, 365, 30, 365, 30
 	s.ACME.Directory, s.ACME.RenewDays = "letsencrypt", 30
 	s.Backup.Hour, s.Backup.Keep = 3, 14
+	s.Backup.Remote.Keep, s.Backup.Remote.SFTP.Port = 30, 22
 	s.OIDC.ButtonLabel = "Single sign-on"
 	s.OIDC.AdminEmails = []string{}
 	s.Alerts.CertExpiryDays, s.Alerts.ErrorRatePct, s.Alerts.DiskFreePct = 14, 20, 10
@@ -108,6 +111,10 @@ func (s *Settings) clamp() {
 	cl(&s.ACME.RenewDays, 5, 60)
 	cl(&s.Backup.Hour, 0, 23)
 	cl(&s.Backup.Keep, 1, 365)
+	cl(&s.Backup.Remote.Keep, 0, 3650)
+	if t := s.Backup.Remote.Type; t != "s3" && t != "sftp" {
+		s.Backup.Remote.Type = ""
+	}
 	cl(&s.Alerts.CertExpiryDays, 1, 60)
 	if s.RequireTwoFactor != "admins" && s.RequireTwoFactor != "everyone" {
 		s.RequireTwoFactor = "off"

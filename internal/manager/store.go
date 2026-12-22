@@ -135,6 +135,12 @@ var migrations = []string{
 		SELECT actor_id, ip, MAX(time) FROM audit_events
 		WHERE action = 'auth.login' AND result = 'ok' AND ip <> '' AND actor_id IN (SELECT id FROM users)
 		GROUP BY actor_id, ip;`,
+	// Copies of scheduled backups at another place. place is where the copy went; status is
+	// pending, done, failed or deleted (removed there because newer ones took its place).
+	`CREATE TABLE backup_copies (
+		id TEXT PRIMARY KEY, backup_id TEXT NOT NULL, file TEXT NOT NULL, place TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt TEXT NOT NULL,
+		error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, uploaded_at TEXT NOT NULL DEFAULT '');`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

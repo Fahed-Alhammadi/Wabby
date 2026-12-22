@@ -768,6 +768,7 @@ func (m *Manager) scheduledBackup(ctx context.Context, st Settings) {
 			return err
 		}
 		j.logf("Backup %s written", b.File)
+		m.queueCopy(ctx, b)
 		rows, err := m.db.QueryContext(ctx, "SELECT id, file FROM backups WHERE kind = 'scheduled' ORDER BY created_at DESC LIMIT -1 OFFSET ?", st.Backup.Keep)
 		if err == nil {
 			var old [][2]string

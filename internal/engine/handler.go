@@ -140,6 +140,18 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.RouteID = route.cfg.ID
+	also, ok := site.others(route, r)
+	if !ok {
+		info.Shield = "auth"
+		route.policy.emit(r, info, "auth", "block", "warning", "", "A path written so that it could pass by an access policy", true)
+		plainError(rec, r, http.StatusBadRequest, "The request path is not allowed")
+		return
+	}
+	info.also = also
+	if site.guarded {
+		keepHeaders(r)
+		site.dropClaims(r)
+	}
 
 	// Response headers are applied when the header is written, so they also cover responses
 	// that come from an upstream.

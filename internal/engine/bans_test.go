@@ -2,10 +2,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -233,5 +235,106 @@ func TestBanHistorySurvivesARestart(t *testing.T) {
 	}
 	if d := banAgain(again, clock, 0, cfg); d != 4*time.Hour {
 		t.Errorf("the third ban after a restart: %v, want 4h", d)
+	}
+}
+
+// A page of a protected app asks for dozens of files at once. When the password is not
+// remembered (first visit, after five minutes, after a publish) all of them must pass.
+func TestRightPasswordInParallelIsNeverPunished(t *testing.T) {
+	te := newTestEngine(t)
+	up := echoUpstream(t)
+	hash, _ := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.DefaultCost)
+	p := profile("std", "off")
+	p.AutoBan = &config.AutoBan{Threshold: 4, WindowSec: 60, BanSec: 60}
+	te.apply(shieldSnapshot(te, up.URL, p, func(s *config.Snapshot) {
+		pol := config.AccessPolicy{ID: "team", Name: "team", Type: "basic", Realm: "Team"}
+		for i := 0; i < 14; i++ {
+			pol.Users = append(pol.Users, config.BasicUser{Username: fmt.Sprintf("user%d", i), Hash: string(hash)})
+		}
+		s.AccessPolicies = []config.AccessPolicy{pol}
+		s.Sites[0].AccessPolicyID = "team"
+	}))
+	parallel := func(n int, user func(int) string, pass string) map[int]int {
+		codes, mu, wg := map[int]int{}, sync.Mutex{}, sync.WaitGroup{}
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req, _ := http.NewRequest("GET", "http://s.test/private", nil)
+				req.SetBasicAuth(user(i), pass)
+				resp, err := te.client().Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp.Body.Close()
+				mu.Lock()
+				codes[resp.StatusCode]++
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+		return codes
+	}
+	if got := parallel(40, func(int) string { return "user0" }, "correct horse"); got[200] != 40 {
+		t.Errorf("one person, 40 requests at once: %v", got)
+	}
+	// Many people behind one address. A few may be asked to wait, but nobody is banned.
+	parallel(56, func(i int) string { return fmt.Sprintf("user%d", i%14) }, "correct horse")
+	if n := te.Status().ActiveBans; n != 0 {
+		t.Fatalf("%d bans for right passwords", n)
+	}
+	// Right passwords use nothing up: the next person gets in.
+	if got := parallel(1, func(int) string { return "user13" }, "correct horse"); got[200] != 1 {
+		t.Errorf("afterwards: %v", got)
+	}
+}
+
+func TestOneBurstIsOneBan(t *testing.T) {
+	b, clock := clockedBans()
+	cfg := &config.AutoBan{Threshold: 2, WindowSec: 60, BanSec: 3600, Escalate: true}
+	ip := netip.MustParseAddr("198.51.100.9")
+	bans := 0
+	for i := 0; i < 50; i++ {
+		if b.offence(ip, cfg) > 0 {
+			bans++
+		}
+	}
+	if bans != 1 || b.history[banKey(ip)].count != 1 {
+		t.Errorf("%d bans, history %+v", bans, b.history[banKey(ip)])
+	}
+	*clock = clock.Add(59 * time.Minute)
+	if !b.banned(ip) {
+		t.Error("the ban ended early")
+	}
+	*clock = clock.Add(2 * time.Minute)
+	if b.banned(ip) {
+		t.Error("the ban lasts longer than the profile says")
+	}
+}
+
+// An address with an allow rule collects no hidden ban that starts when the rule goes away.
+func TestAllowedAddressCollectsNoBan(t *testing.T) {
+	te := newTestEngine(t)
+	up := echoUpstream(t)
+	hash, _ := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.MinCost)
+	p := profile("std", "off")
+	p.AutoBan = &config.AutoBan{Threshold: 3, WindowSec: 60, BanSec: 600, Escalate: true}
+	te.apply(shieldSnapshot(te, up.URL, p, func(s *config.Snapshot) {
+		s.AccessPolicies = []config.AccessPolicy{{ID: "team", Name: "team", Type: "basic", Users: []config.BasicUser{{Username: "jane", Hash: string(hash)}}}}
+		s.Sites[0].AccessPolicyID = "team"
+	}))
+	if err := te.SetIPRules([]config.IPRule{{ID: "office", CIDR: "127.0.0.1", Action: "allow"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		req, _ := http.NewRequest("GET", "http://s.test/private", nil)
+		req.SetBasicAuth("jane", "wrong")
+		if resp, err := te.client().Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	if n := te.Status().ActiveBans; n != 0 {
+		t.Errorf("%d hidden bans", n)
 	}
 }

@@ -958,6 +958,9 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 			return errConflict("This is the only administrator. Make another user an administrator first.")
 		}
 	}
+	if in.ResetTOTP && u.ID == c.user.ID && twoFactorApplies(m.settings(rctx).RequireTwoFactor, u) {
+		return errConflict("Two-factor sign-in is required for your account.")
+	}
 	files := u.CanManageFiles
 	if in.CanManageFiles != nil {
 		files = *in.CanManageFiles

@@ -114,7 +114,7 @@ The console sends the engine a complete, validated configuration over a private 
 
 The engine keeps the last configuration that worked. **If the console crashes or hangs, your websites keep running.** A crashed console is started again by itself; a hung one needs `docker restart wabby`. When the container restarts, the engine starts with that last good configuration right away, before the console is ready.
 
-No telemetry. Wabby does not contact anything on its own except the certificate authority you chose, your DNS provider for DNS-01, the notification channels you set up, and the place you chose for backup copies.
+No telemetry. Wabby contacts only what you set up: the certificate authority, your DNS provider for DNS-01, notification channels, the place for backup copies, IP lists you download, and, if you use them, your Git repositories, CrowdSec, and the services for sign-in.
 
 ## Install
 

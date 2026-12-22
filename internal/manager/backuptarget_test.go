@@ -162,6 +162,7 @@ type fakeSFTP struct {
 	conns    atomic.Int32
 	hostKeys []ssh.Signer
 	userKey  ssh.Signer
+	onlyRSA  atomic.Bool
 	cut      atomic.Int64 // close the connection after this many bytes, when above 0
 }
 
@@ -216,7 +217,12 @@ func newFakeSFTP(t *testing.T) *fakeSFTP {
 				return
 			}
 			f.conns.Add(1)
-			go f.serve(c, cfg)
+			use := cfg
+			if f.onlyRSA.Load() {
+				use = &ssh.ServerConfig{PasswordCallback: cfg.PasswordCallback}
+				use.AddHostKey(f.hostKeys[1])
+			}
+			go f.serve(c, use)
 		}
 	}()
 	return f
@@ -425,6 +431,22 @@ func TestBackupTargetSFTPHostKey(t *testing.T) {
 	}
 }
 
+// The accepted key was Ed25519 and the server, set up again, has only RSA now.
+func TestBackupTargetSFTPOtherKindOfKey(t *testing.T) {
+	f := newFakeSFTP(t)
+	r := f.remote()
+	r.SFTP.HostKey = string(ssh.MarshalAuthorizedKey(f.hostKeys[0].PublicKey()))
+	f.onlyRSA.Store(true)
+	_, err := openBackupTarget(context.Background(), r)
+	var hk *hostKeyError
+	if !errors.As(err, &hk) || !hk.Changed || hk.Key == nil || hk.Key.Type() != ssh.KeyAlgoRSA {
+		t.Errorf("%v", err)
+	}
+	if n := f.auths.Load(); n != 0 {
+		t.Errorf("%d sign-ins were tried", n)
+	}
+}
+
 func TestBackupTargetSFTPCutConnection(t *testing.T) {
 	f := newFakeSFTP(t)
 	f.cut.Store(3 << 20)
@@ -520,8 +542,11 @@ func TestRealBackupTargets(t *testing.T) {
 func TestRemotePlaceHoldsNoSecret(t *testing.T) {
 	r := BackupRemote{Type: "sftp", SFTP: RemoteSFTP{Host: "nas", Port: 22, Username: "u", Password: "pw", PrivateKey: "pk", Folder: "/b"}}
 	s := BackupRemote{Type: "s3", S3: RemoteS3{Endpoint: "s3.example.com", Bucket: "b", Folder: "f", AccessKey: "ak", SecretKey: "sk"}}
-	got := []string{r.place(), s.place()}
-	if !slices.Equal(got, []string{"sftp://u@nas:22/b", "s3://s3.example.com/b/f"}) {
+	// A folder at the root and one of the same name in the home folder are two places.
+	home := r
+	home.SFTP.Folder = "b"
+	got := []string{r.place(), home.place(), s.place()}
+	if !slices.Equal(got, []string{"sftp://u@nas:22/b", "sftp://u@nas:22/~/b", "s3://s3.example.com/b/f"}) {
 		t.Errorf("%v", got)
 	}
 	if _, err := url.Parse(got[0]); err != nil {

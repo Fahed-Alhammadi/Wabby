@@ -21,7 +21,7 @@ const blank: Form = { username: '', firstName: '', lastName: '', email: '', role
 
 export default function Users() {
   const [params] = useSearchParams()
-  const { user: me } = useAuth()
+  const { user: me, twoFactorRequired } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
   const list = useQuery({ queryKey: ['users'], queryFn: () => get<User[]>('/users') })
@@ -79,7 +79,7 @@ export default function Users() {
               <TextField label={form.id ? 'New password (empty keeps the current one)' : 'Password'} name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Tell it to the user in person; they can change it under their account." value={form.password} onChange={(v) => set({ password: v })} />
               <Toggle label="May upload and change website files" checked={form.canManageFiles} onChange={(v) => set({ canManageFiles: v })} disabled={form.role === 'viewer'} />
               <Toggle label="May download certificates with their private keys" hint="Administrators only. Whoever has a private key can impersonate the website." checked={form.canExportCerts} onChange={(v) => set({ canExportCerts: v })} disabled={form.role !== 'admin'} />
-              {form.id && form.totpEnabled ? <Toggle label="Turn their two-factor sign-in off" hint="For a user who lost their phone. They can set it up again afterwards." checked={form.resetTOTP} onChange={(v) => set({ resetTOTP: v })} /> : null}
+              {form.id && form.totpEnabled && !(twoFactorRequired && form.id === me.id) ? <Toggle label="Turn their two-factor sign-in off" hint="For a user who lost their phone. They can set it up again afterwards." checked={form.resetTOTP} onChange={(v) => set({ resetTOTP: v })} /> : null}
               {form.id ? <Toggle label="Disabled" hint="Cannot sign in; API tokens stop working. Nothing is deleted." checked={form.disabled} onChange={(v) => set({ disabled: v })} disabled={form.id === me.id} /> : null}
               {form.id ? <p className="text-[12px] text-muted">Created {fmtDate((form as any).createdAt)}.</p> : null}
               <SaveError error={save.error} />

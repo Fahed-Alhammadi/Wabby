@@ -72,6 +72,9 @@ func TestTwoFactorRuleNeedsOwnCodesFirst(t *testing.T) {
 		t.Error("the Account page is not told that the codes must stay on")
 	}
 	r.fail(409, "POST", "/auth/totp/disable", map[string]string{"password": testPassword})
+	var self struct{ User struct{ ID string } }
+	r.call("GET", "/auth/me", nil, &self)
+	r.fail(409, "PUT", "/users/"+self.User.ID, map[string]any{"resetTOTP": true}) // no way around it
 	r.requireTwoFactor("off")
 	r.call("POST", "/auth/totp/disable", map[string]string{"password": testPassword}, nil)
 }

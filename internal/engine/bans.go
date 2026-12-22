@@ -95,6 +95,10 @@ func (b *banList) offence(ip netip.Addr, cfg *config.AutoBan) time.Duration {
 	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// Requests that were on their way when the ban began belong to it: one burst is one ban.
+	if until, ok := b.bans[key]; ok && !now.After(until) {
+		return 0
+	}
 	o := b.offences[key]
 	if o == nil || now.Sub(o.start) > time.Duration(cfg.WindowSec)*time.Second {
 		if len(b.offences) >= banListMax {

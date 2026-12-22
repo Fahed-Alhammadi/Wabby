@@ -161,8 +161,12 @@ func (p *policyRT) deny(w http.ResponseWriter, r *http.Request, info *reqInfo, s
 	plainError(w, r, code, msg)
 }
 
-// strike counts a blocked request towards the automatic ban of the profile.
+// strike counts a blocked request towards the automatic ban of the profile. An address with an
+// allow rule is exempt from bans, so it does not collect one for later either.
 func (p *policyRT) strike(r *http.Request, info *reqInfo) {
+	if info.ipAllowed {
+		return
+	}
 	if p.profile != nil && p.profile.cfg.AutoBan != nil && info.ClientIP.IsValid() {
 		ab := p.profile.cfg.AutoBan
 		if d := p.s.e.bans.offence(info.ClientIP, ab); d > 0 {
@@ -591,6 +595,16 @@ func (l *tokenLimiter) take(key string, rate, burst float64) (bool, time.Duratio
 		return true, 0
 	}
 	return false, time.Duration((1 - b.tokens) / rate * float64(time.Second))
+}
+
+// refund gives back a token that take removed.
+func (l *tokenLimiter) refund(key string) {
+	s := l.shard(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b := s.m[key]; b != nil {
+		b.tokens = math.Min(b.burst, b.tokens+1)
+	}
 }
 
 // allow is take without the wait time.

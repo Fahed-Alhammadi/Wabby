@@ -25,7 +25,9 @@ backup copies on another machine.**
 
 **New**
 - Required two-factor sign-in, for administrators or for everyone (Settings, Sign-in and sessions). Someone without it
-  sees only the setup after their password. A passkey counts. Set it up on your own account first.
+  sees only the setup after their password. Signing in with a passkey counts. Set up the codes on your own account first,
+  and have everyone else do it too before you turn the rule on: until an account has codes, its password alone is
+  enough to set them up, also when it has a passkey.
 - An alert when an account signs in to the console from an address it has not used in the last 90 days.
 - Scheduled backups can be copied to S3 storage or an SFTP server (Settings, Scheduled backups). A failed copy is tried
   again four times and then reported. The key of an SFTP server is shown for you to accept, and a changed key stops

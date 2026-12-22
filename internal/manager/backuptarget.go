@@ -64,7 +64,11 @@ func (r BackupRemote) place() string {
 	case "s3":
 		return "s3://" + path.Join(strings.TrimPrefix(strings.TrimPrefix(r.S3.Endpoint, "https://"), "http://"), r.S3.Bucket, r.S3.Folder)
 	case "sftp":
-		return fmt.Sprintf("sftp://%s@%s/%s", r.SFTP.Username, net.JoinHostPort(r.SFTP.Host, strconv.Itoa(r.SFTP.Port)), strings.TrimPrefix(r.SFTP.Folder, "/"))
+		folder := r.SFTP.Folder
+		if !strings.HasPrefix(folder, "/") {
+			folder = path.Join("/~", folder) // in the home folder of the user
+		}
+		return fmt.Sprintf("sftp://%s@%s%s", r.SFTP.Username, net.JoinHostPort(r.SFTP.Host, strconv.Itoa(r.SFTP.Port)), folder)
 	}
 	return ""
 }
@@ -295,6 +299,15 @@ func openSFTP(ctx context.Context, r RemoteSFTP) (backupTarget, error) {
 		conn.Close()
 		if refused != nil {
 			return nil, refused
+		}
+		// The server has no key of the accepted kind any more. Ask once for the one it has now, so
+		// the administrator sees it; this connection has no password to give away.
+		var none *ssh.AlgorithmNegotiationError
+		if accepted != nil && errors.As(err, &none) {
+			var hk *hostKeyError
+			if _, err2 := openSFTP(ctx, RemoteSFTP{Host: r.Host, Port: r.Port, Username: r.Username}); errors.As(err2, &hk) {
+				return nil, &hostKeyError{hk.Key, true}
+			}
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
 			return nil, errors.New("the server refused the username, password or key")

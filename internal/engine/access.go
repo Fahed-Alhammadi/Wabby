@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"io"
@@ -21,8 +22,15 @@ type accessRT struct {
 	users  map[string]string
 	client *http.Client
 
-	mu    sync.Mutex
-	cache map[[32]byte]time.Time
+	mu      sync.Mutex
+	cache   map[[32]byte]time.Time      // right passwords, for five minutes
+	running map[[32]byte]*passwordCheck // one check at a time for the same name and password
+	pending map[string]int              // checks going on per client (limitKeyIP)
+}
+
+type passwordCheck struct {
+	done chan struct{}
+	ok   bool // valid once done is closed
 }
 
 // dummyHash is compared against when the user does not exist, so the answer takes the same
@@ -30,7 +38,8 @@ type accessRT struct {
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("wabby-no-such-user"), bcrypt.DefaultCost)
 
 func newAccessRT(cfg *config.AccessPolicy, e *Engine) *accessRT {
-	a := &accessRT{cfg: cfg, e: e, users: map[string]string{}, cache: map[[32]byte]time.Time{}}
+	a := &accessRT{cfg: cfg, e: e, users: map[string]string{}, cache: map[[32]byte]time.Time{},
+		running: map[[32]byte]*passwordCheck{}, pending: map[string]int{}}
 	for _, u := range cfg.Users {
 		a.users[u.Username] = u.Hash
 	}
@@ -66,43 +75,95 @@ func (a *accessRT) basic(w http.ResponseWriter, r *http.Request, info *reqInfo, 
 	if !ok {
 		return challenge()
 	}
-	// Failed attempts are limited per client, so passwords cannot be guessed at speed.
-	failKey := "auth\x00" + a.cfg.ID + "\x00" + limitKeyIP(info.ClientIP)
-	hash, known := a.users[user]
-	key := sha256.Sum256([]byte(user + "\x00" + pass + "\x00" + hash))
-	a.mu.Lock()
-	until, cached := a.cache[key]
-	a.mu.Unlock()
-	if known && cached && time.Now().Before(until) {
+	switch a.password(r.Context(), user, pass, limitKeyIP(info.ClientIP)) {
+	case passwordRight:
 		r.Header.Set("X-Forwarded-User", user)
 		return true
-	}
-	if !a.e.limiter.allow(failKey, 10.0/60, 10) {
+	case passwordWrong:
+		p.emit(r, info, "auth", "block", "notice", "", "Failed sign-in on a protected route", true)
+		p.strike(r, info) // a wrong password counts towards a ban; asking for one does not
+		return challenge()
+	case passwordTooMany:
 		p.emit(r, info, "auth", "block", "warning", "", "Too many failed sign-in attempts", true)
 		p.strike(r, info)
-		w.Header().Set("Retry-After", "60")
-		info.Shield = "auth"
-		plainError(w, r, http.StatusTooManyRequests, "")
-		return false
 	}
+	w.Header().Set("Retry-After", "60")
+	info.Shield = "auth"
+	plainError(w, r, http.StatusTooManyRequests, "")
+	return false
+}
+
+type passwordResult int
+
+const (
+	passwordRight   passwordResult = iota
+	passwordWrong                  // checked, and wrong
+	passwordTooMany                // not checked: this client had too many wrong ones
+	passwordBusy                   // not checked: too many checks for this client are going on
+)
+
+// password checks a name and password. Wrong ones are limited per client, so passwords cannot be
+// guessed at speed. Right ones use nothing up, however many arrive at once: a page with dozens
+// of files sends the same password with each, and many people can share one address.
+func (a *accessRT) password(ctx context.Context, user, pass, client string) passwordResult {
+	hash, known := a.users[user]
+	key := sha256.Sum256([]byte(user + "\x00" + pass + "\x00" + hash))
+	failKey := "auth\x00" + a.cfg.ID + "\x00" + client
+	a.mu.Lock()
+	if until, ok := a.cache[key]; known && ok && time.Now().Before(until) {
+		a.mu.Unlock()
+		return passwordRight
+	}
+	if c := a.running[key]; c != nil {
+		a.mu.Unlock()
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+			return passwordBusy
+		}
+		if c.ok {
+			return passwordRight
+		}
+		return passwordWrong
+	}
+	if !a.e.limiter.allow(failKey, 10.0/60, 10) {
+		busy := a.pending[client] > 0
+		a.mu.Unlock()
+		if busy { // the checks going on may all turn out right and give their places back
+			return passwordBusy
+		}
+		return passwordTooMany
+	}
+	c := &passwordCheck{done: make(chan struct{})}
+	a.running[key] = c
+	a.pending[client]++
+	a.mu.Unlock()
+
 	cmp := []byte(hash)
 	if !known {
 		cmp = dummyHash
 	}
-	err := bcrypt.CompareHashAndPassword(cmp, []byte(pass))
-	if !known || err != nil {
-		p.emit(r, info, "auth", "block", "notice", "", "Failed sign-in on a protected route", true)
-		p.strike(r, info) // a wrong password counts towards a ban; asking for one does not
-		return challenge()
-	}
+	ok := bcrypt.CompareHashAndPassword(cmp, []byte(pass)) == nil && known
+
 	a.mu.Lock()
-	if len(a.cache) > 1024 {
-		clear(a.cache)
+	defer a.mu.Unlock()
+	delete(a.running, key)
+	if a.pending[client]--; a.pending[client] == 0 {
+		delete(a.pending, client)
 	}
-	a.cache[key] = time.Now().Add(5 * time.Minute)
-	a.mu.Unlock()
-	r.Header.Set("X-Forwarded-User", user)
-	return true
+	if ok {
+		if len(a.cache) > 1024 {
+			clear(a.cache)
+		}
+		a.cache[key] = time.Now().Add(5 * time.Minute)
+		a.e.limiter.refund(failKey)
+	}
+	c.ok = ok
+	close(c.done)
+	if ok {
+		return passwordRight
+	}
+	return passwordWrong
 }
 
 // forward asks the authentication service. Any failure to get an answer denies the request.

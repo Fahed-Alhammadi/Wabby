@@ -43,6 +43,37 @@ const (
 // identityHeaders tell an app who the visitor is. From the outside they are a lie.
 var identityHeaders = []string{"Remote-User", "Remote-Name", "Remote-Email", "Remote-Groups"}
 
+// keepPrivate lets the visitor's own browser keep an answer, and nobody on the way.
+func keepPrivate(h http.Header) {
+	for _, name := range []string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control"} {
+		h.Del(name)
+	}
+	var keep []string
+	private := false
+	for _, line := range h.Values("Cache-Control") {
+		for _, part := range strings.Split(line, ",") {
+			part = strings.TrimSpace(part)
+			name, _, _ := strings.Cut(strings.ToLower(part), "=")
+			switch strings.TrimSpace(name) {
+			case "", "public", "s-maxage", "proxy-revalidate":
+				continue
+			case "private":
+				if strings.Contains(part, "=") { // only some headers would be private
+					continue
+				}
+				private = true
+			case "no-store":
+				private = true
+			}
+			keep = append(keep, part)
+		}
+	}
+	if !private {
+		keep = append(keep, "private")
+	}
+	h.Set("Cache-Control", strings.Join(keep, ", "))
+}
+
 // signInRT is the sign-in page as the running configuration knows it.
 type signInRT struct {
 	url string
@@ -128,20 +159,10 @@ func (a *accessRT) signIn(w http.ResponseWriter, r *http.Request, info *reqInfo,
 	renew := now.UnixMilli()-c.Renewed > store.renewAfter().Milliseconds()
 	c.Renewed = now.UnixMilli()
 	rec.before = append(rec.before, func(h http.Header, _ int) {
-		// What the app marks as meant for everybody stays as it is, without a cookie. Everything
-		// else is for this visitor: a CDN in front would keep pictures and documents by their
-		// ending and hand them to strangers, without asking Wabby.
-		d := directives(h)
-		_, public := d["public"]
-		_, shared := d["s-maxage"]
-		if public || shared {
-			return
-		}
-		_, private := d["private"]
-		_, noStore := d["no-store"]
-		if !private && !noStore {
-			h.Set("Cache-Control", strings.Join(append(h.Values("Cache-Control"), "private"), ", "))
-		}
+		// Every answer is for this visitor, also one that the app marks as "public": the app does not
+		// know that it is behind a sign-in. A CDN in front would keep it and hand it to strangers
+		// without asking Wabby.
+		keepPrivate(h)
 		if renew {
 			h.Add("Set-Cookie", store.cookie(c, now).String())
 		}

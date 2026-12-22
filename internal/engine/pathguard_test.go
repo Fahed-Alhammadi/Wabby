@@ -301,7 +301,7 @@ func TestOpenPathCannotBeLeft(t *testing.T) {
 func TestSignInAnswersArePrivateOnTheWay(t *testing.T) {
 	r := newSignInRig(t)
 	jane := r.in("v-jane", "photos.test")
-	for cc, want := range map[string]string{"": "private", "max-age=60": "max-age=60, private", "no-store": "no-store", "private, max-age=5": "private, max-age=5", "public, max-age=60": "public, max-age=60", "s-maxage=9": "s-maxage=9"} {
+	for cc, want := range map[string]string{"": "private", "max-age=60": "max-age=60, private", "no-store": "no-store", "private, max-age=5": "private, max-age=5", "public, max-age=60": "max-age=60, private", "s-maxage=9": "private", "Public , max-age=60, immutable": "max-age=60, immutable, private", `private="x-a", max-age=1`: "max-age=1, private"} {
 		resp, _ := r.get("https://photos.test/p.jpg?cc="+url.QueryEscape(cc), "Cookie", jane)
 		if got := resp.Header.Get("Cache-Control"); got != want {
 			t.Errorf("%q became %q, want %q", cc, got, want)

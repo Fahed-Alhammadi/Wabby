@@ -355,8 +355,16 @@ func TestSignInRenewal(t *testing.T) {
 	if _, got, ok := s.identify(c.Value, "app.test", time.Now()); !ok || got.At != old.At || got.Ends != old.Ends || got.Renewed <= old.Renewed {
 		t.Errorf("renewed to %+v", got)
 	}
-	if resp, _ := r.get("https://app.test/b?cc=public,max-age=60", "Cookie", hdr); setCookie(resp, cookieIn) != nil {
-		t.Error("a cookie on an answer that others may keep")
+	// Wabby's own cache keeps what the app calls public for everybody who may pass, but never the
+	// cookie of the one who asked first.
+	if resp, _ := r.get("https://app.test/b?cc=public,max-age=60", "Cookie", hdr); setCookie(resp, cookieIn) == nil || resp.Header.Get("Cache-Control") != "max-age=60, private" {
+		t.Errorf("first: %v", resp.Header)
+	}
+	fresh := old
+	fresh.Session, fresh.Renewed = "y", ms
+	resp, _ = r.get("https://app.test/b?cc=public,max-age=60", "Cookie", cookieIn+"="+s.seal(fresh))
+	if resp.Header.Get("X-Cache") != "HIT" || len(resp.Header.Values("Set-Cookie")) != 0 || resp.Header.Get("Cache-Control") != "max-age=60, private" {
+		t.Errorf("from the cache: %v", resp.Header)
 	}
 	if resp, _ := r.get("https://app.test/c", "Cookie", cookieIn+"="+c.Value); setCookie(resp, cookieIn) != nil {
 		t.Error("renewed at every request")

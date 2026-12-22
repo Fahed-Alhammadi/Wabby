@@ -100,6 +100,7 @@ details > .stack { padding: 4px 16px 18px; }
   .page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .road { min-height: 190px; }
   .brand { left: 20px; top: 20px; }
+  .road > svg { top: 8%; } /* the lit line stays behind the name, which makes room for the logo */
   .where { right: 20px; top: 58%; max-width: calc(100% - 64px); }
   .where b { font-size: 19px; }
   .tile:not(.small) { width: 46px; height: 46px; font-size: 20px; border-radius: 12px; }

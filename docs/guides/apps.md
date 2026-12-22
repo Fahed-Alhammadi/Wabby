@@ -146,3 +146,24 @@ The cache keeps answers of the app and serves them again without asking the app.
 | 403 with a request ID | The firewall blocked it. Look up the ID under Security events. |
 | The app shows Wabby's address for every visitor | The app does not trust the proxy yet. See the app's section above. |
 | Redirect loop | The app does not know the visitor used HTTPS. Set its "overwrite protocol" or public address setting. |
+
+## Gitea and Forgejo
+
+Tried with Gitea 28.5. In the browser everything works, also with the profile Strict. Git over HTTPS needs two exceptions
+in the firewall of a security profile of its own, because the addresses end in `.git` and Git sends its own kind of data:
+
+| Rule | Why it stops Git |
+| --- | --- |
+| 930130 | `/name/project.git/` looks like a search for a forgotten Git folder |
+| 920420 | `application/x-git-upload-pack-request` is not in the list of allowed content types |
+
+Behind Wabby's [sign-in page](sign-in-page.md), Git cannot show a page. List the projects that Git should reach under
+"Paths without a sign-in", for example `/jane/demo.git`, and `/api/v1` for apps that use a token. Gitea protects both itself.
+To let Gitea take the name from Wabby, set `ENABLE_REVERSE_PROXY_AUTHENTICATION = true` (section `service`) and
+`REVERSE_PROXY_AUTHENTICATION_USER = Remote-User` (section `security`), and make sure that Gitea can be reached only through Wabby.
+
+## Grafana
+
+Tried with Grafana 13.4 and the profile Strict, live updates included. Behind Wabby's sign-in page, these settings let Grafana
+take the name from Wabby (section `auth.proxy`): `enabled = true`, `header_name = Remote-User`, `header_property = username`,
+`headers = Name:Remote-Name Email:Remote-Email`. Make sure that Grafana can be reached only through Wabby.

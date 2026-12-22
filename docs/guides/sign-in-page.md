@@ -43,7 +43,8 @@ If an app has no such setting, people sign in twice, or you switch the app's own
   live connection that is already running goes on until it is opened again.
 - **How long:** a sign-in lasts 30 days, or 7 days without use. Both are on the page Sign-in page.
 - **Wabby's console is away** (an update, a restart): signed-in people go on. New sign-ins wait.
-- **A CDN in front:** answers for signed-in people are marked `private`, so that a CDN does not keep them. Do not set a CDN
+- **A CDN in front:** everything behind the sign-in page is marked `private`, also what the app calls public, so that a CDN
+  does not keep it. Do not set a CDN
   to "cache everything" for these websites.
 - **Backups and exports:** visitors, groups and their passkeys are in a backup, not in an exported configuration. After an
   import on a new installation, add the groups and choose them in the policies again.

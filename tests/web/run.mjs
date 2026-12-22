@@ -875,6 +875,8 @@ step('two-factor can be required: others see only the setup until they have done
   await page.getByRole('dialog').getByLabel('Your password').fill(password)
   await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
   await page.getByText('Two-factor sign-in is off.').waitFor()
+  await go(page, '/')
+  await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
 })
 
 step('sign out', async () => {

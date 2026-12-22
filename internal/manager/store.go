@@ -126,6 +126,15 @@ var migrations = []string{
 	// How the person signed in: password, mfa, passkey or sso. Empty (a session of an older
 	// version) counts as password.
 	`ALTER TABLE sessions ADD COLUMN method TEXT NOT NULL DEFAULT '';`,
+	// The addresses each account signed in from, for the alert about a new one. Starts with what
+	// the audit log knows, so an update does not report the addresses people already use.
+	`CREATE TABLE sign_in_addresses (
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, address TEXT NOT NULL,
+		last_seen TEXT NOT NULL, PRIMARY KEY (user_id, address)) WITHOUT ROWID;
+	INSERT INTO sign_in_addresses (user_id, address, last_seen)
+		SELECT actor_id, ip, MAX(time) FROM audit_events
+		WHERE action = 'auth.login' AND result = 'ok' AND ip <> '' AND actor_id IN (SELECT id FROM users)
+		GROUP BY actor_id, ip;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

@@ -229,6 +229,7 @@ const Alerts = () => (
           <FormSection title="Security and changes">
             <NumberField label="Blocked requests in five minutes above" min={0} hint="A sudden wave of blocked requests. 0 turns this off." value={s.alerts.securitySpike} onChange={(v) => a({ securitySpike: v })} className="max-w-64" />
             <Toggle label="Repeated failed sign-ins to this console" checked={s.alerts.failedSignIns} onChange={(v) => a({ failedSignIns: v })} />
+            <Toggle label="Sign-in to this console from a new address" hint="New means not used by this account in the last 90 days. A phone on mobile data can cause it more often." checked={s.alerts.newSignIn} onChange={(v) => a({ newSignIn: v })} />
             <Toggle label="Someone publishes a configuration" checked={s.alerts.configPublished} onChange={(v) => a({ configPublished: v })} />
           </FormSection>
         </>

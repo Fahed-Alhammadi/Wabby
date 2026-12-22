@@ -491,13 +491,8 @@ func (m *Manager) hLogin(c *ctx) error {
 	if u.TOTPEnabled {
 		return c.ok(map[string]any{"mfaRequired": true})
 	}
-	m.loginDone(rctx, u, c.ip, "password")
+	m.loginDone(rctx, c.r, u, c.ip, "password")
 	return c.ok(map[string]any{"user": u, "csrf": s.CSRF})
-}
-
-func (m *Manager) loginDone(ctx context.Context, u *User, ip, how string) {
-	m.db.ExecContext(ctx, "UPDATE users SET last_login_at = ? WHERE id = ?", now(), u.ID)
-	m.auditRaw(ctx, u.Username, u.ID, ip, "auth.login", "user", u.ID, u.Username, "ok", "Signed in ("+how+")")
 }
 
 func (m *Manager) hMFA(c *ctx) error {
@@ -544,7 +539,7 @@ func (m *Manager) hMFA(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	m.loginDone(rctx, c.user, c.ip, how)
+	m.loginDone(rctx, c.r, c.user, c.ip, how)
 	return c.ok(map[string]any{"user": c.user, "csrf": s.CSRF})
 }
 

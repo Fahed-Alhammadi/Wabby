@@ -318,7 +318,7 @@ func (m *Manager) oidcRoutes() {
 		if _, err := m.newSession(rctx, c.w, c.r, u, false, "sso"); err != nil {
 			return fail("The session could not be created.")
 		}
-		m.loginDone(rctx, u, c.ip, "single sign-on")
+		m.loginDone(rctx, c.r, u, c.ip, "single sign-on")
 		http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
 		http.Redirect(c.w, c.r, "/", http.StatusFound)
 		return nil

@@ -278,6 +278,7 @@ func (m *Manager) housekeeping(ctx context.Context) {
 	cut := func(days int) string { return time.Now().AddDate(0, 0, -days).UTC().Format(time.RFC3339Nano) }
 	m.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at < ?", now())
 	m.db.ExecContext(ctx, "DELETE FROM audit_events WHERE time < ?", cut(st.Retention.AuditDays))
+	m.db.ExecContext(ctx, "DELETE FROM sign_in_addresses WHERE last_seen < ?", cut(signInMemoryDays))
 	m.db.ExecContext(ctx, "DELETE FROM jobs WHERE created_at < ?", cut(30))
 	m.db.ExecContext(ctx, "DELETE FROM notifications WHERE time < ?", cut(90))
 	m.db.ExecContext(ctx, "DELETE FROM deliveries WHERE time < ?", cut(30))

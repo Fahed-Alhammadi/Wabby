@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -158,4 +160,131 @@ func TestTwoFactorRuleLocksNobodyOut(t *testing.T) {
 	}
 	r.setUpCodes()
 	r.call("GET", "/settings", nil, nil)
+}
+
+// signInFrom records a complete sign-in of the administrator from an address and returns the
+// alerts about sign-ins there are by then.
+func (r *rig) signInFrom(ip string) (titles []string, body string) {
+	r.t.Helper()
+	ctx := context.Background()
+	u, err := r.m.userByName(ctx, testAdmin)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/", nil)
+	req.Header.Set("User-Agent", "TestBrowser/1.0")
+	r.m.loginDone(ctx, req, u, ip, "password")
+	rows, err := r.m.db.Query("SELECT title, body FROM notifications WHERE kind = 'security' AND severity = 'warning' ORDER BY id")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t string
+		rows.Scan(&t, &body)
+		titles = append(titles, t)
+	}
+	return titles, body
+}
+
+func TestNewSignInAlert(t *testing.T) {
+	r := newRig(t)
+	expect := func(ip string, want int, why string) string {
+		t.Helper()
+		titles, body := r.signInFrom(ip)
+		if len(titles) != want {
+			t.Fatalf("%s: %d alerts, want %d (%v)", why, len(titles), want, titles)
+		}
+		if want > 0 && titles[want-1] != "New sign-in to the console as admin" {
+			t.Errorf("title: %q", titles[want-1])
+		}
+		return body
+	}
+	age := func(days int) {
+		r.m.db.Exec("UPDATE sign_in_addresses SET last_seen = ?", time.Now().AddDate(0, 0, -days).UTC().Format(time.RFC3339Nano))
+	}
+	expect("192.0.2.1", 0, "the first sign-in ever")
+	expect("192.0.2.1", 0, "the same address")
+	body := expect("198.51.100.7", 1, "a new address")
+	if !contains(body, "198.51.100.7", "password", "TestBrowser/1.0") {
+		t.Errorf("the alert says too little: %s", body)
+	}
+	expect("198.51.100.7", 1, "the new address again")
+	expect("2001:db8:1:2::1", 2, "a new IPv6 address")
+	expect("2001:db8:1:2:ffff::9", 2, "the same /64")
+	age(89)
+	expect("192.0.2.1", 2, "seen 89 days ago")
+	age(91)
+	expect("192.0.2.1", 3, "seen 91 days ago")
+
+	st := r.m.settings(context.Background())
+	st.Alerts.NewSignIn = false
+	r.m.saveSetting(context.Background(), r.m.db, "console", st)
+	expect("203.0.113.5", 3, "alert switched off")
+	st.Alerts.NewSignIn = true
+	r.m.saveSetting(context.Background(), r.m.db, "console", st)
+	expect("203.0.113.5", 3, "an address used while the alert was off is known")
+
+	age(91)
+	r.m.housekeeping(context.Background())
+	var n int
+	r.m.db.QueryRow("SELECT COUNT(*) FROM sign_in_addresses").Scan(&n)
+	if n != 0 {
+		t.Errorf("housekeeping kept %d old addresses", n)
+	}
+}
+
+// The real sign-in reaches the check, with the address of the request.
+func TestSignInIsRemembered(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	var addr string
+	r.m.db.QueryRow("SELECT address FROM sign_in_addresses").Scan(&addr)
+	if addr != "127.0.0.1" {
+		t.Errorf("remembered %q", addr)
+	}
+}
+
+// An update must not send an alert for the addresses people already use.
+func TestSignInAddressesFromTheAuditLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := openDB(path, migrations[:8])
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES ('u1', 'admin', '', 'admin', '', '')")
+	for _, e := range [][3]string{{"u1", "192.0.2.1", "ok"}, {"u1", "2001:db8:1:2::1", "ok"}, {"u1", "192.0.2.1", "ok"}, {"u1", "203.0.113.9", "denied"}, {"gone", "192.0.2.77", "ok"}} {
+		must("INSERT INTO audit_events (time, actor, actor_id, ip, action, result) VALUES (?, 'x', ?, ?, 'auth.login', ?)", now(), e[0], e[1], e[2])
+	}
+	db.Close()
+	if db, err = openDB(path, migrations); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var list string
+	db.QueryRow("SELECT group_concat(address) FROM (SELECT address FROM sign_in_addresses ORDER BY address)").Scan(&list)
+	if list != "192.0.2.1,2001:db8:1:2::1" {
+		t.Fatalf("known after the update: %s", list)
+	}
+	m := &Manager{db: db}
+	for ip, want := range map[string]bool{"192.0.2.1": true, "2001:db8:1:2:5::5": true, "203.0.113.9": false} {
+		if got := m.knownSignIn(context.Background(), "u1", ip); got != want {
+			t.Errorf("%s known: %v, want %v", ip, got, want)
+		}
+	}
+}
+
+func TestSignInAlertIsOnAfterAnUpdate(t *testing.T) {
+	r := newRig(t)
+	r.m.db.Exec(`INSERT INTO settings (key, value) VALUES ('console', '{"sessionHours":24,"alerts":{"failedSignIns":true}}')
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+	if !r.m.settings(context.Background()).Alerts.NewSignIn {
+		t.Error("settings of an older version turn the alert off")
+	}
 }

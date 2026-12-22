@@ -259,7 +259,7 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	m.loginDone(rctx, u, c.ip, "passkey")
+	m.loginDone(rctx, c.r, u, c.ip, "passkey")
 	return c.ok(map[string]any{"user": u, "csrf": s.CSRF})
 }
 

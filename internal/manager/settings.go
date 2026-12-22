@@ -68,6 +68,7 @@ type Settings struct {
 		EngineOffline   bool    `json:"engineOffline"`
 		SecuritySpike   int     `json:"securitySpike"`
 		FailedSignIns   bool    `json:"failedSignIns"`
+		NewSignIn       bool    `json:"newSignIn"` // a sign-in from an address the account has not used lately
 		ConfigPublished bool    `json:"configPublished"`
 	} `json:"alerts"`
 }
@@ -82,6 +83,7 @@ func defaultSettings() Settings {
 	s.OIDC.AdminEmails = []string{}
 	s.Alerts.CertExpiryDays, s.Alerts.ErrorRatePct, s.Alerts.DiskFreePct = 14, 20, 10
 	s.Alerts.UpstreamDown, s.Alerts.EngineOffline, s.Alerts.SecuritySpike = true, true, 200
+	s.Alerts.NewSignIn = true
 	return s
 }
 

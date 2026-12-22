@@ -1,14 +1,15 @@
-import { StrictMode, Suspense, lazy, useEffect } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './app.css'
-import { ApiError, get, setCsrf, setSignedOutHandler } from './api'
+import { ApiError, get, setCsrf, setSignedOutHandler, setTwoFactorHandler } from './api'
 import { AuthCtx, applyTheme, storedTheme } from './data'
 import type { Me } from './data'
 import { Centered, Shell } from './shell'
 import { Skeleton, ToastProvider } from './ui'
 import Login from './pages/Login'
+import TwoFactorRequired from './pages/TwoFactorRequired'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Sites = lazy(() => import('./pages/Sites'))
@@ -71,7 +72,15 @@ function App() {
   })
   useEffect(() => {
     setSignedOutHandler(() => client.setQueryData(['me'], null))
+    setTwoFactorHandler(() => client.invalidateQueries({ queryKey: ['me'] }))
   }, [client])
+  // Stays until the person says the recovery codes are saved, even though the console is open to
+  // them from the moment the codes are on.
+  const [setup, setSetup] = useState(false)
+  useEffect(() => {
+    if (me.data?.twoFactorSetup) setSetup(true)
+    else if (me.data === null) setSetup(false)
+  }, [me.data])
   useEffect(() => {
     if (me.data?.user) applyTheme(me.data.user.theme)
   }, [me.data?.user?.theme]) // eslint-disable-line
@@ -96,9 +105,12 @@ function App() {
       </Routes>
     )
   }
+  if (setup || me.data.twoFactorSetup) {
+    return <TwoFactorRequired username={me.data.user.username} onDone={() => client.invalidateQueries({ queryKey: ['me'] }).then(() => setSetup(false))} />
+  }
   const page = (el: React.ReactNode) => <Suspense fallback={<Skeleton rows={6} />}>{el}</Suspense>
   return (
-    <AuthCtx.Provider value={{ user: me.data.user, role: me.data.role }}>
+    <AuthCtx.Provider value={{ user: me.data.user, role: me.data.role, twoFactorRequired: !!me.data.twoFactorRequired }}>
       <Routes>
         <Route path="/login" element={<Navigate to={(loc.state as any)?.from ?? '/'} replace />} />
         <Route element={<Shell />}>

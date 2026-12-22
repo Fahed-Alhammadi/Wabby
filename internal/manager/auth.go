@@ -564,7 +564,9 @@ func (m *Manager) hMe(c *ctx) error {
 	out := map[string]any{"user": c.user, "role": c.role()}
 	if c.sess != nil {
 		out["csrf"] = c.sess.CSRF
-		if needsTwoFactorSetup(m.settings(c.r.Context()).RequireTwoFactor, c.sess, c.user) {
+		rule := m.settings(c.r.Context()).RequireTwoFactor
+		out["twoFactorRequired"] = twoFactorApplies(rule, c.user)
+		if needsTwoFactorSetup(rule, c.sess, c.user) {
 			out["twoFactorSetup"] = true
 		}
 	}

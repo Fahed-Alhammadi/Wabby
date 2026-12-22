@@ -27,12 +27,18 @@ function notFromConsole(status: number): string {
 
 let csrf = ''
 let onSignedOut: (() => void) | null = null
+let onTwoFactor: (() => void) | null = null
 
 export function setCsrf(token: string) {
   csrf = token || ''
 }
 export function setSignedOutHandler(fn: () => void) {
   onSignedOut = fn
+}
+
+/** Called when the console refuses a request because two-factor sign-in must be set up first. */
+export function setTwoFactorHandler(fn: () => void) {
+  onTwoFactor = fn
 }
 
 type Opts = { raw?: boolean; headers?: Record<string, string>; quiet401?: boolean; signal?: AbortSignal }
@@ -71,6 +77,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     } catch {
       /* not JSON */
     }
+    if (code === 'two_factor_required') onTwoFactor?.()
     throw new ApiError(resp.status, code, message, fields)
   }
   if (resp.status === 204) return undefined as T

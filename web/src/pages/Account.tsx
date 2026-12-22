@@ -1,14 +1,14 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import qrcode from 'qrcode-generator'
 import { ExternalLink, Fingerprint, Globe, ImagePlus, Lock, LogOut, Monitor, Plus, Save, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { ApiError, api, del, get, post, put, upload } from '../api'
 import { Avatar, displayName, squarePicture } from '../avatar'
 import { createPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { applyTheme, useAuth } from '../data'
-import { ago, download, fmtDate } from '../lib'
-import { Badge, Button, Card, Code, CopyButton, DefList, Dialog, FormErrors, Load, Notice, PageHeader, SaveError, SelectField, TextField, errText, useToast } from '../ui'
+import { ago, fmtDate } from '../lib'
+import { Badge, Button, Card, DefList, Dialog, FormErrors, Load, Notice, PageHeader, SaveError, SelectField, TextField, errText, useToast } from '../ui'
 import { Status } from '../status'
+import { RecoveryCodes, TotpKey } from '../twofactor'
 import { ConsoleAddressDialog, useConsoleSite } from '../consoleAddress'
 import { roleLabel } from './Users'
 
@@ -21,18 +21,8 @@ function browserName(ua: string) {
   return os ? `${b} on ${os}` : b
 }
 
-function QR({ text }: { text: string }) {
-  const svg = useMemo(() => {
-    const q = qrcode(0, 'M')
-    q.addData(text)
-    q.make()
-    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
-  }, [text])
-  return <div role="img" aria-label="QR code for your authenticator app" className="h-44 w-44 overflow-hidden rounded-lg bg-white p-1" dangerouslySetInnerHTML={{ __html: svg }} />
-}
-
 export default function Account() {
-  const { user, role, isAdmin } = useAuth()
+  const { user, role, isAdmin, twoFactorRequired } = useAuth()
   const { site: consoleSite, url: consoleURL } = useConsoleSite()
   const [secureAddress, setSecureAddress] = useState(false)
   const qc = useQueryClient()
@@ -145,7 +135,7 @@ export default function Account() {
           {user.totpEnabled ? (
             <div className="space-y-3">
               <p className="text-muted">After your password, Wabby asks for a code from your authenticator app.</p>
-              <Button onClick={() => (disable.reset(), setPassword(''), setOff(true))}>Turn off</Button>
+              {twoFactorRequired ? <p className="text-[13px] text-muted">An administrator requires it for your account, so it stays on.</p> : <Button onClick={() => (disable.reset(), setPassword(''), setOff(true))}>Turn off</Button>}
             </div>
           ) : (
             <div className="space-y-3">
@@ -221,16 +211,7 @@ export default function Account() {
         {setup ? (
           <FormErrors error={enable.error}>
             <div className="space-y-4">
-              <p className="text-muted">Scan this code with your authenticator app, or enter the key by hand.</p>
-              <div className="flex flex-wrap items-start gap-4">
-                <QR text={setup.uri} />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="text-[12px] font-medium text-muted">Key</div>
-                  <Code block>{setup.secret.replace(/(.{4})/g, '$1 ').trim()}</Code>
-                  <CopyButton text={setup.secret} label="Copy key" />
-                </div>
-              </div>
-              <TextField label="Code from the app" name="code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} className="max-w-48" autoFocus />
+              <TotpKey setup={setup} code={code} onCode={setCode} />
               <SaveError error={enable.error} />
             </div>
           </FormErrors>
@@ -239,9 +220,7 @@ export default function Account() {
       <Dialog open={!!codes} onClose={() => setCodes(null)} title="Save your recovery codes" footer={<Button variant="primary" onClick={() => setCodes(null)}>I have saved them</Button>}>
         {codes ? (
           <div className="space-y-4">
-            <Notice tone="warn">Two-factor sign-in is on. Each of these codes works once instead of a code from your app, for when you lose your phone. They are shown only now.</Notice>
-            <Code block>{codes.join('\n')}</Code>
-            <div className="flex gap-2"><CopyButton text={codes.join('\n')} label="Copy codes" /><Button small onClick={() => download('wabby-recovery-codes.txt', codes.join('\n') + '\n')}>Download</Button></div>
+            <RecoveryCodes codes={codes} />
           </div>
         ) : null}
       </Dialog>

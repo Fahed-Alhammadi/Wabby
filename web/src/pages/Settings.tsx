@@ -100,7 +100,7 @@ function ConsoleForm({ title, description, children, home = { label: 'Settings',
   useEffect(() => {
     if (q.data) setS(clone(q.data))
   }, [q.data])
-  const save = useMutation({ mutationFn: () => put('/settings', s), onSuccess: () => (qc.invalidateQueries({ queryKey: ['settings'] }), qc.invalidateQueries({ queryKey: ['certificates', 'account'] }), toast('Settings saved. They apply at once.')) })
+  const save = useMutation({ mutationFn: () => put('/settings', s), onSuccess: () => (qc.invalidateQueries({ queryKey: ['settings'] }), qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['certificates', 'account'] }), toast('Settings saved. They apply at once.')) })
   const dirty = s && JSON.stringify(s) !== JSON.stringify(q.data)
   return (
     <>
@@ -135,6 +135,9 @@ const General = () => (
             <NumberField label="Lock after failed attempts" min={3} max={50} value={s.loginMaxFailures} onChange={(v) => set({ loginMaxFailures: v })} />
             <NumberField label="Lock for" suffix="min" min={1} max={1440} value={s.lockoutMinutes} onChange={(v) => set({ lockoutMinutes: v })} />
           </div>
+        </FormSection>
+        <FormSection title="Two-factor sign-in" description="People without it see only the setup after their password. A passkey counts. Single sign-on is left to your provider.">
+          <SelectField label="Require two-factor sign-in" name="requireTwoFactor" value={s.requireTwoFactor} onChange={(v) => set({ requireTwoFactor: v })} options={[{ value: 'off', label: 'Off' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} hint="The first person to sign in to an account without codes sets them up, so tell your users before you turn this on." className="max-w-96" />
         </FormSection>
         <FormSection title="Uploads">
           <NumberField label="Largest upload" suffix="MB" min={1} max={16384} hint="For website files and ZIP releases." value={s.uploadMaxMB} onChange={(v) => set({ uploadMaxMB: v })} className="max-w-64" />

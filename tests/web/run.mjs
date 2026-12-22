@@ -2,6 +2,7 @@
 // Each step is one thing a person does in the interface; a failing step stops the run and saves
 // a picture of the page (set WABBY_WEB_SHOTS to a folder to keep it).
 import { chromium } from 'playwright-core'
+import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 
 const base = process.env.WABBY_WEB_BASE
@@ -799,6 +800,83 @@ step('on a phone the menu is a drawer and has one button', async () => {
   await page.getByRole('button', { name: /Collapse menu|Expand menu/ }).waitFor()
 })
 
+// The six-digit code an authenticator app shows for this key.
+function totp(secret) {
+  let bits = ''
+  for (const c of secret) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const h = createHmac('sha1', key).update(counter).digest()
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0')
+}
+const keyOn = async (where) => (await where.locator('code, pre').filter({ hasText: /^[A-Z2-7 ]{32,}$/ }).first().innerText()).replace(/\s/g, '')
+
+step('two-factor can be required: others see only the setup until they have done it', async () => {
+  const go = (p, to) => p.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, to)
+  const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
+  const made = await page.request.post(base + '/api/v1/users', { headers: { 'X-CSRF-Token': me.csrf }, data: { username: 'second', role: 'admin', password: 'second has a password' } })
+  check(made.ok(), 'the second administrator was not made')
+
+  // The rule needs codes on the own account first.
+  await go(page, '/settings/general')
+  const choose = async (name) => {
+    await page.getByRole('combobox', { name: 'Require two-factor sign-in' }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  await choose('Administrators')
+  await page.getByText('Set up two-factor sign-in on your own account first.').first().waitFor()
+
+  await go(page, '/settings/account')
+  await page.getByRole('button', { name: 'Set up', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Code from the app').waitFor()
+  await dialog.getByLabel('Code from the app').fill(totp(await keyOn(dialog)))
+  await dialog.getByRole('button', { name: 'Turn on' }).click()
+  await page.getByRole('button', { name: 'I have saved them' }).click()
+  await go(page, '/settings/general')
+  await choose('Administrators')
+  await page.getByText('Settings saved.').first().waitFor()
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const p = await ctx.newPage()
+  p.setDefaultTimeout(10000)
+  try {
+    await p.goto(base + '/login', { waitUntil: 'domcontentloaded' })
+    await p.getByLabel('Username').fill('second')
+    await p.getByLabel('Password').fill('second has a password')
+    await p.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await p.getByRole('heading', { name: 'Set up two-factor sign-in' }).waitFor()
+    check((await p.getByRole('navigation').count()) === 0, 'the menu is there before the setup')
+    if (shots) await p.screenshot({ path: `${shots}/two-factor-required.png` })
+    await p.getByRole('button', { name: 'Set up', exact: true }).click()
+    await p.getByLabel('Code from the app').waitFor()
+    await p.getByLabel('Code from the app').fill(totp(await keyOn(p)))
+    await p.getByRole('button', { name: 'Turn on' }).click()
+    await p.getByRole('heading', { name: 'Save your recovery codes' }).waitFor()
+    check(await p.getByRole('button', { name: 'Open the console' }).isDisabled(), 'the codes can be skipped')
+    await p.getByLabel('I have saved the recovery codes').check()
+    await p.getByRole('button', { name: 'Open the console' }).click()
+    await p.getByRole('heading', { name: 'Dashboard' }).waitFor()
+  } finally {
+    await ctx.close()
+  }
+
+  // While the rule is on the codes stay on; then everything goes back for the next steps.
+  await go(page, '/settings/account')
+  await page.getByText('An administrator requires it for your account').waitFor()
+  await go(page, '/settings/general')
+  await choose('Off')
+  await page.waitForFunction(async () => (await (await fetch('/api/v1/settings')).json()).requireTwoFactor === 'off')
+  await page.reload()
+  await go(page, '/settings/account')
+  await page.getByRole('button', { name: 'Turn off', exact: true }).click()
+  await page.getByRole('dialog').getByLabel('Your password').fill(password)
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click()
+  await page.getByText('Two-factor sign-in is off.').waitFor()
+})
+
 step('sign out', async () => {
   await page.getByRole('button', { name: /Sign out|Log out/ }).click()
   await page.getByLabel('Password').waitFor()
@@ -861,7 +939,10 @@ step('a passkey is added on the Account page and signs in without the password',
 })
 
 let failed = false
-for (const [name, fn] of steps) {
+// WABBY_WEB_ONLY (a regular expression) runs the matching steps after the sign-in, while working on
+// one of them. CI runs all of them.
+const only = process.env.WABBY_WEB_ONLY && new RegExp(process.env.WABBY_WEB_ONLY)
+for (const [name, fn] of steps.filter(([name], i) => !only || i < 2 || only.test(name))) {
   try {
     await fn()
     console.log('ok    ' + name)

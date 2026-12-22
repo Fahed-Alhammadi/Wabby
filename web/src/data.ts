@@ -5,15 +5,16 @@ import { del, get, post, put } from './api'
 import type { EngineStatus, Job, Res, Revision, User } from './api'
 import { roleRank } from './lib'
 
-export type Me = { user: User; role: string; csrf?: string }
+export type Me = { user: User; role: string; csrf?: string; twoFactorSetup?: boolean; twoFactorRequired?: boolean }
 
-export const AuthCtx = createContext<{ user: User; role: string }>({ user: {} as User, role: 'viewer' })
+export const AuthCtx = createContext<{ user: User; role: string; twoFactorRequired?: boolean }>({ user: {} as User, role: 'viewer' })
 
 export function useAuth() {
-  const { user, role } = useContext(AuthCtx)
+  const { user, role, twoFactorRequired } = useContext(AuthCtx)
   return {
     user,
     role,
+    twoFactorRequired,
     isAdmin: role === 'admin',
     canWrite: roleRank[role] >= 2,
     canFiles: roleRank[role] >= 2 && user.canManageFiles,

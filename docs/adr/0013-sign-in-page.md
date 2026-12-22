@@ -28,6 +28,13 @@ list says from which moment on sign-ins of a visitor count and which sessions en
 from pages of other addresses are refused, because all apps of a domain are one site for a browser. `Remote-User`
 and its relatives are removed from what a visitor sends wherever the same app is reached.
 
+**A policy on a route holds for every spelling of its path.** Servers read paths in different ways, so on websites with
+a policy the engine refuses a path that some server could take for a route with another policy
+(`internal/engine/pathguard.go`). This is for every kind of policy.
+
+**Only an administrator touches the page.** Its website has one route and nothing else, and what operators can set (error
+pages, headers, redirect rules of the shared profile) does not reach it.
+
 ## Considered
 
 - **One cookie for the domain**, as Authelia does: simpler, but each app receives a cookie that opens all the others.

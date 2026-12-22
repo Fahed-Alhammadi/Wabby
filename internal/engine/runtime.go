@@ -87,6 +87,8 @@ func (rt *runtime) isTrusted(a netip.Addr) bool {
 }
 
 type siteRT struct {
+	// guarded: some route has an access policy, so paths are read with care (pathguard.go).
+	guarded bool
 	// ticket is the policy of the address that takes a sign-in ticket. Nil: no route of this
 	// website is behind the sign-in page.
 	ticket      *policyRT
@@ -256,7 +258,8 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				site.ticket = shield.policyFor(sc, &config.Route{})
 				site.ticket.access, site.ticket.hook = nil, true
 			}
-			for _, a := range appAddresses(snap, rc) {
+			site.guarded = site.guarded || r.policy.access != nil
+			for _, a := range config.AppAddresses(snap, rc) {
 				r.hideIdentity = r.hideIdentity || behind[a]
 			}
 			site.routes = append(site.routes, r)
@@ -327,19 +330,8 @@ func (s *siteRT) match(r *http.Request) *routeRT {
 	p := r.URL.Path
 	for _, rt := range s.routes {
 		m := &rt.cfg.Match
-		switch m.PathType {
-		case config.PathExact:
-			if p != m.Path {
-				continue
-			}
-		case config.PathPrefix:
-			if !prefixMatch(p, m.Path) {
-				continue
-			}
-		default:
-			if !rt.re.MatchString(p) {
-				continue
-			}
+		if !rt.matchPath(p) {
+			continue
 		}
 		if rt.methods != nil && !rt.methods[r.Method] {
 			continue

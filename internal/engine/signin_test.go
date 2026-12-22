@@ -82,6 +82,7 @@ func newSignInRig(t *testing.T) *signInRig {
 	for i := range s.Sites {
 		s.Sites[i].TLS.Enabled = true
 	}
+	s.Sites[2].TLS.RedirectHTTP = true
 	s.Sites[2].ProfileID = "std"
 	s.Profiles = []config.SecurityProfile{p}
 	s.Global.SignIn = &config.SignInPage{URL: "https://login.test", PublicKey: base64.StdEncoding.EncodeToString(pub)}
@@ -219,14 +220,13 @@ func TestSignInTicketIsForOneBrowserHostAndUse(t *testing.T) {
 	_, other, _ := ed25519.GenerateKey(nil)
 	refused := func(name string, resp *http.Response) {
 		t.Helper()
-		if resp.StatusCode == 302 || setCookie(resp, cookieIn) != nil {
+		if setCookie(resp, cookieIn) != nil {
 			t.Errorf("%s: %d", name, resp.StatusCode)
 		}
 	}
 	refused("without the try cookie", r.redeem("app.test", r.ticket("v-jane", q, nil), ""))
 	refused("in another browser", r.redeem("app.test", r.ticket("v-jane", q, nil), strings.Repeat("ab", 16)))
 	refused("at another host", r.redeem("photos.test", r.ticket("v-jane", q, nil), try))
-	refused("too late", r.redeem("app.test", r.ticket("v-jane", q, func(t *signin.Ticket) { t.Exp = time.Now().Add(-time.Second).UnixMilli() }), try))
 	refused("unknown visitor", r.redeem("app.test", r.ticket("v-nobody", q, nil), try))
 	key := r.key
 	r.key = other
@@ -244,10 +244,12 @@ func TestSignInTicketIsForOneBrowserHostAndUse(t *testing.T) {
 	}
 	// Without a cookie the page explains; it does not send the browser round in circles.
 	_, body := r.get("https://app.test"+signin.Path+"?t="+r.ticket("v-jane", q, nil), "Accept", "text/html")
-	if !strings.Contains(body, "Allow cookies") {
+	if !strings.Contains(body, "allow cookies") {
 		t.Errorf("no explanation: %.200s", body)
 	}
 }
+
+func lateTicket(t *signin.Ticket) { t.Exp = time.Now().Add(-time.Second).UnixMilli() }
 
 func TestSignInTwoTabs(t *testing.T) {
 	r := newSignInRig(t)

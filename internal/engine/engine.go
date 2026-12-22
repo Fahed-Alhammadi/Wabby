@@ -115,6 +115,9 @@ func New(opt Options) (*Engine, error) {
 	if e.visitors, err = newVisitorStore(opt.StateDir); err != nil {
 		return nil, err
 	}
+	if e.visitors.keyErr != nil {
+		e.log.Error("the key of the sign-in cookies cannot be stored; a restart will sign visitors out", "error", e.visitors.keyErr)
+	}
 	e.streams = newStreamManager(e)
 	e.stopSaving = make(chan struct{})
 	if opt.CacheDir != "" {

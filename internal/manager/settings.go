@@ -319,6 +319,7 @@ func (m *Manager) settingsRoutes() {
 		if err := c.bind(&in); err != nil {
 			return err
 		}
+		in.SignIn = old.SignIn // these have a page of their own (PUT /signin-page)
 		in.clamp()
 		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && !c.user.TOTPEnabled {
 			return errInvalid([]fieldError{{"requireTwoFactor", "Set up two-factor sign-in on your own account first."}}, "Set up two-factor sign-in on your own account first.")

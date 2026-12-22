@@ -2,6 +2,7 @@ package signin
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,8 @@ func TestTicket(t *testing.T) {
 	if _, err := Open(other, s, now); err == nil {
 		t.Error("another key opened it")
 	}
-	if _, err := Open(pub, s, now.Add(61*time.Second)); err == nil {
-		t.Error("too late, and still good")
+	if got, err := Open(pub, s, now.Add(61*time.Second)); !errors.Is(err, ErrLate) || got != in {
+		t.Errorf("too late: %v", err)
 	}
 	head, sig, _ := strings.Cut(s, ".")
 	in.Host = "evil.test"

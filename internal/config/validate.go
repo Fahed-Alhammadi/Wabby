@@ -948,6 +948,12 @@ func (v *validator) signIn(f string, s *Snapshot, site *Site, policies map[strin
 		*page = site.ID
 		if !site.TLS.Enabled {
 			v.add(f+".tls", "the sign-in page needs HTTPS")
+		} else if !site.TLS.RedirectHTTP {
+			v.add(f+".tls.redirectHttp", "the sign-in page must send visitors from HTTP to HTTPS")
+		}
+		// Whatever shares the address with the page could read what is typed there.
+		if len(site.Routes) != 1 || r.Match.Path != "/" || r.Match.PathType != PathPrefix || len(r.Match.Methods) > 0 || len(r.Match.Headers) > 0 {
+			v.add(f+".routes", "the website of the sign-in page can have nothing else: one route, /, for the page")
 		}
 	}
 	if !behind {

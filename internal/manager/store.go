@@ -162,7 +162,7 @@ var migrations = []string{
 		csrf TEXT NOT NULL, full INTEGER NOT NULL, signed_in_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
 		last_seen INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
 	CREATE INDEX visitor_sessions_visitor ON visitor_sessions(visitor_id);
-	CREATE TABLE visitor_ended (session_id TEXT PRIMARY KEY, ends_at INTEGER NOT NULL);
+	CREATE TABLE visitor_ended (session_id TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE, ends_at INTEGER NOT NULL);
 	CREATE TABLE visitor_invites (
 		token_hash TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,
 		totp_secret TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL);`,

@@ -245,6 +245,9 @@ func (m *Manager) vPasskeyAdd(c *vctx) error {
 
 func (m *Manager) vPasskeyDelete(c *vctx) error {
 	ctx := c.r.Context()
+	if ae := c.fresh(); ae != nil {
+		return ae
+	}
 	if c.v.Passkeys <= 1 {
 		if !c.v.HasPassword {
 			return errConflict("This is your only way to sign in. Set a password first.")
@@ -298,6 +301,10 @@ func (m *Manager) vInvitePasskey(c *vctx) error {
 		return err
 	}
 	c.audit("setup", "ok", "Sign-in set up with a passkey", v.Username, v.ID)
+	v, err := m.visitorBy(c.r.Context(), "id", v.ID)
+	if err != nil {
+		return err
+	}
 	if err := c.startSession(v, true, "link"); err != nil {
 		return err
 	}

@@ -209,6 +209,13 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			}
 			site.Routes = append(site.Routes, rt)
 		}
+		if isSignInSite(&sr) {
+			// Nothing an operator can set may reach the page where visitors type their passwords.
+			site.ErrorPage, site.ResponseHeaders = nil, nil
+			for i := range site.Routes {
+				site.Routes[i].RequestHeaders, site.Routes[i].ResponseHeaders = nil, nil
+			}
+		}
 		s.Sites = append(s.Sites, site)
 	}
 	for _, r := range d.Resources[kindRedirect] {
@@ -235,6 +242,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 		}
 	}
 	m.exemptConsole(s)
+	protectSignInPage(s)
 	s.Defaults()
 	return s, nil
 }
@@ -744,7 +752,7 @@ func (m *Manager) configRoutes() {
 		if in.Format != "wabby-config" || in.Config == nil {
 			return errBad("This is not a Wabby configuration export.")
 		}
-		n, ae := m.importDump(c.r.Context(), in.Config, c.actor())
+		n, ae := m.importDump(c.r.Context(), in.Config, c.actor(), c.role() == roleAdmin)
 		if ae != nil {
 			return ae
 		}
@@ -782,7 +790,7 @@ func (m *Manager) configRoutes() {
 
 // importDump replaces the draft by an exported document. Secrets that the export left blank
 // are kept from the objects that already exist under the same id.
-func (m *Manager) importDump(ctx context.Context, in *Dump, actor string) (int, *apiError) {
+func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin bool) (int, *apiError) {
 	m.editMu.Lock()
 	defer m.editMu.Unlock()
 	cur, err := m.loadDraft(ctx, m.db)
@@ -825,6 +833,9 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string) (int, 
 			out.put(def.kind, DumpRes{ID: r.ID, Name: name, Data: data})
 			n++
 		}
+	}
+	if !admin && !sameConsoleSites(cur, out) {
+		return 0, errForbidden("This import changes the sign-in page or the address of the console. Only an administrator can do that.")
 	}
 	if ae := m.checkDump(out); ae != nil {
 		return 0, ae

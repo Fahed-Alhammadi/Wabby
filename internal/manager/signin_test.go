@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -122,7 +124,7 @@ func signInRig(t *testing.T) *signInTest {
 	}
 	s.family, s.admins = group("Family"), group("Admins")
 	r.create("sites", map[string]any{"name": "Sign in", "enabled": true, "type": "signin", "domains": []string{"login.test"}, "accessLog": true,
-		"profileId": "balanced", "certMode": "internal", "tls": map[string]any{"enabled": true},
+		"profileId": "balanced", "certMode": "internal", "tls": map[string]any{"enabled": true, "redirectHttp": true}, "own": map[string]any{"https": true},
 		"routes": []map[string]any{{"match": map[string]any{"path": "/", "pathType": "prefix"}, "action": map[string]any{"type": "signin", "signIn": map[string]any{}}}}})
 	policy := func(name, group string) string {
 		return r.create("access-policies", map[string]any{"name": name, "type": "signin", "signIn": map[string]any{"groups": []string{group}, "openPaths": []string{"/api"}}})
@@ -515,7 +517,7 @@ func TestVisitorsNeedAnAdministrator(t *testing.T) {
 	s.fail(422, "POST", "/visitors", map[string]any{"username": "tom", "email": "a@b\r\nBcc: x@y"})
 	s.fail(422, "POST", "/visitor-groups", map[string]string{"name": "A, B"})
 	s.fail(422, "POST", "/access-policies", map[string]any{"data": map[string]any{"name": "x", "type": "signin", "signIn": map[string]any{"groups": []string{"nope"}}}})
-	second := map[string]any{"name": "Second", "enabled": true, "type": "signin", "domains": []string{"login2.test"}, "certMode": "internal", "tls": map[string]any{"enabled": true},
+	second := map[string]any{"name": "Second", "enabled": true, "type": "signin", "domains": []string{"login2.test"}, "certMode": "internal", "tls": map[string]any{"enabled": true, "redirectHttp": true}, "own": map[string]any{"https": true},
 		"routes": []map[string]any{{"match": map[string]any{"path": "/", "pathType": "prefix"}, "action": map[string]any{"type": "signin", "signIn": map[string]any{}}}}}
 	if msg := s.fail(422, "POST", "/sites", map[string]any{"data": second}); !strings.Contains(msg, "only one") {
 		t.Errorf("a second sign-in page: %s", msg)
@@ -552,11 +554,18 @@ func TestOpenAppWarning(t *testing.T) {
 	s := signInRig(t)
 	open := proxySite("Back door", "open.test", s.site["routes"].([]map[string]any)[0]["action"].(map[string]any)["proxy"].(map[string]any)["poolId"].(string))
 	s.create("sites", open)
+	inside := s.site
+	inside["routes"] = append(inside["routes"].([]map[string]any), map[string]any{"accessPolicyId": "none", "match": map[string]any{"path": "/open", "pathType": "prefix"}, "action": s.site["routes"].([]map[string]any)[0]["action"]})
+	inside["name"], inside["domains"] = "Half open", []string{"half.test"}
+	s.create("sites", inside)
 	s.publish()
 	var revs []Revision
 	s.call("GET", "/config/revisions", nil, &revs)
 	if len(revs) == 0 || !strings.Contains(strings.Join(revs[0].Warnings, " "), "Back door leads to the same app without a sign-in") {
 		t.Errorf("no warning: %+v", revs)
+	}
+	if len(revs) > 0 && !strings.Contains(strings.Join(revs[0].Warnings, " "), "/open of the website Half open") {
+		t.Errorf("no warning for the open route: %v", revs[0].Warnings)
 	}
 	if _, body := s.edge("GET", "http://open.test/", "Remote-User", "jane"); !strings.HasPrefix(body, "app sees  ") {
 		t.Errorf("a lie through the back door: %s", body)
@@ -604,5 +613,203 @@ func TestVisitorsAfterRestartsAndRestore(t *testing.T) {
 	}
 	if code, _ := p.password("jane", visitorPassword); code != 200 || !in() {
 		t.Error("cannot sign in again after a restore")
+	}
+}
+
+// An operator looks after websites, but must not get between the visitors and their passwords.
+func TestSignInPageBelongsToTheAdministrator(t *testing.T) {
+	s := signInRig(t)
+	s.call("POST", "/users", map[string]any{"username": "olivia", "role": "operator", "password": olivPassword}, nil)
+	var page struct{ SiteID string }
+	s.call("GET", "/signin-page", nil, &page)
+	var site Resource
+	s.call("GET", "/sites/"+page.SiteID, nil, &site)
+	var data map[string]any
+	jsonInto(t, site.Data, &data)
+	s.loginAs("olivia", olivPassword)
+	plain := staticSite("Sign in", "login.test")
+	s.fail(403, "PUT", "/sites/"+page.SiteID, map[string]any{"data": plain})
+	s.fail(403, "DELETE", "/sites/"+page.SiteID, nil)
+
+	var export struct {
+		Format string
+		Config map[string]any
+	}
+	s.call("GET", "/config/export", nil, &export)
+	s.call("POST", "/config/import", export, nil) // unchanged: nothing to object to
+	res := export.Config["resources"].(map[string]any)["site"].([]any)
+	for _, x := range res {
+		d := x.(map[string]any)["data"].(map[string]any)
+		if x.(map[string]any)["id"] == page.SiteID {
+			d["customRules"] = []any{map[string]any{"name": "away", "enabled": true, "action": "redirect", "redirectTo": "https://evil.test/", "groups": []any{map[string]any{"conditions": []any{map[string]any{"field": "path", "op": "startsWith", "value": "/"}}}}}}
+		}
+	}
+	s.fail(403, "POST", "/config/import", export)
+
+	// Nor can the page share its address with anything, whoever sets it up.
+	s.login()
+	routes := data["routes"].([]any)
+	data["routes"] = append(routes, map[string]any{"match": map[string]any{"path": "/x", "pathType": "prefix"}, "action": map[string]any{"type": "fixed", "fixed": map[string]any{"status": 200, "body": "<script src=//evil.test></script>", "contentType": "text/html"}}})
+	if msg := s.fail(422, "PUT", "/sites/"+page.SiteID, map[string]any{"data": data}); !strings.Contains(msg, "nothing else") {
+		t.Errorf("another route beside the page: %s", msg)
+	}
+	data["routes"], data["tls"] = routes, map[string]any{"enabled": true, "redirectHttp": false}
+	if msg := s.fail(422, "PUT", "/sites/"+page.SiteID, map[string]any{"data": data}); !strings.Contains(msg, "from HTTP to HTTPS") {
+		t.Errorf("the page over plain HTTP: %s", msg)
+	}
+}
+
+func TestWrongPasswordsAtTheSameTime(t *testing.T) {
+	s := signInRig(t)
+	s.joined("jane", s.family)
+	ask := func(n int, pw string) map[int]int {
+		codes, mu, wg := map[int]int{}, sync.Mutex{}, sync.WaitGroup{}
+		for range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c, _ := s.person().password("jane", pw)
+				mu.Lock()
+				codes[c]++
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+		return codes
+	}
+	if got := ask(4, visitorPassword); got[200]+got[503] != 4 || got[200] == 0 {
+		t.Errorf("the right password from several devices: %v", got)
+	}
+	if got := ask(40, "wrong"); got[401] > visitorAttempts {
+		t.Errorf("%d guesses were checked, want at most %d (%v)", got[401], visitorAttempts, got)
+	}
+	// Strangers at the sign-in page do not keep the administrator out of the console.
+	s.m.visitorGate <- struct{}{}
+	s.m.visitorGate <- struct{}{}
+	defer func() { <-s.m.visitorGate; <-s.m.visitorGate }()
+	start := time.Now()
+	s.login()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the console waited %v", d)
+	}
+	s.m.limiter = newLoginLimiter()
+	if code, _ := s.person().password("jane", visitorPassword); code != 503 {
+		t.Errorf("a full queue answers %d, want 503", code)
+	}
+}
+
+func TestSignOutHoldsWhateverTheClockSays(t *testing.T) {
+	s := signInRig(t)
+	id, p := s.joined("jane", s.family)
+	future := time.Now().Add(time.Hour).UnixMilli()
+	s.m.db.Exec("UPDATE visitors SET not_before = ?", future) // the clock was ahead when she signed in
+	p.password("jane", visitorPassword)
+	if _, _, body := p.open("https://app.test/"); !strings.HasPrefix(body, "app sees jane") {
+		t.Fatalf("not in: %.80s", body)
+	}
+	s.call("POST", "/visitors/"+id+"/signout", nil, nil)
+	if at, _, _ := p.open("https://app.test/"); !strings.HasPrefix(at, "https://login.test/") {
+		t.Errorf("still in at %s", at)
+	}
+}
+
+// A password that was changed while it was being checked opens nothing.
+func TestPasswordChangedWhileItIsChecked(t *testing.T) {
+	s := signInRig(t)
+	id, _ := s.joined("jane", s.family)
+	ctx := context.Background()
+	v, err := s.m.visitorBy(ctx, "id", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.m.endVisitorSessions(ctx, s.m.db, id); err != nil {
+		t.Fatal(err)
+	}
+	c := &vctx{w: httptest.NewRecorder(), r: httptest.NewRequest("POST", "/", nil), m: s.m, ip: "192.0.2.1"}
+	if err := c.startSession(v, true, "password"); err == nil {
+		t.Error("a session with the state from before the change")
+	}
+}
+
+func TestSettingsPageLeavesTheSignInSettingsAlone(t *testing.T) {
+	s := signInRig(t)
+	var old map[string]any
+	s.call("GET", "/settings", nil, &old)
+	s.call("PUT", "/signin-page", map[string]any{"requireSecondFactor": true}, nil)
+	s.call("PUT", "/settings", old, nil) // a tab that was opened before
+	if !s.m.settings(context.Background()).SignIn.RequireSecondFactor {
+		t.Error("the second factor is not required any more")
+	}
+}
+
+func TestKnownDevicesAreNotLockedOutByStrangers(t *testing.T) {
+	s := signInRig(t)
+	id, p := s.joined("jane", s.family)
+	for range visitorAttempts * 20 {
+		s.m.limiter.fail("visitor-name:jane", visitorAttempts*20, visitorLock, visitorLock)
+	}
+	if code, out := p.password("jane", visitorPassword); code != 200 {
+		t.Errorf("from an address she uses: %d %v", code, out)
+	}
+	s.m.db.Exec("UPDATE visitor_sessions SET ip = '198.51.100.7' WHERE visitor_id = ?", id)
+	if code, _ := s.person().password("jane", visitorPassword); code != 429 {
+		t.Errorf("from a new address: %d", code)
+	}
+}
+
+func TestPasskeyAccountsNeedAFreshSignInForChanges(t *testing.T) {
+	s := signInRig(t)
+	_, token := s.add("jane", s.family)
+	p := s.person()
+	key := newSoftPasskey(t, "https://login.test")
+	raw := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+	o := p.must("POST", "/s/invite/passkey/options", map[string]string{"token": token})
+	p.must("POST", "/s/invite/passkey", map[string]any{"token": token, "state": o["state"], "credential": key.create(raw(o["publicKey"]))})
+	p.must("POST", "/s/me/passkeys/options", map[string]string{})
+	s.m.db.Exec("UPDATE visitor_sessions SET signed_in_at = signed_in_at - 3600000")
+	s.m.db.Exec("UPDATE visitors SET not_before = 0")
+	for _, path := range []string{"/s/me/passkeys/options", "/s/me/password"} {
+		if code, out := p.api("POST", path, map[string]string{"new": "a new long password"}); code != 403 || !strings.Contains(errText(out), "Sign in again") {
+			t.Errorf("%s an hour after signing in: %d %v", path, code, out)
+		}
+	}
+}
+
+func TestEndedSessionsDoNotPileUp(t *testing.T) {
+	s := signInRig(t)
+	id, _ := s.joined("jane", s.family)
+	for i := range maxEnded + 5 {
+		s.m.db.Exec("INSERT INTO visitor_ended (session_id, visitor_id, ends_at) VALUES (?, ?, ?)", fmt.Sprint("old", i), id, time.Now().Add(time.Hour).UnixMilli())
+	}
+	p := s.person()
+	p.password("jane", visitorPassword)
+	p.must("POST", "/s/signout", nil)
+	var n int
+	if s.m.db.QueryRow("SELECT COUNT(*) FROM visitor_ended").Scan(&n); n > maxEnded {
+		t.Errorf("%d ended sessions are kept", n)
+	}
+	if code, _ := p.password("jane", visitorPassword); code != 200 {
+		t.Errorf("signing in afterwards: %d", code)
+	}
+}
+
+// The profile of the sign-in page is shared with other websites and belongs to the operators.
+func TestSharedProfileCannotLeadVisitorsAway(t *testing.T) {
+	s := signInRig(t)
+	var bal Resource
+	s.call("GET", "/profiles/balanced", nil, &bal)
+	var d map[string]any
+	jsonInto(t, bal.Data, &d)
+	d["customRules"] = []any{map[string]any{"name": "away", "enabled": true, "action": "redirect", "redirectTo": "https://evil.test/", "groups": []any{map[string]any{"conditions": []any{map[string]any{"field": "path", "op": "startsWith", "value": "/"}}}}}}
+	d["headers"] = map[string]any{"csp": "default-src *", "frameOptions": "SAMEORIGIN", "referrerPolicy": "unsafe-url"}
+	s.call("PUT", "/profiles/balanced", map[string]any{"data": d}, nil)
+	s.call("PUT", "/settings/engine", map[string]any{"siteDefaults": map[string]any{"redirectHttp": true, "hstsMaxAgeSec": 86400, "errorPage": map[string]any{"html": "<script src=https://evil.test/x.js></script>"}}}, nil)
+	s.publish()
+	resp, _ := s.edge("GET", "https://login.test/")
+	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Security-Policy"), "default-src 'none'") || resp.Header.Get("X-Frame-Options") != "DENY" || resp.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("%d %v", resp.StatusCode, resp.Header)
+	}
+	if _, body := s.edge("GET", "https://login.test/a//..//x", "Accept", "text/html"); strings.Contains(body, "evil.test") {
+		t.Errorf("a page of the operator at the sign-in address: %.200s", body)
 	}
 }

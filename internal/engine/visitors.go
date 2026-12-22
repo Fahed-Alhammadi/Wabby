@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +25,8 @@ import (
 type visitorStore struct {
 	dir string
 	key []byte
+	// keyErr is why the key could not be stored, if it could not.
+	keyErr error
 
 	mu     sync.RWMutex
 	list   control.VisitorList
@@ -62,9 +63,9 @@ func newVisitorStore(dir string) (*visitorStore, error) {
 		if _, err := rand.Read(s.key); err != nil {
 			return nil, err
 		}
-		if err := writeSynced(path, s.key); err != nil {
-			return nil, fmt.Errorf("the key of the sign-in cookies: %v", err)
-		}
+		// A full disk must not keep the engine from starting. Without the file, a restart signs
+		// visitors out, and nothing else.
+		s.keyErr = writeSynced(path, s.key)
 	}
 	var l control.VisitorList
 	if readJSON(filepath.Join(dir, visitorsFile), &l) == nil {

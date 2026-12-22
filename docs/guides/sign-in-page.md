@@ -13,7 +13,9 @@ and a two-factor code, and then open every app you allow them. You need no Authe
 4. **Policies, New policy.** Choose the kind "Wabby sign-in page" and who may pass.
 5. Open the website, tab **Security**, choose the policy, and publish. The website needs HTTPS in Wabby.
 
-A policy can also be on a single route. For example, Family on the website and Admins on the route `/admin`.
+A policy can also be on a single route. For example, Family on the website and Admins on the route `/admin`. Wabby refuses
+other spellings of such a path (`//admin`, `/ADMIN`), because some apps read them as the same page. An app that shows
+its admin pages under more than one path needs a policy on each.
 
 ## Phone apps, scripts and other things without a browser
 
@@ -41,6 +43,10 @@ If an app has no such setting, people sign in twice, or you switch the app's own
   live connection that is already running goes on until it is opened again.
 - **How long:** a sign-in lasts 30 days, or 7 days without use. Both are on the page Sign-in page.
 - **Wabby's console is away** (an update, a restart): signed-in people go on. New sign-ins wait.
+- **A CDN in front:** answers for signed-in people are marked `private`, so that a CDN does not keep them. Do not set a CDN
+  to "cache everything" for these websites.
+- **The same app under two names:** Wabby sees that two websites lead to the same app when both pools use the same name or
+  the same address. A name in one and its IP address in the other are not recognised.
 - **Apps that call each other** in the browser: if an app stops working behind the page, look for 403 answers in the
   access log. "Other addresses may write to this app" in the policy allows it.
 - **A restored backup** signs every visitor out.

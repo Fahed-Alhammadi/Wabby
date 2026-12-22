@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -885,7 +886,7 @@ func (m *Manager) resourceRoutes() {
 			if err := c.bind(&in); err != nil {
 				return err
 			}
-			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
+			if def.kind == "site" && (opensConsole(in.Data) || m.siteOpensConsole(c.r.Context(), c.param("id"))) && roleRank(c.role()) < roleRank(roleAdmin) {
 				return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
 			}
 			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor())
@@ -897,6 +898,9 @@ func (m *Manager) resourceRoutes() {
 			return c.ok(r)
 		})
 		m.route("DELETE", "/"+def.path+"/{id}", write, def.label, "Delete", func(c *ctx) error {
+			if def.kind == "site" && m.siteOpensConsole(c.r.Context(), c.param("id")) && roleRank(c.role()) < roleRank(roleAdmin) {
+				return errForbidden("Only an administrator can remove the sign-in page or the address of the console.")
+			}
 			r, ae := m.deleteResource(c.r.Context(), def, c.param("id"), c.query("deleteFiles") == "1")
 			if ae != nil {
 				return ae
@@ -1056,6 +1060,31 @@ func validID(id string) bool {
 		}
 	}
 	return true
+}
+
+func (m *Manager) siteOpensConsole(ctx context.Context, id string) bool {
+	r, err := m.getResource(ctx, m.db, kindSite, id)
+	return err == nil && opensConsole(r.Data)
+}
+
+// sameConsoleSites says whether two configurations have the same websites that lead to the
+// console or are the sign-in page. An import by somebody who is no administrator must not
+// change them: visitors type their passwords there.
+func sameConsoleSites(a, b *Dump) bool {
+	list := func(d *Dump) map[string]any {
+		out := map[string]any{}
+		for _, r := range d.Resources[kindSite] {
+			if opensConsole(r.Data) {
+				var v any
+				json.Unmarshal(r.Data, &v)
+				out[r.ID] = v
+			}
+		}
+		return out
+	}
+	was, is := list(a), list(b)
+	// A website that was one of them and is something else now is missing in is, so it counts too.
+	return reflect.DeepEqual(was, is)
 }
 
 // opensConsole says whether a website sends any request to the console itself or is the sign-in page. Only an

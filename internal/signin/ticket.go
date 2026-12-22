@@ -38,6 +38,9 @@ const context = "wabby sign-in ticket v1\x00"
 
 var errTicket = errors.New("the sign-in ticket is not valid")
 
+// ErrLate comes with a ticket that is genuine but older than its minute.
+var ErrLate = errors.New("the sign-in ticket is too old")
+
 // Sign writes a ticket that fits in an address.
 func Sign(key ed25519.PrivateKey, t Ticket) string {
 	b, _ := json.Marshal(t)
@@ -45,7 +48,7 @@ func Sign(key ed25519.PrivateKey, t Ticket) string {
 	return enc.EncodeToString(b) + "." + enc.EncodeToString(ed25519.Sign(key, append([]byte(context), b...)))
 }
 
-// Open checks the signature and the time of a ticket. Host, Try and the one use are for the
+// Open checks the signature and the time of a ticket. A late one is returned with ErrLate. Host, Try and the one use are for the
 // caller to check.
 func Open(key ed25519.PublicKey, s string, now time.Time) (Ticket, error) {
 	var t Ticket
@@ -59,8 +62,11 @@ func Open(key ed25519.PublicKey, s string, now time.Time) (Ticket, error) {
 	if !ok || err != nil || serr != nil || !ed25519.Verify(key, append([]byte(context), b...), sig) {
 		return t, errTicket
 	}
-	if json.Unmarshal(b, &t) != nil || now.UnixMilli() > t.Exp {
+	if json.Unmarshal(b, &t) != nil {
 		return Ticket{}, errTicket
+	}
+	if now.UnixMilli() > t.Exp {
+		return t, ErrLate
 	}
 	return t, nil
 }

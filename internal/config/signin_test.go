@@ -6,17 +6,18 @@ import (
 	"testing"
 )
 
+func fixed(id, path string) Route {
+	return Route{ID: id, Match: Match{Path: path, PathType: PathPrefix}, Action: Action{Type: ActionFixed, Fixed: &FixedAction{Status: 200}}}
+}
+
 func signInSnapshot() *Snapshot {
 	s := Empty()
 	s.Revision = "r1"
 	tls := SiteTLS{Enabled: true}
-	fixed := func(id, path string) Route {
-		return Route{ID: id, Match: Match{Path: path, PathType: PathPrefix}, Action: Action{Type: ActionFixed, Fixed: &FixedAction{Status: 200}}}
-	}
 	s.Global.SignIn = &SignInPage{URL: "https://login.test", PublicKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}
 	s.AccessPolicies = []AccessPolicy{{ID: "all", Name: "all", Type: PolicySignIn, SignIn: &SignInPolicy{Everyone: true}}}
 	s.Sites = []Site{
-		{ID: "login", Name: "login", Domains: []string{"login.test"}, TLS: tls, Routes: []Route{{ID: "r", Match: Match{Path: "/", PathType: PathPrefix}, Action: Action{Type: ActionSignIn, SignIn: &SignInAction{}}}}},
+		{ID: "login", Name: "login", Domains: []string{"login.test"}, TLS: SiteTLS{Enabled: true, RedirectHTTP: true}, Routes: []Route{{ID: "r", Match: Match{Path: "/", PathType: PathPrefix}, Action: Action{Type: ActionSignIn, SignIn: &SignInAction{}}}}},
 		{ID: "app", Name: "app", Domains: []string{"app.test"}, TLS: tls, AccessPolicyID: "all", Routes: []Route{fixed("r", "/")}},
 	}
 	return s
@@ -42,12 +43,17 @@ func TestSignInConfiguration(t *testing.T) {
 			two.ID, two.Domains = "login2", []string{"login2.test"}
 			s.Sites = append(s.Sites, two)
 		}, "only one"},
-		"nobody may pass":     {func(s *Snapshot) { s.AccessPolicies[0].SignIn.Everyone = false }, "choose who may pass"},
-		"open path with dots": {func(s *Snapshot) { s.AccessPolicies[0].SignIn.OpenPaths = []string{"/a/../b"} }, "plain path"},
-		"the whole site open": {func(s *Snapshot) { s.AccessPolicies[0].SignIn.OpenPaths = []string{"/"} }, "plain path"},
-		"page address, http":  {func(s *Snapshot) { s.Global.SignIn.URL = "http://login.test" }, "https address"},
-		"page address, path":  {func(s *Snapshot) { s.Global.SignIn.URL = "https://login.test/x" }, "https address"},
-		"key":                 {func(s *Snapshot) { s.Global.SignIn.PublicKey = "x" }, "not a key"},
+		"nobody may pass":      {func(s *Snapshot) { s.AccessPolicies[0].SignIn.Everyone = false }, "choose who may pass"},
+		"open path with dots":  {func(s *Snapshot) { s.AccessPolicies[0].SignIn.OpenPaths = []string{"/a/../b"} }, "plain path"},
+		"the whole site open":  {func(s *Snapshot) { s.AccessPolicies[0].SignIn.OpenPaths = []string{"/"} }, "plain path"},
+		"page over plain HTTP": {func(s *Snapshot) { s.Sites[0].TLS.RedirectHTTP = false }, "from HTTP to HTTPS"},
+		"another route beside the page": {func(s *Snapshot) {
+			s.Sites[0].Routes = append(s.Sites[0].Routes, fixed("x", "/x"))
+		}, "nothing else"},
+		"page only below a path": {func(s *Snapshot) { s.Sites[0].Routes[0].Match.Path = "/login" }, "nothing else"},
+		"page address, http":     {func(s *Snapshot) { s.Global.SignIn.URL = "http://login.test" }, "https address"},
+		"page address, path":     {func(s *Snapshot) { s.Global.SignIn.URL = "https://login.test/x" }, "https address"},
+		"key":                    {func(s *Snapshot) { s.Global.SignIn.PublicKey = "x" }, "not a key"},
 		"policy on a route only": {func(s *Snapshot) {
 			s.Sites[1].AccessPolicyID, s.Sites[1].Routes[0].AccessPolicyID, s.Global.SignIn = "", "all", nil
 		}, "there is none"},

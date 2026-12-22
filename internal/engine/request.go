@@ -224,7 +224,8 @@ func checkPath(r *http.Request, allowEncodedSlash bool) error {
 		}
 	}
 	for _, seg := range strings.Split(p, "/") {
-		if seg == "." || seg == ".." {
+		// Java servers drop what follows a ";", so "..;" is ".." to them.
+		if seg, _, _ = strings.Cut(seg, ";"); seg == "." || seg == ".." {
 			return errors.New("path contains a dot segment")
 		}
 	}

@@ -14,8 +14,22 @@ Sections marked **Before you update** need an action from you. Each version also
 
 **One sign-in for all your apps: Wabby has a sign-in page of its own, with passkeys, two-factor codes and groups.**
 
-**Before you update:** nothing to do, and nothing changes until you set the page up. Afterwards an older Wabby cannot run
-a configuration that uses it.
+**Before you update**
+- This release closes a gap in sign-in protection on single routes. **Please update if a route of yours, such as
+  `/admin`, has a policy of its own** (username and password, or Authelia and the like) while the rest of the
+  website is open or has another policy.
+- On websites with an access policy, odd spellings of a protected path (`//admin`, `/admin;x`, `/ADMIN`) are refused with
+  400 when they could reach the app past the policy.
+- The sign-in page changes nothing until you set it up. Afterwards an older Wabby cannot run a configuration that uses it.
+
+**Security**
+- A policy on a route could be passed by writing its path in another way, for example `//admin/` for `/admin/`. Wabby's
+  own file server and PHP, and apps that merge slashes, ignore case or drop `;…`, then answered as if no policy were
+  there. All versions before this one are affected. Policies on a whole website were not.
+- `..;` in a path is refused everywhere: Java servers read it as `..`.
+- Wrong passwords are counted before they are checked, so many tries at the same moment cannot pass the limit. This is
+  also true for the console.
+- A visitor cannot make the headers that name them (`X-Forwarded-User`) disappear with a `Connection` header any more.
 
 **New**
 - A sign-in page at one address of yours, such as `login.example.com`. People sign in once and then open every website

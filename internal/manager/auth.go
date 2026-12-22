@@ -82,6 +82,10 @@ type apiToken struct {
 func (m *Manager) hashPassword(pw string) string {
 	m.hashGate <- struct{}{}
 	defer func() { <-m.hashGate }()
+	return newPasswordHash(pw)
+}
+
+func newPasswordHash(pw string) string {
 	salt := make([]byte, 16)
 	rand.Read(salt)
 	const mem, iter, par = 64 << 10, 2, 2
@@ -91,6 +95,12 @@ func (m *Manager) hashPassword(pw string) string {
 }
 
 func (m *Manager) checkPassword(hash, pw string) bool {
+	m.hashGate <- struct{}{}
+	defer func() { <-m.hashGate }()
+	return passwordMatches(hash, pw)
+}
+
+func passwordMatches(hash, pw string) bool {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false
@@ -105,8 +115,6 @@ func (m *Manager) checkPassword(hash, pw string) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	m.hashGate <- struct{}{}
-	defer func() { <-m.hashGate }()
 	got := argon2.IDKey([]byte(pw), salt, iter, mem, par, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
@@ -322,6 +330,11 @@ func (l *loginLimiter) blocked(key string) time.Duration {
 func (l *loginLimiter) fail(key string, max int, window, lock time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.count(key, max, window, lock)
+}
+
+// count adds a try and reports whether it locked the key. l.mu is held.
+func (l *loginLimiter) count(key string, max int, window, lock time.Duration) bool {
 	if len(l.entries) > 50000 { // bounded: drop everything that is not locked
 		for k, e := range l.entries {
 			if time.Now().After(e.locked) {
@@ -339,6 +352,59 @@ func (l *loginLimiter) fail(key string, max int, window, lock time.Duration) {
 		e.locked = time.Now().Add(lock)
 		e.fails = 0
 		e.first = time.Now()
+		return true
+	}
+	return false
+}
+
+// loginTry is one limit that a try counts against.
+type loginTry struct {
+	key   string
+	max   int
+	locks bool
+}
+
+// takeAll counts a try against several limits, or against none: it returns how long the first
+// locked one stays locked.
+func (l *loginLimiter) takeAll(tries []loginTry, window, lock time.Duration) time.Duration {
+	for i := range tries {
+		ok, locks := l.take(tries[i].key, tries[i].max, window, lock)
+		if !ok {
+			l.giveBackAll(tries[:i])
+			return max(l.blocked(tries[i].key), time.Second)
+		}
+		tries[i].locks = locks
+	}
+	return 0
+}
+
+func (l *loginLimiter) giveBackAll(tries []loginTry) {
+	for _, t := range tries {
+		l.giveBack(t.key, t.max, t.locks)
+	}
+}
+
+// take counts a try before it is checked, so that many at the same moment do not all slip in
+// before the first one is counted. It says no while the key is locked. locks is true when this
+// try used up the last one; giveBack undoes a try that turned out right.
+func (l *loginLimiter) take(key string, max int, window, lock time.Duration) (ok, locks bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if e := l.entries[key]; e != nil && time.Now().Before(e.locked) {
+		return false, false
+	}
+	return true, l.count(key, max, window, lock)
+}
+
+func (l *loginLimiter) giveBack(key string, max int, locks bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch e := l.entries[key]; {
+	case e == nil:
+	case locks:
+		e.locked, e.fails = time.Time{}, max-1
+	case e.fails > 0:
+		e.fails--
 	}
 }
 
@@ -457,11 +523,11 @@ func (m *Manager) hLogin(c *ctx) error {
 	// user out. The limit for one username from all addresses together is much higher.
 	name := strings.ToLower(in.Username)
 	ipKey, userKey, nameKey := "ip:"+c.ip, "user:"+name+"|"+c.ip, "name:"+name
-	for _, k := range []string{ipKey, userKey, nameKey} {
-		if d := m.limiter.blocked(k); d > 0 {
-			c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
-			return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(d.Minutes())+1)}
-		}
+	window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
+	tries := []loginTry{{key: ipKey, max: st.LoginMaxFailures * 4}, {key: userKey, max: st.LoginMaxFailures}, {key: nameKey, max: st.LoginMaxFailures * 20}}
+	if d := m.limiter.takeAll(tries, window, lock); d > 0 {
+		c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
+		return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(d.Minutes())+1)}
 	}
 	u, err := m.userByName(rctx, in.Username)
 	ok := false
@@ -472,10 +538,6 @@ func (m *Manager) hLogin(c *ctx) error {
 		m.checkPassword(noSuchUserHash, in.Password)
 	}
 	if !ok {
-		window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
-		m.limiter.fail(ipKey, st.LoginMaxFailures*4, window, lock)
-		m.limiter.fail(userKey, st.LoginMaxFailures, window, lock)
-		m.limiter.fail(nameKey, st.LoginMaxFailures*20, window, lock)
 		m.auditRaw(rctx, in.Username, "", c.ip, "auth.login", "user", "", truncate(in.Username, 64), "denied", "Wrong username or password")
 		if st.Alerts.FailedSignIns && m.limiter.blocked(userKey) > 0 {
 			m.notify(context.WithoutCancel(rctx), "warning", "security", "Sign-in to the console is locked after repeated wrong passwords",
@@ -483,6 +545,7 @@ func (m *Manager) hLogin(c *ctx) error {
 		}
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
 	}
+	m.limiter.giveBackAll(tries)
 	m.limiter.reset(userKey)
 	s, err := m.newSession(rctx, c.w, c.r, u, u.TOTPEnabled, "password")
 	if err != nil {

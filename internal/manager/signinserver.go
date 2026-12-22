@@ -36,6 +36,9 @@ const (
 	maxSignInBody   = 32 << 10
 	visitorAttempts = 5
 	visitorLock     = 15 * time.Minute
+	maxEnded        = 100 // sessions of one visitor remembered one by one as ended
+	freshLogin      = 10 * time.Minute
+	gateWait        = 3 * time.Second
 )
 
 // noSuchUserHash is compared when a name does not exist, so that the answer takes as long.
@@ -43,6 +46,7 @@ const noSuchUserHash = "$argon2id$v=19$m=65536,t=2,p=2$AAAAAAAAAAAAAAAAAAAAAA$AA
 
 type visitorSession struct {
 	ID, CSRF string
+	Visitor  string
 	Full     bool
 	At, Ends int64 // Unix milliseconds
 }
@@ -223,6 +227,7 @@ func (m *Manager) visitorOf(r *http.Request) (*visitorSession, *Visitor) {
 	if ms >= s.Ends || ms-seen > int64(m.settings(ctx).SignIn.IdleHours)*3600_000 {
 		return nil, nil
 	}
+	s.Visitor = vid
 	v, err := m.visitorBy(ctx, "id", vid)
 	if err != nil || v.Disabled || s.At < v.notBefore {
 		return nil, nil
@@ -248,13 +253,18 @@ func (c *vctx) startSession(v *Visitor, full bool, how string) error {
 	if err := m.db.QueryRowContext(ctx, "SELECT not_before FROM visitors WHERE id = ? AND disabled = 0", v.ID).Scan(&notBefore); err != nil {
 		return errForbidden("This account cannot sign in.")
 	}
+	if notBefore != v.notBefore {
+		// Signed out everywhere, a new password, a used link: while this sign-in was being checked,
+		// what it was checked against stopped being true.
+		return errConflict("Your account was changed a moment ago. Sign in again.")
+	}
 	at := max(time.Now().UnixMilli(), notBefore)
 	life := time.Duration(m.settings(ctx).SignIn.SessionHours) * time.Hour
 	if !full {
 		life = pendingLogin
 	}
 	token := randomToken(32)
-	s := &visitorSession{ID: randomToken(12), CSRF: randomToken(24), Full: full, At: at, Ends: at + life.Milliseconds()}
+	s := &visitorSession{ID: randomToken(12), Visitor: v.ID, CSRF: randomToken(24), Full: full, At: at, Ends: at + life.Milliseconds()}
 	if _, err := m.db.ExecContext(ctx, `INSERT INTO visitor_sessions (id, token_hash, visitor_id, csrf, full, signed_in_at, ends_at, last_seen, ip, user_agent)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.ID, sha256hex(token), v.ID, s.CSRF, full, s.At, s.Ends, at, c.ip, truncate(c.r.UserAgent(), 200)); err != nil {
 		return err
@@ -278,13 +288,85 @@ func (m *Manager) endSession(ctx context.Context, s *visitorSession) error {
 		if !s.Full {
 			return nil // it never reached a website
 		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO visitor_ended (session_id, ends_at) VALUES (?, ?)", s.ID, s.Ends)
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM visitor_ended WHERE visitor_id = ?", s.Visitor).Scan(&n); err != nil {
+			return err
+		}
+		if n >= maxEnded {
+			// Nobody signs out this often. One moment for all of them keeps the list short.
+			if _, err := tx.ExecContext(ctx, "DELETE FROM visitor_ended WHERE visitor_id = ?", s.Visitor); err != nil {
+				return err
+			}
+			return m.endVisitorSessions(ctx, tx, s.Visitor)
+		}
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO visitor_ended (session_id, visitor_id, ends_at) VALUES (?, ?, ?)", s.ID, s.Visitor, s.Ends)
 		return err
 	})
 	if err == nil && s.Full {
 		m.visitorsChanged(ctx)
 	}
 	return err
+}
+
+// gate waits a moment for a place to compute a password hash, which is slow on purpose. The
+// places are other ones than the console's, so a crowd here keeps nobody out there.
+func (c *vctx) gate() (func(), *apiError) {
+	t := time.NewTimer(gateWait)
+	defer t.Stop()
+	select {
+	case c.m.visitorGate <- struct{}{}:
+		return func() { <-c.m.visitorGate }, nil
+	case <-t.C:
+	case <-c.r.Context().Done():
+	}
+	c.w.Header().Set("Retry-After", "5")
+	return nil, errUnavailable("Too many people are signing in right now. Try again in a moment.")
+}
+
+// matches checks a password in its turn.
+func (c *vctx) matches(hash, password string) (bool, *apiError) {
+	release, ae := c.gate()
+	if ae != nil {
+		return false, ae
+	}
+	defer release()
+	return passwordMatches(hash, password), nil
+}
+
+func (c *vctx) hash(password string) (string, *apiError) {
+	release, ae := c.gate()
+	if ae != nil {
+		return "", ae
+	}
+	defer release()
+	return newPasswordHash(password), nil
+}
+
+// take counts a try against its limits before anything is checked.
+func (c *vctx) take(tries []loginTry) *apiError {
+	d := c.m.limiter.takeAll(tries, visitorLock, visitorLock)
+	if d == 0 {
+		return nil
+	}
+	c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
+	return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many wrong tries. Try again in %d minutes.", int(d.Minutes())+1)}
+}
+
+// knows says whether the visitor is signed in, or was lately, from the address of this request.
+func (c *vctx) knows(v *Visitor) bool {
+	rows, err := c.m.db.QueryContext(c.r.Context(), "SELECT DISTINCT ip FROM visitor_sessions WHERE visitor_id = ? AND full = 1", v.ID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	here := signInNetwork(c.ip)
+	for rows.Next() {
+		var ip string
+		if rows.Scan(&ip) == nil && here != "" && signInNetwork(ip) == here {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *vctx) done() error {
@@ -380,24 +462,32 @@ func (m *Manager) vPassword(c *vctx) error {
 	}
 	ctx := c.r.Context()
 	name := strings.ToLower(strings.TrimSpace(in.Username))
-	userKey, nameKey := "visitor:"+name+"|"+signInNetwork(c.ip), "visitor-name:"+name
-	if ae := c.locked(c.addressKey(), userKey, nameKey); ae != nil {
-		return ae
-	}
 	v, err := m.visitorBy(ctx, "username", name)
 	hash := noSuchUserHash
 	if err == nil && !v.Disabled && v.passwordHash != "" {
 		hash = v.passwordHash
 	}
-	if !m.checkPassword(hash, in.Password) || hash == noSuchUserHash {
-		m.limiter.fail(c.addressKey(), visitorAttempts*4, visitorLock, visitorLock)
-		m.limiter.fail(userKey, visitorAttempts, visitorLock, visitorLock)
-		m.limiter.fail(nameKey, visitorAttempts*20, visitorLock, visitorLock)
+	tries := []loginTry{{key: c.addressKey(), max: visitorAttempts * 4}, {key: "visitor:" + name + "|" + signInNetwork(c.ip), max: visitorAttempts}}
+	// Strangers from many addresses can use up the limit of a name. It does not count where the
+	// visitor signs in from, so that they cannot lock them out at home.
+	if err != nil || !c.knows(v) {
+		tries = append(tries, loginTry{key: "visitor-name:" + name, max: visitorAttempts * 20})
+	}
+	if ae := c.take(tries); ae != nil {
+		return ae
+	}
+	right, ae := c.matches(hash, in.Password)
+	if ae != nil {
+		m.limiter.giveBackAll(tries)
+		return ae
+	}
+	if !right || hash == noSuchUserHash {
 		c.wrong()
 		c.audit("login", "denied", "Wrong username or password", truncate(in.Username, 64), "")
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "Wrong username or password."}
 	}
-	m.limiter.reset(userKey)
+	m.limiter.giveBackAll(tries)
+	m.limiter.reset(tries[1].key)
 	if v.TOTPEnabled {
 		if err := c.startSession(v, false, ""); err != nil {
 			return err
@@ -427,12 +517,11 @@ func (m *Manager) vCode(c *vctx) error {
 		return &apiError{Status: 401, Code: "expired", Message: "That took too long. Start again with your password."}
 	}
 	key := "visitor-code:" + c.v.ID
-	if ae := c.locked(c.addressKey(), key); ae != nil {
+	if ae := c.take([]loginTry{{key: key, max: visitorAttempts}}); ae != nil {
 		return ae
 	}
 	how, ok := m.visitorCode(c.r.Context(), c.v, in.Code)
 	if !ok {
-		m.limiter.fail(key, visitorAttempts, visitorLock, visitorLock)
 		c.wrong()
 		c.audit("login", "denied", "Wrong two-factor code", c.v.Username, c.v.ID)
 		return &apiError{Status: 401, Code: "bad_code", Message: "That code is not correct."}
@@ -493,7 +582,7 @@ func (c *vctx) forget() {
 func (m *Manager) vSessionEnd(c *vctx) error {
 	ctx := c.r.Context()
 	var s visitorSession
-	if m.db.QueryRowContext(ctx, "SELECT id, full, ends_at FROM visitor_sessions WHERE id = ? AND visitor_id = ?", c.r.PathValue("id"), c.v.ID).Scan(&s.ID, &s.Full, &s.Ends) != nil {
+	if m.db.QueryRowContext(ctx, "SELECT id, visitor_id, full, ends_at FROM visitor_sessions WHERE id = ? AND visitor_id = ?", c.r.PathValue("id"), c.v.ID).Scan(&s.ID, &s.Visitor, &s.Full, &s.Ends) != nil {
 		return errMissing
 	}
 	if err := m.endSession(ctx, &s); err != nil {
@@ -616,7 +705,10 @@ func (m *Manager) vInviteAccept(c *vctx) error {
 		}
 		codes, hashes = newRecoveryCodes()
 	}
-	hash := m.hashPassword(in.Password)
+	hash, ae := c.hash(in.Password)
+	if ae != nil {
+		return ae
+	}
 	err := m.useInvite(ctx, in.Token, v, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE visitors SET password_hash = ? WHERE id = ?", hash, v.ID); err != nil || codes == nil {
 			return err
@@ -628,6 +720,9 @@ func (m *Manager) vInviteAccept(c *vctx) error {
 		return err
 	}
 	c.audit("setup", "ok", "Sign-in set up with a password", v.Username, v.ID)
+	if v, err = m.visitorBy(ctx, "id", v.ID); err != nil {
+		return err
+	}
 	if err := c.startSession(v, true, "link"); err != nil {
 		return err
 	}
@@ -680,20 +775,30 @@ func (m *Manager) vMe(c *vctx) error {
 }
 
 // confirm asks for the password again before the way to sign in is changed, so that nobody can
-// do it at an unlocked screen. A visitor without a password has only passkeys.
+// do it at an unlocked screen. A visitor who has only passkeys must have signed in just now.
 func (c *vctx) confirm(password string) *apiError {
 	if !c.v.HasPassword {
-		return nil
+		return c.fresh()
 	}
 	key := "visitor-confirm:" + c.v.ID
-	if ae := c.locked(key); ae != nil {
+	if ae := c.take([]loginTry{{key: key, max: visitorAttempts}}); ae != nil {
 		return ae
 	}
-	if !c.m.checkPassword(c.v.passwordHash, password) {
-		c.m.limiter.fail(key, visitorAttempts, visitorLock, visitorLock)
+	right, ae := c.matches(c.v.passwordHash, password)
+	if ae != nil {
+		return ae
+	}
+	if !right {
 		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
 	}
 	c.m.limiter.reset(key)
+	return nil
+}
+
+func (c *vctx) fresh() *apiError {
+	if time.Now().UnixMilli()-c.sess.At > freshLogin.Milliseconds() {
+		return &apiError{Status: 403, Code: "sign_in_again", Message: "Sign in again for this: sign out below, then sign in and come back within 10 minutes."}
+	}
 	return nil
 }
 
@@ -709,7 +814,10 @@ func (m *Manager) vChangePassword(c *vctx) error {
 		return ae
 	}
 	ctx := c.r.Context()
-	hash := m.hashPassword(in.New)
+	hash, ae := c.hash(in.New)
+	if ae != nil {
+		return ae
+	}
 	// Whoever knew the old password is signed out everywhere. This browser gets a new session.
 	err := m.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE visitors SET password_hash = ? WHERE id = ?", hash, c.v.ID); err != nil {
@@ -723,6 +831,9 @@ func (m *Manager) vChangePassword(c *vctx) error {
 	m.visitorsChanged(ctx)
 	c.audit("password", "ok", "Password changed", c.v.Username, c.v.ID)
 	c.sess = nil
+	if c.v, err = m.visitorBy(ctx, "id", c.v.ID); err != nil {
+		return err
+	}
 	if err := c.startSession(c.v, true, "password changed"); err != nil {
 		return err
 	}

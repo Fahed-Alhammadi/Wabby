@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -271,32 +270,11 @@ func openAppWarnings(s *config.Snapshot) []string {
 	for _, p := range s.AccessPolicies {
 		signIn[p.ID] = p.Type == config.PolicySignIn
 	}
-	policy := func(site *config.Site, r *config.Route) string {
-		if r.AccessPolicyID != "" {
-			return r.AccessPolicyID
-		}
-		return site.AccessPolicyID
-	}
-	addresses := func(r *config.Route) (out []string) {
-		if r.Action.FastCGI != nil {
-			out = append(out, r.Action.FastCGI.Address)
-		}
-		for _, p := range s.Pools {
-			if r.Action.Proxy != nil && p.ID == r.Action.Proxy.PoolID {
-				for _, u := range p.Upstreams {
-					if pu, err := url.Parse(u.URL); err == nil {
-						out = append(out, strings.ToLower(pu.Host))
-					}
-				}
-			}
-		}
-		return out
-	}
 	behind := map[string]string{} // app: website
 	for i := range s.Sites {
 		for j := range s.Sites[i].Routes {
-			if signIn[policy(&s.Sites[i], &s.Sites[i].Routes[j])] {
-				for _, a := range addresses(&s.Sites[i].Routes[j]) {
+			if signIn[config.EffectivePolicy(&s.Sites[i], &s.Sites[i].Routes[j])] {
+				for _, a := range config.AppAddresses(s, &s.Sites[i].Routes[j]) {
 					behind[a] = s.Sites[i].Name
 				}
 			}
@@ -305,12 +283,15 @@ func openAppWarnings(s *config.Snapshot) []string {
 	var out []string
 	for i := range s.Sites {
 		for j := range s.Sites[i].Routes {
-			if id := policy(&s.Sites[i], &s.Sites[i].Routes[j]); id != "" && id != "none" {
+			if id := config.EffectivePolicy(&s.Sites[i], &s.Sites[i].Routes[j]); id != "" && id != "none" {
 				continue
 			}
-			for _, a := range addresses(&s.Sites[i].Routes[j]) {
-				if w := behind[a]; w != "" && w != s.Sites[i].Name {
+			for _, a := range config.AppAddresses(s, &s.Sites[i].Routes[j]) {
+				if w := behind[a]; w != "" {
 					msg := fmt.Sprintf("The app of the website %s is behind the sign-in page, but %s leads to the same app without a sign-in.", w, s.Sites[i].Name)
+					if w == s.Sites[i].Name {
+						msg = fmt.Sprintf("The path %s of the website %s needs no sign-in, while the rest of the same app is behind the sign-in page.", s.Sites[i].Routes[j].Match.Path, w)
+					}
 					if !slices.Contains(out, msg) {
 						out = append(out, msg)
 					}
@@ -405,7 +386,9 @@ func (m *Manager) endVisitorSessions(ctx context.Context, q querier, visitorID s
 	if visitorID != "" {
 		where, args = " WHERE id = ?", append(args, visitorID)
 	}
-	if _, err := q.ExecContext(ctx, "UPDATE visitors SET not_before = ?"+where, args...); err != nil {
+	// After every sign-in there is, also when the clock was ahead at the time and is right now.
+	if _, err := q.ExecContext(ctx, `UPDATE visitors SET not_before = 1 + MAX(?, not_before,
+		(SELECT COALESCE(MAX(signed_in_at), 0) FROM visitor_sessions WHERE visitor_id = visitors.id))`+where, args...); err != nil {
 		return err
 	}
 	if visitorID == "" {

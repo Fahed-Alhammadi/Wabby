@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,9 +54,8 @@ func (m *Manager) exemptConsole(s *config.Snapshot) {
 			if a := rt.Action.Proxy; a != nil && self[a.PoolID] {
 				leads = true
 			}
-			// The same goes for the console's own address and for the sign-in page: a good password
-			// looks like an attack to the firewall.
-			leads = leads || rt.Action.Type == config.ActionConsole || rt.Action.Type == config.ActionSignIn
+			// The same goes for the console's own address.
+			leads = leads || rt.Action.Type == config.ActionConsole
 		}
 		if !leads {
 			continue
@@ -74,6 +74,34 @@ func (m *Manager) exemptConsole(s *config.Snapshot) {
 			}
 			site.ProfileID = id
 			break
+		}
+	}
+}
+
+// protectSignInPage takes out of the security profile of the sign-in page what could lead
+// visitors elsewhere or weaken the page's own rules: redirects and browser headers. An operator
+// can change profiles, and the same profile is used by other websites.
+func protectSignInPage(s *config.Snapshot) {
+	for i := range s.Sites {
+		site := &s.Sites[i]
+		if !slices.ContainsFunc(site.Routes, func(r config.Route) bool { return r.Action.Type == config.ActionSignIn }) {
+			continue
+		}
+		keep := func(rules []config.CustomRule) []config.CustomRule {
+			return slices.DeleteFunc(slices.Clone(rules), func(r config.CustomRule) bool { return r.Action == "redirect" })
+		}
+		site.CustomRules = keep(site.CustomRules)
+		for _, p := range s.Profiles {
+			if p.ID == site.ProfileID {
+				p.ID, p.Headers, p.CustomRules = p.ID+"-page", config.HeaderPolicy{}, keep(p.CustomRules)
+				p.WAF.Mode = "off" // see exemptConsole
+				s.Profiles = append(s.Profiles, p)
+				site.ProfileID = p.ID
+				for j := range site.Routes {
+					site.Routes[j].ProfileID = ""
+				}
+				break
+			}
 		}
 	}
 }

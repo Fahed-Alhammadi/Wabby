@@ -69,6 +69,7 @@ type Manager struct {
 	limiter      *loginLimiter
 	totpUsed     sync.Map // user id -> last 30-second step a two-factor code was accepted for
 	hashGate     chan struct{}
+	visitorGate  chan struct{} // the same for the sign-in page, which strangers can reach
 	passkeyState passkeyCeremonies
 
 	// the sign-in page for visitors, on a socket of its own
@@ -139,7 +140,7 @@ func New(opt Options) (*Manager, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{openTarget: openBackupTarget, opt: opt, log: opt.Logger, db: db, insights: ins, masterKey: key,
 		engine: control.NewClient(opt.ControlSocket), hub: newHub(), limiter: newLoginLimiter(),
-		hashGate: make(chan struct{}, 2), kickCh: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
+		hashGate: make(chan struct{}, 2), visitorGate: make(chan struct{}, 2), kickCh: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 	for _, c := range opt.TrustedProxies {
 		p, err := config.ParseCIDR(c)
 		if err != nil {

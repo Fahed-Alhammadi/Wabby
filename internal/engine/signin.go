@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -31,7 +32,7 @@ const (
 	signInCookies = "__Host-wabby-"
 	cookieIn      = signInCookies + "in"
 	cookieTry     = signInCookies + "try"
-	tryLife       = 10 * time.Minute
+	tryLife       = 24 * time.Hour // somebody may leave the sign-in page open over lunch
 
 	// strikeHeader is how the sign-in page tells the engine that a password was wrong, so that
 	// it counts towards an automatic ban.
@@ -40,6 +41,30 @@ const (
 
 // identityHeaders tell an app who the visitor is. From the outside they are a lie.
 var identityHeaders = []string{"Remote-User", "Remote-Name", "Remote-Email", "Remote-Groups"}
+
+// keepIdentityHeaders stops a visitor from having the headers that name them removed: a proxy
+// drops every header that Connection mentions.
+func keepIdentityHeaders(r *http.Request) {
+	lines := r.Header["Connection"]
+	if len(lines) == 0 {
+		return
+	}
+	var keep []string
+	for _, line := range lines {
+		for _, name := range strings.Split(line, ",") {
+			name = strings.TrimSpace(name)
+			l := strings.ToLower(name)
+			if name != "" && !strings.HasPrefix(l, "remote-") && !strings.HasPrefix(l, "x-") {
+				keep = append(keep, name)
+			}
+		}
+	}
+	if len(keep) == 0 {
+		r.Header.Del("Connection")
+		return
+	}
+	r.Header.Set("Connection", strings.Join(keep, ", "))
+}
 
 // signInRT is the sign-in page as the running configuration knows it.
 type signInRT struct {
@@ -62,11 +87,9 @@ func (a *accessRT) signIn(w http.ResponseWriter, r *http.Request, info *reqInfo,
 	store := a.e.visitors
 	now := time.Now()
 	v, c, ok := store.identify(cookieValue(r, cookieIn), info.Host, now)
-	for _, open := range pol.OpenPaths {
-		if prefixMatch(r.URL.Path, open) {
-			dropSignInCookies(r)
-			return true
-		}
+	if inOpenPath(r.URL.Path, pol.OpenPaths) {
+		dropSignInCookies(r)
+		return true
 	}
 	if !ok {
 		info.Shield = "auth"
@@ -107,18 +130,31 @@ func (a *accessRT) signIn(w http.ResponseWriter, r *http.Request, info *reqInfo,
 	set("Remote-Name", v.Name)
 	set("Remote-Email", v.Email)
 	set("Remote-Groups", strings.Join(store.groupNames(v), ","))
-	if rec, isRec := w.(*recorder); isRec && now.UnixMilli()-c.Renewed > store.renewAfter().Milliseconds() {
-		c.Renewed = now.UnixMilli()
-		rec.before = append(rec.before, func(h http.Header, _ int) {
-			// An answer that a cache on the way may keep must not carry a cookie.
-			d := directives(h)
-			_, public := d["public"]
-			_, shared := d["s-maxage"]
-			if !public && !shared {
-				h.Add("Set-Cookie", store.cookie(c, now).String())
-			}
-		})
+	rec, ok := w.(*recorder)
+	if !ok {
+		return true
 	}
+	renew := now.UnixMilli()-c.Renewed > store.renewAfter().Milliseconds()
+	c.Renewed = now.UnixMilli()
+	rec.before = append(rec.before, func(h http.Header, _ int) {
+		// What the app marks as meant for everybody stays as it is, without a cookie. Everything
+		// else is for this visitor: a CDN in front would keep pictures and documents by their
+		// ending and hand them to strangers, without asking Wabby.
+		d := directives(h)
+		_, public := d["public"]
+		_, shared := d["s-maxage"]
+		if public || shared {
+			return
+		}
+		_, private := d["private"]
+		_, noStore := d["no-store"]
+		if !private && !noStore {
+			h.Set("Cache-Control", strings.Join(append(h.Values("Cache-Control"), "private"), ", "))
+		}
+		if renew {
+			h.Add("Set-Cookie", store.cookie(c, now).String())
+		}
+	})
 	return true
 }
 
@@ -246,12 +282,15 @@ func (e *Engine) serveSignIn(rec *recorder, r *http.Request, info *reqInfo, site
 	now := time.Now()
 	t, err := signin.Open(page.key, r.URL.Query().Get("t"), now)
 	try := cookieValue(r, cookieTry)
-	switch {
-	case err != nil || t.Host != info.Host || try == "" || signin.TryHash(try) != t.Try || !e.visitors.once(t.ID, t.Exp, now):
-		// A second tab, the back button: whoever is signed in already just goes on.
-		if _, _, ok := e.visitors.identify(cookieValue(r, cookieIn), info.Host, now); ok {
+	ours := (err == nil || errors.Is(err, signin.ErrLate)) && t.Host == info.Host
+	if err != nil || !ours || try == "" || signin.TryHash(try) != t.Try || !e.visitors.once(t.ID, t.Exp, now) {
+		_, _, in := e.visitors.identify(cookieValue(r, cookieIn), info.Host, now)
+		if in || ours && try != "" {
+			// The back button, a second tab, a ticket that is late or belongs to the other tab: go on
+			// to the page that was wanted. Whoever is not signed in yet gets a new ticket from there.
+			// This cannot go round in circles: the next ticket is made for the value in this browser.
 			to := "/"
-			if err == nil && t.Host == info.Host {
+			if ours {
 				to = signin.SafePath(t.Path)
 			}
 			redirectTo(rec, to)
@@ -259,7 +298,7 @@ func (e *Engine) serveSignIn(rec *recorder, r *http.Request, info *reqInfo, site
 		}
 		msg := "This sign-in is not valid any more. Open the website again."
 		if try == "" {
-			msg = "Your browser did not keep a cookie, and signing in needs one. Allow cookies for this website, then open it again."
+			msg = "Your browser did not keep a cookie, and signing in needs one. Open the website again. If you come back here, allow cookies for it."
 		}
 		site.ticket.emit(r, info, "auth", "block", "notice", "", "A sign-in ticket was refused", true)
 		plainError(rec, r, http.StatusBadRequest, msg)
@@ -325,40 +364,12 @@ func behindSignIn(snap *config.Snapshot) map[string]bool {
 	out := map[string]bool{}
 	for i := range snap.Sites {
 		for j := range snap.Sites[i].Routes {
-			if types[effectivePolicy(&snap.Sites[i], &snap.Sites[i].Routes[j])] {
-				for _, a := range appAddresses(snap, &snap.Sites[i].Routes[j]) {
+			if types[config.EffectivePolicy(&snap.Sites[i], &snap.Sites[i].Routes[j])] {
+				for _, a := range config.AppAddresses(snap, &snap.Sites[i].Routes[j]) {
 					out[a] = true
 				}
 			}
 		}
 	}
 	return out
-}
-
-func effectivePolicy(s *config.Site, r *config.Route) string {
-	if r.AccessPolicyID != "" {
-		return r.AccessPolicyID
-	}
-	return s.AccessPolicyID
-}
-
-func appAddresses(snap *config.Snapshot, r *config.Route) []string {
-	switch {
-	case r.Action.FastCGI != nil:
-		return []string{"fastcgi " + r.Action.FastCGI.Address}
-	case r.Action.Proxy != nil:
-		var out []string
-		for _, p := range snap.Pools {
-			if p.ID != r.Action.Proxy.PoolID {
-				continue
-			}
-			for _, u := range p.Upstreams {
-				if pu, err := url.Parse(u.URL); err == nil {
-					out = append(out, strings.ToLower(pu.Host))
-				}
-			}
-		}
-		return out
-	}
-	return nil
 }

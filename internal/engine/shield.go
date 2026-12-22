@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -346,6 +347,12 @@ func (p *policyRT) check(w http.ResponseWriter, r *http.Request, info *reqInfo) 
 	}
 	if p.access != nil && !p.access.check(w, r, info, p) {
 		return false
+	}
+	// Whoever got here had to say who they are, so the answer is for them only. The sign-in page
+	// does this itself, because it also has paths that are open to everybody.
+	asked := func(q *policyRT) bool { return q.access != nil && q.access.cfg.Type != config.PolicySignIn }
+	if rec, ok := w.(*recorder); ok && (asked(p) || slices.ContainsFunc(info.also, asked)) {
+		rec.before = append(rec.before, func(h http.Header, _ int) { keepPrivate(h) })
 	}
 
 	// 7. Web application firewall.

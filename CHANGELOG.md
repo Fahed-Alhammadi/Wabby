@@ -12,7 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+**For Wabby behind a CDN: files of protected websites do not stay in the CDN any more.**
+
+**Before you update**
+- Only if a CDN such as Cloudflare stands in front of a website with an access policy (username and password, or Authelia
+  and the like): update, then **empty the CDN's cache once**. Files it kept before the update stay there until then.
+  Without a CDN there is nothing to do.
+
+**Fixed**
+- Every answer behind an access policy is now marked `private`, also when the app calls it public or says nothing. A CDN
+  could keep pictures, scripts and documents of such a website, because of their ending, and hand them to people who
+  never signed in, without asking Wabby. Wabby's own sign-in page does this since 1.3.0. Visitors' browsers and Wabby's own
+  cache keep files as before.
 
 ## 1.3.0 (2026-12-22)
 

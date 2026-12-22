@@ -91,9 +91,21 @@ The settings above tell Wabby whom to believe. They do not stop someone from ski
 to your server directly. If the CDN is meant to be the only way in, allow ports 80 and 443 only from the
 CDN's ranges in your firewall.
 
+## Protected websites
+
+What a CDN keeps, it hands out by itself. Wabby is not asked, so no password, sign-in, IP rule or country rule applies to it.
+
+- **Websites with an access policy** (username and password, Authelia and the like, or Wabby's sign-in page): Wabby marks
+  every answer `Cache-Control: private`, so a CDN does not keep it. This is for the sign-in page since 1.3.0, and for the
+  other policies in the version after it. If you used an older version behind a CDN, empty the CDN's cache once after
+  the update.
+- **Do not set "cache everything"** or a fixed cache time at the CDN for these websites. Such a rule can ignore what Wabby says.
+- **Websites closed by IP or country rules only:** Wabby cannot know that their files are not for everybody. Turn the cache of
+  the CDN off for them, or give them an access policy.
+
 ## What has been tested
 
 The handling of the header and of the trusted ranges is covered by the engine's tests
 (`TestClientAddress`, `TestClientAddressHeader`, `TestClientAddressHeaderPerCDN`, `TestProxyTrustedProxyChain`,
-`TestCDNRangesFromAList`). The CDN lists were downloaded from the CDNs' real addresses. It has not been run
-behind a real CDN yet.
+`TestCDNRangesFromAList`). The CDN lists were downloaded from the CDNs' real addresses. Protected
+websites were tried behind a caching nginx. Nothing here has been run behind a real CDN yet.

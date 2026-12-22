@@ -165,9 +165,9 @@ func (p *policyRT) deny(w http.ResponseWriter, r *http.Request, info *reqInfo, s
 func (p *policyRT) strike(r *http.Request, info *reqInfo) {
 	if p.profile != nil && p.profile.cfg.AutoBan != nil && info.ClientIP.IsValid() {
 		ab := p.profile.cfg.AutoBan
-		if p.s.e.bans.offense(info.ClientIP, ab) {
+		if d := p.s.e.bans.offence(info.ClientIP, ab); d > 0 {
 			p.emit(r, info, "ban", "block", "warning", "",
-				fmt.Sprintf("Client banned for %d seconds after %d blocked requests", ab.BanSec, ab.Threshold), false)
+				fmt.Sprintf("Client banned for %d seconds after %d blocked requests", int64(d.Seconds()), ab.Threshold), false)
 		}
 	}
 }
@@ -785,115 +785,6 @@ func (s *ipRuleStore) dropped(ip netip.Addr) bool {
 	return hit
 }
 
-// banList holds automatic bans and the offence counters that lead to them. Both are bounded.
-type banList struct {
-	mu       sync.Mutex
-	bans     map[netip.Addr]time.Time
-	offences map[netip.Addr]*offence
-	changes  uint64 // counts bans added or lifted, so they are saved soon after
-}
-
-type offence struct {
-	count int
-	start time.Time
-}
-
-const banListMax = 100_000
-
-func newBanList() *banList {
-	return &banList{bans: map[netip.Addr]time.Time{}, offences: map[netip.Addr]*offence{}}
-}
-
-func (b *banList) banned(ip netip.Addr) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	until, ok := b.bans[ip]
-	if !ok {
-		return false
-	}
-	if time.Now().After(until) {
-		delete(b.bans, ip)
-		return false
-	}
-	return true
-}
-
-// offence records one blocked request and reports whether it caused a new ban.
-func (b *banList) offence(ip netip.Addr, cfg *config.AutoBan) bool {
-	now := time.Now()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	o := b.offences[ip]
-	if o == nil || now.Sub(o.start) > time.Duration(cfg.WindowSec)*time.Second {
-		if len(b.offences) >= banListMax {
-			for k, v := range b.offences {
-				if now.Sub(v.start) > time.Hour || len(b.offences) >= banListMax {
-					delete(b.offences, k)
-				}
-				if len(b.offences) < banListMax*9/10 {
-					break
-				}
-			}
-		}
-		o = &offence{start: now}
-		b.offences[ip] = o
-	}
-	o.count++
-	if o.count < cfg.Threshold {
-		return false
-	}
-	delete(b.offences, ip)
-	if len(b.bans) >= banListMax {
-		for k, until := range b.bans {
-			if now.After(until) {
-				delete(b.bans, k)
-			}
-		}
-		if len(b.bans) >= banListMax {
-			return false
-		}
-	}
-	b.bans[ip] = now.Add(time.Duration(cfg.BanSec) * time.Second)
-	b.changes++
-	return true
-}
-
-func (b *banList) offense(ip netip.Addr, cfg *config.AutoBan) bool { return b.offence(ip, cfg) }
-
-func (b *banList) count() int {
-	now := time.Now()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n := 0
-	for _, until := range b.bans {
-		if now.Before(until) {
-			n++
-		}
-	}
-	return n
-}
-
-func (b *banList) list() []control.Ban {
-	now := time.Now()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := []control.Ban{}
-	for ip, until := range b.bans {
-		if now.Before(until) {
-			out = append(out, control.Ban{IP: ip.String(), Reason: "Repeated blocked requests", ExpiresAt: until})
-		}
-	}
-	return out
-}
-
-func (b *banList) unban(ip netip.Addr) {
-	b.mu.Lock()
-	delete(b.bans, ip)
-	delete(b.offences, ip)
-	b.changes++
-	b.mu.Unlock()
-}
-
 // connDropped records a connection closed by a drop rule, at most once a minute per address.
 func (e *Engine) connDropped(ip netip.Addr) {
 	if !e.eventGate.allow("drop\x00"+ip.String(), 1.0/60, 1) {
@@ -922,12 +813,12 @@ func (e *Engine) controlExtra(mux *http.ServeMux) {
 		if !readBody(w, r, &b) {
 			return
 		}
-		ip, err := netip.ParseAddr(b.IP)
+		p, err := parseBan(b.IP)
 		if err != nil {
 			writeJSON(w, http.StatusUnprocessableEntity, control.ErrorResponse{Error: "invalid address"})
 			return
 		}
-		e.bans.unban(ip.Unmap())
+		e.bans.unban(p.Addr())
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 }

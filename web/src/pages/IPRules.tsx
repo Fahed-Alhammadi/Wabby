@@ -25,7 +25,8 @@ export default function IPRules() {
   const bans = useQuery({ queryKey: ['engine', 'bans'], queryFn: () => get<{ ip: string; siteId?: string; reason: string; expiresAt: string }[]>('/engine/bans'), refetchInterval: 10000, retry: false })
   const [edit, setEdit] = useState<Res<Form> | 'new' | null>(null)
   const [remove, setRemove] = useState<Res<IPRule> | null>(null)
-  const lift = useMutation({ mutationFn: (ip: string) => del('/engine/bans/' + encodeURIComponent(ip)), onSuccess: () => (qc.invalidateQueries({ queryKey: ['engine', 'bans'] }), toast('Ban lifted.')), onError: (e) => toast(errText(e), 'bad') })
+  // An IPv6 ban covers a range. Any address in it lifts the ban, and an encoded slash would be refused when the console is opened through Wabby.
+  const lift = useMutation({ mutationFn: (ip: string) => del('/engine/bans/' + encodeURIComponent(ip.split('/')[0])), onSuccess: () => (qc.invalidateQueries({ queryKey: ['engine', 'bans'] }), toast('Ban lifted.')), onError: (e) => toast(errText(e), 'bad') })
   const siteName = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
   const profileName = (id: string) => profiles.data?.find((p) => p.id === id)?.name ?? id
   const listName = (id: string) => lists.data?.find((l) => l.id === id)?.name ?? 'Deleted list'
@@ -59,7 +60,7 @@ export default function IPRules() {
         </Load>
       </Card>
       <Card pad={false} title="Automatic bans" icon={Ban}>
-        <p className="border-b border-line px-4 py-2.5 text-[13px] text-muted">Addresses the engine shut out because they kept getting blocked. Bans end by themselves; they are not part of the configuration.</p>
+        <p className="border-b border-line px-4 py-2.5 text-[13px] text-muted">Addresses the engine shut out because they kept getting blocked. An IPv6 ban covers the visitor's whole /64 range. Bans end by themselves; they are not part of the configuration.</p>
         {bans.error ? <p className="p-6 text-center text-muted">The engine is not reachable, so its bans cannot be listed.</p> : (
           <Load q={bans}>
             {(rows) => (

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -81,9 +80,9 @@ func (b *banList) save(path string) error {
 	now := time.Now()
 	b.mu.Lock()
 	list := make([]savedBan, 0, len(b.bans))
-	for ip, until := range b.bans {
+	for key, until := range b.bans {
 		if until.After(now) {
-			list = append(list, savedBan{ip.String(), until})
+			list = append(list, savedBan{banLabel(key), until})
 		}
 	}
 	b.mu.Unlock()
@@ -101,11 +100,11 @@ func (b *banList) load(path string) int {
 	defer b.mu.Unlock()
 	n := 0
 	for _, s := range list {
-		ip, err := netip.ParseAddr(s.IP)
+		key, err := parseBan(s.IP)
 		if err != nil || !s.Until.After(now) || len(b.bans) >= banListMax {
 			continue
 		}
-		b.bans[ip] = s.Until
+		b.bans[key] = s.Until
 		n++
 	}
 	return n

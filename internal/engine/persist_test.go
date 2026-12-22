@@ -78,12 +78,12 @@ func TestAutomaticBansSurviveARestart(t *testing.T) {
 	cfg := &config.AutoBan{Threshold: 2, WindowSec: 60, BanSec: 600}
 	bad := netip.MustParseAddr("198.51.100.9")
 	b.offence(bad, cfg)
-	if !b.offence(bad, cfg) {
+	if b.offence(bad, cfg) == 0 {
 		t.Fatal("no ban after the threshold")
 	}
 	// An ended ban is not brought back.
 	b.mu.Lock()
-	b.bans[netip.MustParseAddr("198.51.100.10")] = time.Now().Add(-time.Minute)
+	b.bans[banKey(netip.MustParseAddr("198.51.100.10"))] = time.Now().Add(-time.Minute)
 	b.mu.Unlock()
 	if err := b.save(path); err != nil {
 		t.Fatal(err)

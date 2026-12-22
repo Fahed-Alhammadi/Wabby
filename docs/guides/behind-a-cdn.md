@@ -96,8 +96,8 @@ CDN's ranges in your firewall.
 What a CDN keeps, it hands out by itself. Wabby is not asked, so no password, sign-in, IP rule or country rule applies to it.
 
 - **Websites with an access policy** (username and password, Authelia and the like, or Wabby's sign-in page): Wabby marks
-  every answer `Cache-Control: private`, so a CDN does not keep it. This is for the sign-in page since 1.3.0, and for the
-  other policies in the version after it. If you used an older version behind a CDN, empty the CDN's cache once after
+  every answer `Cache-Control: private`, so a CDN does not keep it. The sign-in page does so since 1.3.0, the
+  other policies since 1.3.1. If you used an older version behind a CDN, empty the CDN's cache once after
   the update.
 - **Do not set "cache everything"** or a fixed cache time at the CDN for these websites. Such a rule can ignore what Wabby says.
 - **Websites closed by IP or country rules only:** Wabby cannot know that their files are not for everybody. Turn the cache of

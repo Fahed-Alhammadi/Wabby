@@ -12,6 +12,10 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.3.1 (2026-12-22)
+
 **For Wabby behind a CDN: files of protected websites do not stay in the CDN any more.**
 
 **Before you update**

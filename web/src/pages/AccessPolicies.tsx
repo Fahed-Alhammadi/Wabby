@@ -122,7 +122,7 @@ function SignInFields({ value, onChange }: { value: SignInPolicy; onChange: (p: 
       <Toggle label="Every visitor may pass" hint="Everybody you added under Visitors. Switch it off to choose groups or people." checked={!!value.everyone} onChange={(everyone) => onChange({ everyone })} />
       {value.everyone ? null : (
         <>
-          {groups.data?.length ? <Ticks label="Groups" options={groups.data} value={value.groups ?? []} onChange={(g) => onChange({ groups: g })} /> : <p className="text-[13px] text-muted">There are no groups yet. <Link className="text-primary-ink hover:underline" to="/security/groups">Add one</Link>, or choose people below.</p>}
+          {groups.data?.length ? <Ticks label="Groups" options={groups.data} value={value.groups ?? []} onChange={(g) => onChange({ groups: g })} /> : <p className="text-[13px] text-muted">There are no groups yet. <Link className="text-primary-ink hover:underline" to="/security/groups" target="_blank">Add one in a new tab</Link>, or choose people below.</p>}
           {visitors.data?.visitors.length ? <Ticks label="Single visitors" options={visitors.data.visitors.map((v) => ({ id: v.id, name: v.username }))} value={value.visitors ?? []} onChange={(x) => onChange({ visitors: x })} /> : null}
         </>
       )}

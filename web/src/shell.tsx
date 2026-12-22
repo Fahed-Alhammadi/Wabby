@@ -18,7 +18,7 @@ import { cls, fmtDate } from './lib'
 import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError, TextField, useToast } from './ui'
 
 // under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
-type NavItem = { to: string; label: string; icon: LucideIcon; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
+type NavItem = { to: string; label: string; icon: LucideIcon; write?: boolean; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
 const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
   {
     title: '',
@@ -60,9 +60,9 @@ const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
       { to: '/security/rates', label: 'Rate limits', icon: Gauge, hidden: true },
       { to: '/security/geo', label: 'Countries', icon: Globe2, hidden: true },
       { to: '/security/access', label: 'Sign-in protection', icon: CircleUser, under: ['/security/visitors', '/security/groups', '/security/sign-in'] },
-      { to: '/security/visitors', label: 'Visitors', icon: Users, hidden: true },
-      { to: '/security/groups', label: 'Visitor groups', icon: UsersRound, hidden: true },
-      { to: '/security/sign-in', label: 'Sign-in page', icon: DoorOpen, hidden: true },
+      { to: '/security/visitors', label: 'Visitors', icon: Users, write: true, hidden: true },
+      { to: '/security/groups', label: 'Visitor groups', icon: UsersRound, write: true, hidden: true },
+      { to: '/security/sign-in', label: 'Sign-in page', icon: DoorOpen, write: true, hidden: true },
       { to: '/security/events', label: 'Security events', icon: ShieldAlert },
     ],
   },
@@ -238,7 +238,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       out.push({ key: 'new-site', label: 'New website', group: 'Create', icon: Plus, to: '/sites/new' })
       out.push({ key: 'new-proxy', label: 'New reverse proxy', group: 'Create', icon: Plus, to: '/routes/new' })
     }
-    for (const g of nav) for (const it of g.items) if (!it.admin || isAdmin) out.push({ key: it.to, label: it.label, group: g.title || 'Pages', icon: it.icon, to: it.to })
+    for (const g of nav) for (const it of g.items) if ((!it.admin || isAdmin) && (!it.write || canWrite)) out.push({ key: it.to, label: it.label, group: g.title || 'Pages', icon: it.icon, to: it.to })
     out.push({ key: 'account', label: 'Your account', group: 'Manage', icon: CircleUser, to: '/settings/account' })
     out.push({ key: 'about', label: 'About Wabby', group: 'Manage', icon: Info, to: '/about' })
     for (const s of sites.data ?? []) out.push({ key: 'site-' + s.id, label: s.name, hint: s.data.domains?.join(', '), group: 'Websites', icon: Globe, to: `/sites/${s.id}` })

@@ -6,24 +6,31 @@ import { del, post, put } from '../api'
 import type { Visitor, VisitorGroup } from '../api'
 import { useAuth } from '../data'
 import { ago, fmtDate } from '../lib'
-import { SignInNav, useGroups, useSignInPage, useVisitors } from '../visitors'
+import { NotForViewers, SignInNav, useGroups, useSignInPage, useVisitors } from '../visitors'
 import { Badge, Button, Card, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, TextField, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
 
 type Form = { id?: string; username: string; name: string; email: string; groups: string[]; disabled: boolean }
 const blank: Form = { username: '', name: '', email: '', groups: [], disabled: false }
-type LinkInfo = { visitor: Visitor; link?: string; until?: string; sent?: boolean }
+export type LinkInfo = { visitor: Visitor; link?: string; until?: string; sent?: boolean; problem?: string }
 
 const howTheySignIn = (v: Visitor) => [v.passkeys ? (v.passkeys === 1 ? 'Passkey' : `${v.passkeys} passkeys`) : '', v.hasPassword ? (v.totpEnabled ? 'Password and code' : 'Password') : ''].filter(Boolean).join(', ')
 
 export default function Visitors() {
+  return useAuth().canWrite ? <List /> : <NotForViewers title="Visitors" />
+}
+
+function List() {
   const { isAdmin, user } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
   const list = useVisitors()
   const groups = useGroups()
   const page = useSignInPage()
-  const [form, setForm] = useState<Form | null>(null)
+  const [form, setFormOnly] = useState<Form | null>(null)
+  const [start, setStart] = useState('')
+  const open = (f: Form) => (save.reset(), setStart(JSON.stringify(f)), setFormOnly(f))
+  const setForm = setFormOnly
   const [link, setLink] = useState<LinkInfo | null>(null)
   const [remove, setRemove] = useState<Visitor | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['visitors'] })
@@ -49,8 +56,8 @@ export default function Visitors() {
   return (
     <>
       <PageHeader title="Visitors" description="People who may open websites behind the sign-in page. They have no access to this console. Changes count at once, without publishing." actions={isAdmin ? <>
-        {list.data && !list.data.visitors.some((v) => v.username.toLowerCase() === user.username.toLowerCase()) ? <Button onClick={() => (save.reset(), setForm({ ...blank, username: user.username, name: user.name, email: user.email }))}>Add myself</Button> : null}
-        <Button variant="primary" icon={Plus} onClick={() => (save.reset(), setForm(blank))}>Add visitor</Button>
+        {list.data && !list.data.visitors.some((v) => v.username.toLowerCase() === user.username.toLowerCase()) ? <Button onClick={() => open({ ...blank, username: user.username, name: user.name, email: user.email })}>Add myself</Button> : null}
+        <Button variant="primary" icon={Plus} onClick={() => open(blank)}>Add visitor</Button>
       </> : undefined} />
       <SignInNav />
       {page.data && !page.data.url ? <div className="mb-4"><Notice tone="info" title="There is no sign-in page yet" actions={<Link to="/security/sign-in" className="text-[13px] font-medium text-primary-ink hover:underline">Set it up</Link>}>Visitors need its address to sign in. You can add them already and make their links afterwards.</Notice></div> : null}
@@ -63,8 +70,8 @@ export default function Visitors() {
               rowKey={(v) => v.id}
               searchHint="Search visitors"
               search={(v) => [v.username, v.name, v.email, ...v.groups.map(groupName)].join(' ')}
-              onRowClick={isAdmin ? (v) => (save.reset(), setForm({ ...v })) : undefined}
-              empty={<EmptyState icon={Users} title="No visitors yet" action={isAdmin ? <Button variant="primary" icon={Plus} onClick={() => setForm(blank)}>Add visitor</Button> : undefined}>Add the people who should open your apps. Each gets a link to set up their sign-in.</EmptyState>}
+              onRowClick={isAdmin ? (v) => open({ ...v }) : undefined}
+              empty={<EmptyState icon={Users} title="No visitors yet" action={isAdmin ? <Button variant="primary" icon={Plus} onClick={() => open(blank)}>Add visitor</Button> : undefined}>Add the people who should open your apps. Each gets a link to set up their sign-in.</EmptyState>}
               columns={[
                 { key: 'name', header: 'Visitor', sort: (v) => v.username.toLowerCase(), cell: (v) => <span><span className="font-medium">{v.name || v.username}</span>{v.name ? <span className="block text-[12px] text-muted">{v.username}</span> : null}</span> },
                 { key: 'groups', header: 'Groups', cell: (v) => v.groups.length ? <span className="flex flex-wrap gap-1">{v.groups.map((g) => <Badge key={g} tone="muted" icon={false}>{groupName(g)}</Badge>)}</span> : <span className="text-muted">None</span>, hideBelow: 'md' },
@@ -72,7 +79,7 @@ export default function Visitors() {
                 { key: 'last', header: 'Last sign-in', sort: (v) => v.lastLoginAt, cell: (v) => v.lastLoginAt ? <span title={fmtDate(v.lastLoginAt)}>{ago(v.lastLoginAt)}</span> : <span className="text-muted">Never</span>, hideBelow: 'lg' },
                 { key: 'state', header: 'State', cell: (v) => <Status of={v.disabled ? 'userDisabled' : 'userActive'} />, hideBelow: 'md' },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (v) => isAdmin ? <RowMenu items={[
-                  { label: 'Edit', icon: Pencil, onClick: () => (save.reset(), setForm({ ...v })) },
+                  { label: 'Edit', icon: Pencil, onClick: () => open({ ...v }) },
                   { label: 'New link', icon: Link2, onClick: () => invite.mutate({ v, send: false }), hidden: v.disabled },
                   { label: 'Send a new link by email', icon: Mail, onClick: () => invite.mutate({ v, send: true }), hidden: v.disabled || !v.email },
                   { label: 'Sign out everywhere', icon: LogOut, onClick: () => out.mutate(v.id), hidden: v.sessions === 0 },
@@ -84,7 +91,7 @@ export default function Visitors() {
         </Load>
       </Card>
 
-      <Dialog drawer open={!!form} onClose={() => setForm(null)} title={form?.id ? 'Edit visitor' : 'Add a visitor'} footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" busy={save.isPending} disabled={!form?.username.trim()} onClick={() => save.mutate()}>{form?.id ? 'Save' : 'Add and make the link'}</Button></>}>
+      <Dialog drawer dirty={!!form && JSON.stringify(form) !== start} open={!!form} onClose={() => setForm(null)} title={form?.id ? 'Edit visitor' : 'Add a visitor'} footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" busy={save.isPending} disabled={!form?.username.trim()} onClick={() => save.mutate()}>{form?.id ? 'Save' : 'Add and make the link'}</Button></>}>
         {form ? (
           <FormErrors error={save.error}>
             <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), save.mutate())}>
@@ -110,27 +117,38 @@ export default function Visitors() {
         ) : null}
       </Dialog>
 
-      <Dialog open={!!link} onClose={() => setLink(null)} title={link?.sent ? 'The link was sent' : 'The link for ' + (link?.visitor.username ?? '')} footer={<Button variant="primary" onClick={() => setLink(null)}>Done</Button>}>
-        {link ? (
-          <div className="space-y-4">
-            {link.link ? (
-              <>
-                <p>{link.sent ? `Sent to ${link.visitor.email}. You can also pass it on yourself.` : 'Send this to them, for example in a message. With it they choose a passkey or a password.'}</p>
-                <Code block>{link.link}</Code>
-                <CopyButton text={link.link} label="Copy the link" />
-                <Notice tone="warn">It works once, until {fmtDate(link.until!)}. Whoever has it can sign in as {link.visitor.username}, so send it only to them. It is shown only now.{link.visitor.hasPassword || link.visitor.passkeys ? ' When it is used, the ways they sign in now stop working.' : ''}</Notice>
-              </>
-            ) : <p>{link.visitor.username} was added. Set up the sign-in page, then make a link here with “New link”.</p>}
-          </div>
-        ) : null}
-      </Dialog>
+      <LinkDialog link={link} onClose={() => setLink(null)} />
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete visitor?" name={remove?.username} busy={gone.isPending} error={gone.error} onConfirm={() => remove && gone.mutate(remove.id)}>They are signed out everywhere and cannot sign in again.</ConfirmDialog>
     </>
+  )
+}
+/** Shows the link a visitor sets up their sign-in with. */
+export function LinkDialog({ link, onClose }: { link: LinkInfo | null; onClose: () => void }) {
+  return (
+      <Dialog open={!!link} onClose={onClose} title={link?.sent ? 'The link was sent' : 'The link for ' + (link?.visitor.username ?? '')} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      {link ? (
+        <div className="space-y-4">
+          {link.link ? (
+            <>
+              {link.problem ? <Notice tone="warn" title="The link was not sent">{link.problem}</Notice> : null}
+              <p>{link.sent ? `Sent to ${link.visitor.email}. You can also pass it on yourself.` : 'Send this to them, for example in a message. With it they choose a passkey or a password.'}</p>
+              <Code block>{link.link}</Code>
+              <CopyButton text={link.link} label="Copy the link" />
+              <Notice tone="warn">It works once, until {fmtDate(link.until!)}. Whoever has it can sign in as {link.visitor.username}, so send it only to them. It is shown only now.{link.visitor.hasPassword || link.visitor.passkeys ? ' When it is used, the ways they sign in now stop working.' : ''}</Notice>
+            </>
+          ) : <p>{link.visitor.username} was added. Set up the sign-in page, then make a link here with “New link”.</p>}
+        </div>
+      ) : null}
+    </Dialog>
   )
 }
 const api = (id: string) => del<{ pending: boolean }>('/visitors/' + id)
 
 export function VisitorGroups() {
+  return useAuth().canWrite ? <Groups /> : <NotForViewers title="Groups" />
+}
+
+function Groups() {
   const { isAdmin } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()

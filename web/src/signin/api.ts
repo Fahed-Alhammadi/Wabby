@@ -25,9 +25,9 @@ export async function call<T = any>(method: string, path: string, body?: unknown
   return j as T
 }
 
-export type State = { app: { name: string; host: string } | null; me: { username: string; name: string } | null; needsCode?: boolean; minPassword: number }
+export type State = { app: { name: string; host: string; url: string; open?: string } | null; me: { username: string; name: string } | null; needsCode?: boolean; minPassword: number }
 export type Me = {
-  username: string; name: string; hasPassword: boolean; totpEnabled: boolean; needsSecondFactor: boolean; minPassword: number
+  username: string; name: string; hasPassword: boolean; totpEnabled: boolean; recoveryLeft: number; needsSecondFactor: boolean; minPassword: number
   apps: { name: string; host: string; url: string }[]
   passkeys: { id: string; name: string; synced: boolean; createdAt: string; lastUsedAt: string }[]
   sessions: { id: string; signedInAt: number; lastSeen: number; ip: string; userAgent: string; current: boolean }[]

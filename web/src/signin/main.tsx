@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { createPasskey, getPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { Failure, call } from './api'
 import type { Invite, Me, State } from './api'
-import { CodeInput, CodesKey, Input, KeyIcon, Page, Problem, Recovery, Tile } from './parts'
+import { CodeInput, CodesKey, Heading, Input, KeyIcon, Page, Problem, Recovery, Tile } from './parts'
 import './style.css'
 
 const query = new URLSearchParams(location.search)
@@ -70,7 +70,7 @@ function SignIn({ state, onChange }: { state: State; onChange: () => Promise<unk
   })
   return (
     <Page app={state.app} title={state.app ? undefined : 'Your apps'}>
-      <h1>{step === 'code' ? 'Two-factor code' : 'Sign in to continue'}</h1>
+      <Heading step={step}>{step === 'code' ? 'Two-factor code' : 'Sign in to continue'}</Heading>
       {asked.to && !state.app ? <p className="note bad">This address is not behind this sign-in page. Open the website again.</p> : null}
       <Problem text={problem} />
       {step === 'start' ? (
@@ -107,12 +107,13 @@ function NotForYou({ state }: { state: State }) {
   const who = state.me!.name || state.me!.username
   return (
     <Page app={state.app}>
-      <h1>You cannot open {state.app?.name ?? 'this website'}</h1>
-      <p className="muted">You are signed in as {who}, and this account has no access to it. Ask the person who runs it.</p>
+      <Heading>{`You cannot open ${state.app?.open ? 'this part of ' : ''}${state.app?.name ?? 'this website'}`}</Heading>
+      <p className="muted">You are signed in as {who}, and this account has no access to {state.app?.open ? 'this part of it' : 'it'}. Ask the person who runs it.</p>
       <Problem text={problem} />
       <div className="stack">
-        <a className="btn go" href="/">Your apps</a>
-        <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await call('POST', '/s/signout'); location.assign(state.app ? `https://${state.app.host}/` : '/') })}>Use another account</button>
+        {state.app?.open ? <a className="btn go" href={state.app.open}>Go to {state.app.name}</a> : null}
+        <a className={state.app?.open ? 'btn' : 'btn go'} href="/">Your apps</a>
+        <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await call('POST', '/s/signout'); location.assign(state.app?.url ?? '/') })}>Use another account</button>
       </div>
     </Page>
   )
@@ -131,7 +132,7 @@ function Apps() {
   const { busy, problem: failed, run } = useAction()
   return (
     <Page app={null} title="Your apps">
-      <h1>Your apps</h1>
+      <Heading>Your apps</Heading>
       <Problem text={problem ?? failed} />
       {me ? (
         <>
@@ -169,6 +170,8 @@ function Account() {
   const [next, setNext] = useState('')
   const [key, setKey] = useState<{ secret: string; uri: string } | null>(null)
   const [code, setCode] = useState('')
+  const [moving, setMoving] = useState(false)
+  const [old, setOld] = useState('')
   const [codes, setCodes] = useState<string[] | null>(null)
   if (codes) return <Page app={null} title="Account"><Recovery codes={codes} onDone={() => (setCodes(null), void load())} /></Page>
   const act = (text: string, f: () => Promise<unknown>) => run(async () => {
@@ -182,7 +185,7 @@ function Account() {
   const mine = me?.hasPassword ? <Input label="Your password now" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} hint="Asked again, so nobody can do this at your screen." /> : null
   return (
     <Page app={null} title="Account">
-      <h1>Account</h1>
+      <Heading>Account</Heading>
       <Problem text={problem ?? failed} />
       <div role="status">{said ? <p className="note good">{said}</p> : null}</div>
       {me ? (
@@ -210,11 +213,20 @@ function Account() {
             </Section>
             {me.hasPassword ? (
               <Section title="Two-factor codes" state={me.totpEnabled ? 'On' : 'Off'}>
-                {me.totpEnabled ? (
+                {me.totpEnabled && !key ? (
+                  <><p className="muted">Recovery codes left: {me.recoveryLeft}. {moving ? 'The codes you have now work until the new ones are confirmed.' : ''}</p>
+                  {moving ? (
+                    <form className="stack" onSubmit={form(() => void run(async () => { setKey(await call('POST', '/s/me/codes/setup', { password: pw, code: old })); setPw(''); setOld('') }))}>
+                      {mine}<CodeInput label="A code of now, or a recovery code" value={old} onChange={setOld} /><button className="btn" disabled={busy}>Next</button>
+                      <button type="button" className="plain" onClick={() => setMoving(false)}>Cancel</button>
+                    </form>
+                  ) : <button type="button" className="btn" onClick={() => setMoving(true)}>New phone or new recovery codes</button>}</>
+                ) : null}
+                {me.totpEnabled && !key ? moving ? null : (
                   <form className="stack" onSubmit={form(() => void act('Two-factor codes are off.', () => call('POST', '/s/me/codes/off', { password: pw })))}>{mine}<button className="btn" disabled={busy}>Turn off</button></form>
                 ) : key ? (
-                  <form className="stack" onSubmit={form(() => void run(async () => { const r = await call('POST', '/s/me/codes', { code }); setKey(null); setCode(''); setCodes(r.recoveryCodes) }))}>
-                    <CodesKey {...key} /><CodeInput label="Code from the app" value={code} onChange={setCode} /><button className="btn go" disabled={busy}>Turn on</button>
+                  <form className="stack" onSubmit={form(() => void run(async () => { const r = await call('POST', '/s/me/codes', { code }); setKey(null); setMoving(false); setCode(''); setCodes(r.recoveryCodes) }))}>
+                    <CodesKey {...key} /><CodeInput label="Code from the app" value={code} onChange={setCode} /><button className="btn go" disabled={busy}>{me.totpEnabled ? 'Use this phone' : 'Turn on'}</button>
                   </form>
                 ) : (
                   <form className="stack" onSubmit={form(() => void run(async () => { setKey(await call('POST', '/s/me/codes/setup', { password: pw })); setPw('') }))}>
@@ -238,6 +250,10 @@ function Account() {
   )
 }
 
+// The link is out of the address bar at once, but a phone may load the page again while its owner
+// is in the authenticator app. This tab remembers it until it is used.
+const kept = 'wabby-link'
+
 function Join({ token }: { token: string }) {
   const [who, setWho] = useState<Invite | null>(null)
   const [step, setStep] = useState<'start' | 'password' | 'codes'>(canKeys ? 'start' : 'password')
@@ -246,18 +262,29 @@ function Join({ token }: { token: string }) {
   const [code, setCode] = useState('')
   const [codes, setCodes] = useState<string[] | null>(null)
   const { busy, problem, run } = useAction()
-  useEffect(() => void run(async () => setWho(await call<Invite>('POST', '/s/invite', { token }))), [run, token])
-  const home = () => location.assign('/')
+  useEffect(() => {
+    if (token) void run(async () => {
+      try {
+        setWho(await call<Invite>('POST', '/s/invite', { token }))
+      } catch (e) {
+        if (e instanceof Failure && e.code === 'link_over') sessionStorage.removeItem(kept)
+        throw e
+      }
+    })
+  }, [run, token])
+  const home = () => (sessionStorage.removeItem(kept), location.assign('/'))
+  if (!token) return <Page app={null} title="Welcome"><Heading>Your link</Heading><p className="note">Open the link from your message again. This page alone does not know who you are.</p></Page>
   if (codes) return <Page app={null} title="Welcome"><Recovery codes={codes} onDone={home} /></Page>
   const accept = (withCode: boolean) => run(async () => {
     const r = await call('POST', '/s/invite/accept', { token, password, code: withCode ? code : '' })
+    sessionStorage.removeItem(kept)
     if (r.recoveryCodes) setCodes(r.recoveryCodes)
     else home()
   })
   const toCodes = () => run(async () => { setKey(await call('POST', '/s/invite/codes', { token })); setStep('codes') })
   return (
     <Page app={null} title="Welcome">
-      <h1>{who ? (step === 'codes' ? 'Two-factor codes' : `Welcome${who.name ? ', ' + who.name.split(' ')[0] : ''}`) : 'Your link'}</h1>
+      <Heading step={step}>{who ? (step === 'codes' ? 'Two-factor codes' : `Welcome${who.name ? ', ' + who.name.split(' ')[0] : ''}`) : 'Your link'}</Heading>
       <Problem text={problem} />
       {!who ? null : step === 'start' ? (
         <div className="stack">
@@ -294,13 +321,17 @@ function App() {
   const app = refused || asked.to
   const load = useCallback(() => run(async () => setState(await call<State>('GET', '/s/state?app=' + encodeURIComponent(app)))), [run, app])
   const invite = location.pathname === '/invite'
-  const [token] = useState(() => (invite ? location.hash.slice(1) : ''))
+  const [token] = useState(() => {
+    if (!invite) return ''
+    if (location.hash.length > 1) sessionStorage.setItem(kept, location.hash.slice(1))
+    return sessionStorage.getItem(kept) ?? ''
+  })
   useEffect(() => {
     if (!invite) void load()
     else history.replaceState(null, '', '/invite') // the link is a secret: out of the address bar
   }, [invite, load])
   if (invite) return <Join token={token} />
-  if (!state) return problem ? <Page app={null} title="Wabby"><h1>Sign in</h1><Problem text={problem} /><button type="button" className="btn" onClick={load}>Try again</button></Page> : null
+  if (!state) return problem ? <Page app={null} title="Wabby"><Heading>Sign in</Heading><Problem text={problem} /><button type="button" className="btn" onClick={load}>Try again</button></Page> : null
   if (!state.me) return <SignIn state={state} onChange={load} />
   if (refused) return <NotForYou state={state} />
   if (location.pathname === '/account') return <Account />

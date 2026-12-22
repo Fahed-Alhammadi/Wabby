@@ -5,13 +5,13 @@
   font-display: swap;
 }
 :root {
-  --bg: #f5f6f8; --surface: #fff; --raised: #eff0f3; --line: #cfd4dc; --ink: #191c22; --muted: #535d6c;
+  --bg: #f5f6f8; --surface: #fff; --raised: #eff0f3; --line: #cfd4dc; --edge: #7d8694; --ink: #191c22; --muted: #535d6c;
   --blue: #245bd6; --link: #194fbd; --bad: #b62232; --bad-bg: #fdecee; --good: #06734b; --good-bg: #e6f5ee; --note: #eef3ff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #101216; --surface: #191c22; --raised: #242831; --line: #3a3f4a; --ink: #f4f5f7; --muted: #adb4bf;
+    --bg: #101216; --surface: #191c22; --raised: #242831; --line: #3a3f4a; --edge: #7d8593; --ink: #f4f5f7; --muted: #adb4bf;
     --link: #90b7ff; --bad: #ff9a9a; --bad-bg: #3a1d22; --good: #67d8a4; --good-bg: #16301f; --note: #1d2a44;
     color-scheme: dark;
   }
@@ -44,6 +44,7 @@ a { color: var(--link); }
 .side { display: grid; align-content: center; padding: 56px 40px; }
 .side > div { width: 100%; max-width: 384px; margin: 0 auto; display: grid; gap: 16px; }
 .side > div > [role]:empty { display: none; }
+h1:focus { outline: none; }
 h1 { font-size: 27px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
 .stack { display: grid; gap: 14px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -58,7 +59,7 @@ h1 { font-size: 27px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: bala
 .btn.go:not(:disabled):hover { background: #1d4fc0; }
 .plain { min-height: 44px; border: 0; background: none; color: var(--link); font-weight: 500; }
 label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
-.in { width: 100%; height: 48px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); padding: 0 13px; font-size: 16px; }
+.in { width: 100%; height: 48px; border: 1px solid var(--edge); border-radius: 9px; background: var(--bg); padding: 0 13px; font-size: 16px; }
 .in[readonly] { color: var(--muted); }
 .code { letter-spacing: 0.3em; font-size: 21px; text-align: center; }
 .tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-size: 15px; }
@@ -106,3 +107,4 @@ details > .stack { padding: 4px 16px 18px; }
   h1 { font-size: 24px; }
 }
 @media (max-width: 380px) { .qr { grid-template-columns: 1fr; } }
+.pair { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: 14px; }

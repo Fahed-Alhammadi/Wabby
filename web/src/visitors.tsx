@@ -4,6 +4,7 @@ import { get } from './api'
 import type { SignInPage, Visitor, VisitorGroup } from './api'
 import { useAuth } from './data'
 import { SubNav } from './shell'
+import { Card, PageHeader } from './ui'
 
 // What the pages about Wabby's sign-in page share. Visitors are people who open websites behind
 // it; they are not users of this console. Viewers of the console do not see them.
@@ -19,6 +20,11 @@ export function useGroups() {
 export function useSignInPage() {
   const { canWrite } = useAuth()
   return useQuery({ queryKey: ['visitors', 'page'], queryFn: () => get<SignInPage>('/signin-page'), enabled: canWrite })
+}
+
+/** Viewers of the console do not see who the visitors are. */
+export function NotForViewers({ title }: { title: string }) {
+  return <><PageHeader title={title} /><Card><p>Only operators and administrators see this page.</p></Card></>
 }
 
 export function SignInNav() {

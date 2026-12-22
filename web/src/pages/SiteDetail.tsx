@@ -28,7 +28,10 @@ export default function SiteDetail() {
 }
 
 function Inner({ site }: { site: Res<Site> }) {
-  const { canWrite } = useAuth()
+  const auth = useAuth()
+  // The sign-in page of the visitors: a website whose content nobody edits, and only for administrators.
+  const signin = site.data.type === 'signin'
+  const canWrite = auth.canWrite && (!signin || auth.isAdmin)
   const navigate = useNavigate()
   const loc = useLocation()
   const toast = useToast()
@@ -55,12 +58,12 @@ function Inner({ site }: { site: Res<Site> }) {
   const shown: Tab = !usesFiles && tab === 'files' ? 'overview' : tab
   const groups: { id: Tab; label: string; children: {value: Tab; label: string}[] }[] = [
     {id: 'overview', label: 'Overview', children: []},
-    {id: 'settings', label: 'Configuration', children: [{value: 'settings', label: 'Domains & settings'}, {value: 'routes', label: 'Routes (' + site.data.routes.length + ')'}]},
+    {id: 'settings', label: 'Configuration', children: signin ? [] : [{value: 'settings', label: 'Domains & settings'}, {value: 'routes', label: 'Routes (' + site.data.routes.length + ')'}]},
     {id: 'https', label: 'Security', children: [{value: 'https', label: 'HTTPS'}, {value: 'security', label: 'Access & protection'}]},
     {id: 'files', label: 'Files', children: []},
     {id: 'logs', label: 'Logs', children: []},
   ]
-  const active = groups.find(g => g.id === shown || g.children.some(c => c.value === shown))!
+  const active = groups.find(g => g.id === shown || g.children.some(c => c.value === shown)) ?? groups[0]
   return (
     <>
       <PageHeader
@@ -79,6 +82,7 @@ function Inner({ site }: { site: Res<Site> }) {
         }
       />
       {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Files.' : ''}</Notice></div> : null}
+      {signin ? <div className="mb-4"><Notice tone="info" title="This is the sign-in page of your visitors" actions={<Link to="/security/sign-in" className="text-[13px] font-medium text-primary-ink hover:underline">Its settings</Link>}>{auth.isAdmin ? 'Here you change its name, certificate and security profile. If you change the name, passkeys made at the old one stop working: publishing tells you how many visitors need a new link.' : 'Only an administrator can change it.'}</Notice></div> : null}
       <Tabs<Tab> value={active.id} onChange={setTab} tabs={groups.filter(g => usesFiles || g.id !== 'files')} />
       {active.children.length > 0 && <div className="mb-5"><Segmented label={active.label} value={shown} onChange={setTab} options={active.children} /></div>}
       {dirty && !formTabs.includes(tab) && <div className="mb-4"><Notice tone="warn">You have unsaved changes. Return to Configuration or Security to save them before changing routes or leaving this website.</Notice></div>}
@@ -101,6 +105,7 @@ function Inner({ site }: { site: Res<Site> }) {
                     <Toggle label="Allow encoded slashes (%2F) in paths" hint="Off by default: some apps treat them as a path separator, which attackers use to slip past rules." checked={draft.allowEncodedSlashes} onChange={(v) => patch({ allowEncodedSlashes: v })} />
                     <TextArea label="Notes" hint="Only for you and your team." value={draft.notes} onChange={(v) => patch({ notes: v })} rows={3} />
                   </FormSection>
+                  {signin ? null : <>
                   <FormSection title="Maintenance" description="Close the website for visitors while you work on it. They see a “back soon” page; search engines are told to come back later.">
                     <Toggle label="Maintenance mode" checked={!!draft.maintenance?.enabled} onChange={(v) => patch({ maintenance: { ...(draft.maintenance ?? {}), enabled: v } })} />
                     {draft.maintenance?.enabled ? (
@@ -113,6 +118,7 @@ function Inner({ site }: { site: Res<Site> }) {
                   <FormSection title="When something goes wrong" description="What browsers see when Wabby itself answers with an error: the app behind this website is down (502, 503, 504), nothing is served at the address (404) or the request was refused. Programs that call an API always get the short text. The page is part of the configuration, not a file of the website.">
                     <SiteErrorPageFields site={draft} onChange={patch} />
                   </FormSection>
+                  </>}
                 </>
               ) : null}
               {tab === 'https' ? (
@@ -162,14 +168,16 @@ function SecurityForm({ draft, patch, siteId }: { draft: Site; patch: (p: Partia
     <>
       <FormSection title="Protection" description={<>Profiles bundle the firewall, custom rules, rate limits, bot and country rules. Edit them under <Link className="text-primary-ink hover:underline" to="/security/policies">Security profiles</Link>.</>}>
         <SelectField label="Security profile" name="profileId" value={draft.profileId} onChange={(v) => patch({ profileId: v })} options={look.profileOptions('None')} />
-        <SelectField label="Sign-in protection" name="accessPolicyId" hint="Asks for a password before anything of this website is shown." value={draft.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />
+        {draft.type === 'signin' ? null : <SelectField label="Sign-in protection" name="accessPolicyId" hint="Asks for a password before anything of this website is shown." value={draft.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />}
       </FormSection>
+      {draft.type === 'signin' ? null : <>
       <FormSection title="Custom rules" description="Rules for this website only. They are checked before the custom rules of its security profile, and apply even without a profile.">
         <CustomRules value={draft.customRules} onChange={(customRules) => patch({ customRules })} hitKey={`site:${siteId}`} intro="" />
       </FormSection>
       <FormSection title="Response headers" description="Added to every answer of this website. Security headers are set by the profile.">
         <KeyValueField label="Headers" keyLabel="Header" value={draft.responseHeaders} onChange={(v) => patch({ responseHeaders: v })} />
       </FormSection>
+      </>}
     </>
   )
 }

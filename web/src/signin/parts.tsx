@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { InputHTMLAttributes, ReactNode } from 'react'
 import qrcode from 'qrcode-generator'
 
@@ -38,6 +38,19 @@ export function Road({ app, title }: { app: { name: string; host: string } | nul
       ) : title ? <div className="where"><b>{title}</b></div> : null}
     </div>
   )
+}
+
+/** The heading of a page. It names the tab, and a new step puts the focus on it. */
+export function Heading({ children, step }: { children: string; step?: string }) {
+  const ref = useRef<HTMLHeadingElement>(null)
+  const first = useRef(step)
+  useEffect(() => void (document.title = children), [children])
+  useEffect(() => {
+    if (step === first.current) return
+    first.current = step
+    if (!document.activeElement || document.activeElement === document.body) ref.current?.focus()
+  }, [step])
+  return <h1 ref={ref} tabIndex={-1}>{children}</h1>
 }
 
 export function Page({ app, title, children }: { app: { name: string; host: string } | null; title?: string; children: ReactNode }) {
@@ -80,16 +93,22 @@ export function CodesKey({ secret, uri }: { secret: string; uri: string }) {
   return (
     <div className="qr">
       <svg viewBox={`0 0 ${cells.size} ${cells.size}`} role="img" aria-label="QR code for your authenticator app" shapeRendering="crispEdges"><rect width="100%" height="100%" fill="#fff" /><path d={cells.d} fill="#000" /></svg>
-      <div><p className="hint">Scan this with an authenticator app such as PassAuth, Aegis, 1Password or Google Authenticator. Or type the key:</p><p className="mono key">{secret.replace(/(.{4})/g, '$1 ').trim()}</p></div>
+      <div><p className="hint">Scan this with an authenticator app such as PassAuth, Aegis, 1Password or Google Authenticator. Or type the key:</p><p className="mono key">{secret.replace(/(.{4})/g, '$1 ').trim()}</p>
+        <div className="pair"><a href={uri}>Open in an authenticator app</a><CopyKey text={secret} /></div></div>
     </div>
   )
+}
+
+function CopyKey({ text }: { text: string }) {
+  const [done, setDone] = useState(false)
+  return <button type="button" className="plain" onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true))}>{done ? 'Copied' : 'Copy the key'}</button>
 }
 
 export function Recovery({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const [saved, setSaved] = useState(false)
   return (
     <div className="stack">
-      <h1>Save your recovery codes</h1>
+      <Heading>Save your recovery codes</Heading>
       <p className="note">Each code works once instead of a code from your app, for when you lose your phone. They are shown only now.</p>
       <pre className="codes">{codes.join('\n')}</pre>
       <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(codes.join('\n'))}>Copy the codes</button>

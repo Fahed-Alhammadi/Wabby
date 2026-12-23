@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/net/idna"
 
@@ -38,7 +39,7 @@ type reqInfo struct {
 	Shield         string // what Shield did: "", detect, block, ratelimit, bot, ip, geo, auth, rule
 	closed         bool   // a custom rule closed the connection without an answer (444)
 	Country        string
-	BytesIn        int64
+	BytesIn        atomic.Int64      // an app can answer while the body is still being read
 	errPage        *config.ErrorPage // the page for the engine's own error answers, if one is wanted
 	done           []func()
 	personal       bool        // the app is told who the visitor is, so its answer may be for them only
@@ -259,7 +260,10 @@ func (w *recorder) WriteHeader(code int) {
 		return
 	}
 	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
-		w.ResponseWriter.WriteHeader(code)
+		// Early answers of an app, such as 103, are not passed on. The connection to the app would have
+		// to wait here while the visitor does not read, and its answer would seem to be late: for
+		// everybody who shares an HTTP/2 connection. Go itself sends 100 when the body is
+		// read (not over HTTP/3, where clients send the body after a short wait).
 		return
 	}
 	w.wrote = true
@@ -319,12 +323,12 @@ func (w *recorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // countingBody counts request body bytes as the handler reads them.
 type countingBody struct {
 	io.ReadCloser
-	n *int64
+	n *atomic.Int64
 }
 
 func (b countingBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	*b.n += int64(n)
+	b.n.Add(int64(n))
 	return n, err
 }
 

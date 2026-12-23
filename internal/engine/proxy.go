@@ -2,14 +2,18 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 )
@@ -24,6 +28,77 @@ type attempt struct {
 	up     *upstreamRT
 	err    error
 	status int
+	failed bool      // the app is to blame for err, see appTransport
+	body   *sentBody // nil when the request has none
+}
+
+// sentBody knows whether the visitor's body was read to its end. The transport may still read it
+// after the attempt has ended.
+type sentBody struct {
+	io.ReadCloser
+	complete atomic.Bool
+}
+
+func (b *sentBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.complete.Store(true)
+	}
+	return n, err
+}
+
+// appTransport decides whether an attempt without an answer is the app's failure. A few of those in
+// a row pause the app for everybody, so a visitor must not be able to cause one. Only two things
+// count, and every other error is ignored:
+//   - there is no connection to the app, or no TLS on it
+//   - the app has the whole request and does not answer within the time limit of the route. Only
+//     over HTTP/1: all visitors share an HTTP/2 connection to the app, and one of them can fill it
+//     with cancelled requests, so that the others wait in a queue.
+//
+// A connection that breaks does not count, however it looks: healthy apps close it on requests they
+// do not want, and visitors can choose such requests. An app that crashes on every request is found
+// by a health check. The time limit is the owner's promise that every address of the app is faster.
+type appTransport struct {
+	http.RoundTripper
+	h2c bool // speaks HTTP/2 without TLS
+}
+
+func (t appTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	att, ok := r.Context().Value(attemptKey).(*attempt)
+	if !ok {
+		return t.RoundTripper.RoundTrip(r)
+	}
+	var connected, noTLS, shared atomic.Bool // the transport sets them from other goroutines
+	resp, err := t.RoundTripper.RoundTrip(r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+		GotConn: func(i httptrace.GotConnInfo) {
+			c, ok := i.Conn.(*tls.Conn)
+			shared.Store(t.h2c || ok && c.ConnectionState().NegotiatedProtocol == "h2")
+			connected.Store(true)
+		},
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) { noTLS.Store(err != nil) },
+	})))
+	var ne net.Error
+	switch {
+	case err == nil, r.Context().Err() != nil: // answered, or the visitor hung up
+	case !connected.Load():
+		att.failed = (isDialError(err) || noTLS.Load()) && !isOwnShortage(err)
+	case errors.As(err, &ne) && ne.Timeout():
+		// Reading the visitor's body can time out too, and then it is not complete. Over HTTP/2 a request
+		// without a body still seems to have one here, but it is not sent on: r.Body is nil.
+		att.failed = !shared.Load() && (r.Body == nil || att.body == nil || att.body.complete.Load()) && r.Header.Get("Upgrade") == ""
+	}
+	return resp, err
+}
+
+// isOwnShortage says that this machine, not the app, had no room for another connection.
+func isOwnShortage(err error) bool {
+	for _, e := range []error{syscall.EMFILE, syscall.ENFILE, syscall.EADDRNOTAVAIL, syscall.ENOBUFS, syscall.ENOMEM} {
+		// The text too: a failed lookup of the app's name keeps nothing else.
+		if errors.Is(err, e) || strings.HasSuffix(err.Error(), e.Error()) {
+			return true
+		}
+	}
+	return false
 }
 
 type proxyHandler struct {
@@ -48,7 +123,7 @@ func newProxyHandler(pool *poolRT, route *config.Route, instance string) *proxyH
 	h := &proxyHandler{pool: pool, cfg: route.Action.Proxy, route: route, instance: instance}
 	h.tr = pool.transport(h.cfg)
 	h.rp = &httputil.ReverseProxy{
-		Transport:  h.tr,
+		Transport:  appTransport{h.tr, pool.cfg.H2C},
 		BufferPool: proxyBuffers,
 		ErrorLog:   log.New(io.Discard, "", 0),
 		Rewrite:    h.rewrite,
@@ -172,6 +247,11 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	replayable := (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) &&
 		(r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0) && r.Header.Get("Upgrade") == ""
+	var body *sentBody
+	if r.Body != nil && r.Body != http.NoBody {
+		body = &sentBody{ReadCloser: r.Body}
+		r.Body = body
+	}
 	tried := map[*upstreamRT]bool{}
 	for i := 0; ; i++ {
 		up := h.pool.pick(r, info, tried)
@@ -184,7 +264,7 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tried[up] = true
-		att := &attempt{up: up}
+		att := &attempt{up: up, body: body}
 		if cw != nil {
 			h.serveOnce(cw, r, att)
 			if att.err == nil {
@@ -196,7 +276,7 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveOnce(w, r, att)
 		}
 		info.Upstream, info.UpstreamStatus = up.cfg.URL, att.status
-		h.pool.reportResult(up, att.err)
+		h.pool.reportResult(up, att.err, att.failed)
 		if att.err == nil {
 			return
 		}

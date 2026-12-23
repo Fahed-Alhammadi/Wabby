@@ -271,9 +271,13 @@ func (p *poolRT) pick(r *http.Request, info *reqInfo, tried map[*upstreamRT]bool
 	}
 }
 
-// reportResult feeds passive health tracking after a real request.
-func (p *poolRT) reportResult(u *upstreamRT, err error) {
+// reportResult feeds passive health tracking after a real request. An error that is not the
+// app's own failure (see appTransport) says nothing about the app, neither good nor bad.
+func (p *poolRT) reportResult(u *upstreamRT, err error, failed bool) {
 	u.state.requests.Add(1)
+	if err != nil && !failed {
+		return
+	}
 	if err != nil {
 		u.state.failures.Add(1)
 	}

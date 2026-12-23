@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.5.0. Last checked: 23 December 2026.
+Version 1.5.1. Last checked: 24 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -9,7 +9,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 22 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: 252 tests, one skipped because it needs real servers |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 263 tests, one skipped because it needs real servers (24 December 2026, 1.5.1) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
 | Browser tests | `make web-test` | pass (36 tests, Chrome on macOS) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
@@ -17,7 +17,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.5.0; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -41,6 +41,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Ports 80 and 443 inside the container, old ports closed | tested | `tests/smoke.sh`: the hardened container (PUID, no capabilities) serves a website on 80 and 443, and no longer answers on 8080 and 8443. `TestSeveralListenAddresses`: every address that opens serves, a busy one is skipped. HTTP/3 on UDP 443 was not requested by a client in the test. Not tried on Podman or with host networking. |
 | HSTS preload | tested | `TestHSTSPreload`. The header is sent; no domain was submitted to the preload list. |
 | Load balancing, health checks, backup servers | tested | `TestHealthChecksAndBalancing` |
+| Resting an app that keeps failing | tested | `TestAFailingAppIsPaused`, `TestASilentAppIsPaused`; `TestVisitorsCannotPauseAnApp`, `TestRefusedRequestsAreNotFailures`, `TestOwnShortageIsNotAFailure` and `TestEarlyAnswersAreNotPassedOn` for what must not count. An app that breaks connections off without an answer, or is silent over HTTP/2, is found only by a health check. |
 | Connection check for pools without a health check | tested | `TestConnectionCheckWithoutHealthCheck`; seen in a local run with a stopped and a started app |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
 | HTTP/3 | tested | `TestHTTP3` |

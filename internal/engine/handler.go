@@ -248,7 +248,7 @@ func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start tim
 	}
 	entry := control.LogEntry{
 		Time: start.UTC(), ID: info.ID, SiteID: info.SiteID, RouteID: info.RouteID, Host: clip(info.Host, 255),
-		Method: clip(r.Method, 16), Path: clip(r.URL.Path, 1024), Status: status, BytesIn: info.BytesIn,
+		Method: clip(r.Method, 16), Path: clip(r.URL.Path, 1024), Status: status, BytesIn: info.BytesIn.Load(),
 		BytesOut: rec.bytes, DurationMs: float64(dur.Microseconds()) / 1000, ClientIP: ip,
 		UserAgent: clip(r.UserAgent(), 256), Referer: clip(stripQuery(r.Referer()), 256), Proto: r.Proto,
 		Upstream: info.Upstream, UpstreamStatus: info.UpstreamStatus, Shield: info.Shield, Country: info.Country,

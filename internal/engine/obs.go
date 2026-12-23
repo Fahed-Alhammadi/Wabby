@@ -384,7 +384,7 @@ func (s *stats) record(info *reqInfo, status int, bytesOut int64, dur time.Durat
 		m[key] = b
 	}
 	b.Requests++
-	b.BytesIn += info.BytesIn
+	b.BytesIn += info.BytesIn.Load()
 	b.BytesOut += bytesOut
 	class := status / 100
 	if class < 1 || class > 5 {

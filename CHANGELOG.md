@@ -14,6 +14,29 @@ Sections marked **Before you update** need an action from you. Each version also
 
 Nothing yet.
 
+## 1.5.1 (2026-12-24)
+
+**A security fix: visitors could have a healthy app paused.**
+
+**Before you update:** nothing to do. If one of your apps runs on several servers, read the first point under Changed.
+
+**Security**
+- A visitor could have a healthy app paused for everybody. Wabby rests an app for 30 seconds after three failed requests in a
+  row, and it also counted requests that failed because of the visitor, such as hanging up early or an upload over the size
+  limit. Now only two things count: Wabby cannot connect to the app, or the app does not answer a complete request in time.
+  All earlier versions are affected. Until you update, you can turn off "Stop using a server that keeps failing" in the
+  upstream's advanced settings.
+
+**Changed**
+- An app that accepts connections but breaks them off without an answer is no longer paused, because visitors could cause
+  that too. The same goes for late answers of an app that Wabby reaches over HTTP/2. If you use several servers for one app,
+  add a health check, which finds such a server.
+- Early answers of an app, such as 103 Early Hints, are no longer passed on to visitors. A visitor who did not read them could
+  hold up the app's answers for others.
+
+**Fixed**
+- The number of received bytes in the log could be slightly wrong when an app answered before an upload had ended.
+
 ## 1.5.0 (2026-12-23)
 
 **A new design for the whole console, and security fixes in the firewall engine.**

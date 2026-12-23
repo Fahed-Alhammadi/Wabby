@@ -515,7 +515,7 @@ export function PoolFields({ value: p, set }: { value: Pool; set: (patch: Partia
           <Toggle label="Upstream speaks HTTP/2 without TLS (h2c)" hint="Needed for gRPC servers that do not use TLS." checked={!!p.h2c} onChange={(v) => set({ h2c: v })} />
           <Toggle
             label="Stop using a server that keeps failing"
-            hint="After a few failed requests the server rests for a while. This works without regular checks."
+            hint="A server that cannot be reached, or does not answer in time, a few times in a row rests for a while. This works without regular checks."
             checked={!!p.passive}
             onChange={(v) => set({ passive: v ? { maxFails: 3, cooldownSec: 30 } : null })}
           />

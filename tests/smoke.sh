@@ -21,7 +21,7 @@ cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then compose logs --tail 40 || true; fi
     compose down -v >/dev/null 2>&1 || true
-    docker rm -f "$NAME-secret" >/dev/null 2>&1 || true
+    docker rm -fv "$NAME-secret" >/dev/null 2>&1 || true
     docker volume rm "$NAME-secret" >/dev/null 2>&1 || true
     rm -rf -- "$WORK"
     exit "$status"

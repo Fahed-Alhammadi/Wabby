@@ -12,7 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
-Nothing yet.
+**Fixed**
+- The console and the guide said that Wabby waits 60 seconds by default for the first byte of an app's answer. There is no limit
+  unless you set one on the route. The text is corrected; how Wabby works has not changed.
 
 ## 1.5.1 (2026-12-24)
 

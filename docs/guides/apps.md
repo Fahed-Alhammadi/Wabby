@@ -25,7 +25,7 @@ What you decide per app:
 | Setting | Where | Default |
 | --- | --- | --- |
 | Largest upload | The route, "Limits and protection" | 100 MB (Settings, Engine and network) |
-| Wait for the first byte | The route, "Connection to the app" | 60 seconds |
+| Wait for the first byte | The route, "Connection to the app" | No limit |
 | HSTS | Settings, Website defaults; or the website, HTTPS | Off |
 | Firewall | The website, Protection | The profile you choose |
 | Cache | The route | Off |
@@ -42,7 +42,7 @@ docker inspect wabby --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 
 - Pool: `http://nextcloud:80` (the Apache image) or the address of your web container.
 - HTTPS: choose "Set for this website" and turn on "Tell browsers to always use HTTPS (HSTS)", or turn it on for every website under Settings, Website defaults. The default of 180 days is what Nextcloud's check asks for (`max-age=15552000`).
-- Route: set "Largest upload" to the largest file you want to sync, for example 10240 MB. Set "Wait for the first byte" to 3600 seconds if large uploads time out.
+- Route: set "Largest upload" to the largest file you want to sync, for example 10240 MB. Leave "Wait for the first byte" at 0 (no limit), so that large uploads do not time out.
 - Protection: start with a profile in monitor mode. File sync and WebDAV use requests that strict firewall rules read as attacks. Look at Security events for a few days, add exclusions, then switch to blocking.
 - Cache: leave it off.
 
@@ -105,7 +105,7 @@ Without this Home Assistant answers "400 Bad Request" to every proxied request.
 **In Wabby**
 
 - Pool: `http://immich-server:2283`.
-- Route: "Largest upload" as large as your biggest video, for example 51200 MB, and "Wait for the first byte" 600 seconds.
+- Route: "Largest upload" as large as your biggest video, for example 51200 MB. Leave "Wait for the first byte" at 0 (no limit).
 
 **In Immich**
 
@@ -141,7 +141,7 @@ The cache keeps answers of the app and serves them again without asking the app.
 | What you see | Usual cause |
 | --- | --- |
 | 502 Bad Gateway or 503 Service Unavailable | The pool address is wrong, the app is not running, or it is not on a network Wabby can reach. Upstreams and Health checks show the server as down, with the reason. |
-| 504 Gateway Timeout | The app needs longer than "Wait for the first byte". |
+| 504 Gateway Timeout | The app needs longer than the limit you set in "Wait for the first byte". |
 | 413 Content Too Large | Raise "Largest upload" on the route. |
 | 403 with a request ID | The firewall blocked it. Look up the ID under Security events. |
 | The app shows Wabby's address for every visitor | The app does not trust the proxy yet. See the app's section above. |

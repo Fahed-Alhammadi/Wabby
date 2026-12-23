@@ -739,7 +739,7 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
               <SelectField label="Host header sent to the upstream" value={a.proxy.hostPolicy || 'preserve'} onChange={(v) => setAction({ hostPolicy: v })} options={[{ value: 'preserve', label: "The visitor's host name" }, { value: 'upstream', label: "The upstream's own address" }, { value: 'custom', label: 'A fixed name' }]} />
               {a.proxy.hostPolicy === 'custom' ? <TextField label="Fixed host name" value={a.proxy.customHost ?? ''} onChange={(v) => setAction({ customHost: v })} mono /> : <div className="hidden sm:block" />}
               <NumberField label="Connect timeout" suffix="s" min={0} hint="0 uses the default (10 s)." value={a.proxy.connectTimeoutSec ?? 0} onChange={(v) => setAction({ connectTimeoutSec: v })} />
-              <NumberField label="Wait for the first byte" suffix="s" min={0} hint="0 uses the default (60 s)." value={a.proxy.responseHeaderTimeoutSec ?? 0} onChange={(v) => setAction({ responseHeaderTimeoutSec: v })} />
+              <NumberField label="Wait for the first byte" suffix="s" min={0} hint="0 means no limit." value={a.proxy.responseHeaderTimeoutSec ?? 0} onChange={(v) => setAction({ responseHeaderTimeoutSec: v })} />
               <NumberField label="Retries on another server" min={0} max={5} hint="Only for requests that are safe to repeat." value={a.proxy.retries ?? 0} onChange={(v) => setAction({ retries: v })} />
             </div>
             <p className="w-hint">WebSocket, server-sent events and gRPC pass through without extra settings.</p>

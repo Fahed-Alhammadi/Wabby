@@ -1,11 +1,12 @@
 import { CategoryIcon } from './CategoryIcon'
+import type { Tone as IconTone } from './CategoryIcon'
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, ReactNode, TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Copy, Info, Loader2, MoreHorizontal,
-  Search, X, XCircle,
+  AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, CircleOff, Copy, Eye, Info, Loader2, MoreHorizontal,
+  Save, Search, ShieldCheck, Trash2, X, XCircle,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ApiError } from './api'
@@ -21,7 +22,7 @@ export type { Option } from './pick'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-primary text-white border-transparent hover:brightness-95 active:brightness-90',
+  primary: 'bg-btn text-btn-ink border-transparent hover:brightness-110 active:brightness-95',
   secondary: 'bg-surface text-ink border-line shadow-card hover:bg-raised active:bg-raised',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-raised',
   danger: 'bg-surface text-bad border-line hover:bg-bad/10 hover:border-bad/40',
@@ -37,7 +38,7 @@ export function Button({ variant = 'secondary', icon: Icon, busy, small, classNa
       className={cls(
         'inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150',
         'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
-        small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5',
+        small ? 'h-8 px-3 text-[13px]' : 'h-(--w-ctl) px-4',
         variants[variant],
         className,
       )}
@@ -65,7 +66,7 @@ export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTML
 
 export function LinkButton({ to, icon: Icon, children, variant = 'secondary', small }: { to: string; icon?: LucideIcon; children: ReactNode; variant?: Variant; small?: boolean }) {
   return (
-    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150', small ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5', variants[variant])}>
+    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150', small ? 'h-8 px-3 text-[13px]' : 'h-(--w-ctl) px-4', variants[variant])}>
       {Icon ? <Icon size={16} aria-hidden /> : null}
       {children}
     </Link>
@@ -82,22 +83,44 @@ export function Card({ title, icon: Icon, actions, children, className, pad = tr
   return (
     <section className={cls('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {title ? (
-        <header className={cls('flex min-h-12 items-center gap-2.5 px-5 pt-3', pad ? 'pb-0' : 'pb-2')}>
+        <header className="flex min-h-13 items-center gap-2.5 px-5 pt-2">
           {Icon ? <CategoryIcon icon={Icon} variant="glyph" /> : null}
           <h2 className="text-[14px] font-semibold">{title}</h2>
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         </header>
       ) : null}
-      <div className={pad ? (title ? 'px-5 pt-3 pb-5' : 'p-5') : ''}>{children}</div>
+      <div className={pad ? (title ? 'px-5 pt-2 pb-5' : 'p-5') : ''}>{children}</div>
     </section>
   )
 }
 
-export function PageHeader({ title, description, actions, crumbs }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; crumbs?: { label: string; to?: string }[] }) {
+/** The icon of the page that is open, from the menu. The shell fills it in. */
+export const PageIconCtx = createContext<{ icon: LucideIcon; tone?: string } | null>(null)
+
+/**
+ * Explains something in one line. Of a longer text only the first sentence shows; "More" opens
+ * the rest, so a page is not a wall of text and nothing is lost.
+ */
+export function Hint({ children, id, className }: { children: ReactNode; id?: string; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const cut = typeof children === 'string' && children.length > 105 ? children.search(/[.:?](?=\s+[A-Z“])/) : -1
+  if (cut < 0 || typeof children !== 'string') return <p id={id} className={cls('w-hint', className)}>{children}</p>
+  const first = children.slice(0, cut + 1).replace(/:$/, '.')
   return (
-    <div className="mb-6">
+    <p id={id} className={cls('w-hint', className)}>
+      {open ? children : first}
+      {/* Not a <button>: a form that may only be read is a disabled fieldset, and that would switch it off. */}
+      <span role="button" tabIndex={0} className="w-hint-more" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), setOpen(!open)) }}>{open ? 'Less' : 'More'}</span>
+    </p>
+  )
+}
+
+export function PageHeader({ title, description, actions, crumbs, icon }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; crumbs?: { label: string; to?: string }[]; icon?: ReactNode }) {
+  const page = useContext(PageIconCtx)
+  return (
+    <div className="mb-7">
       {crumbs?.length ? (
-        <nav aria-label="Breadcrumb" className="mb-1.5 flex flex-wrap items-center gap-1 text-[13px] text-muted">
+        <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-1 text-[13px] text-muted">
           {crumbs.map((c, i) => (
             <span key={i} className="flex items-center gap-1">
               {i > 0 ? <ChevronRight size={14} aria-hidden /> : null}
@@ -106,34 +129,90 @@ export function PageHeader({ title, description, actions, crumbs }: { title: Rea
           ))}
         </nav>
       ) : null}
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        {icon ?? (page ? <CategoryIcon icon={page.icon} tone={page.tone as never} variant="page" /> : null)}
         <div className="min-w-0 flex-1 basis-72">
-          <h1 className="display text-[27px] leading-8 font-semibold">{title}</h1>
-          {description ? <p className="mt-1.5 max-w-[68ch] text-muted">{description}</p> : null}
+          <h1 className="display">{title}</h1>
+          {description ? typeof description === 'string' ? <Hint className="mt-1 max-w-[92ch] !text-[14px] !leading-[21px]">{description}</Hint> : <div className="mt-1 max-w-[76ch] text-muted">{description}</div> : null}
         </div>
-        {actions ? <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 self-center">{actions}</div> : null}
       </div>
     </div>
   )
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (id: T) => void }) {
+/** Brings the open part into view in a strip that scrolls sideways (narrow screens). */
+export function useShowOpen(value: unknown) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = ref.current
+    const open = strip?.querySelector<HTMLElement>('[aria-selected=true], [aria-current=page]')
+    if (strip && open && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += open.getBoundingClientRect().left - strip.getBoundingClientRect().left - 16
+  }, [value])
+  return ref
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string; count?: number; icon?: LucideIcon }[]; value: T; onChange: (id: T) => void }) {
+  const strip = useShowOpen(value)
   return (
-    <div role="tablist" className="mb-5 flex gap-5 overflow-x-auto border-b border-line">
+    <div ref={strip} role="tablist" className="w-tabs">
       {tabs.map((t) => (
-        <button
-          key={t.id}
-          role="tab"
-          type="button"
-          aria-selected={value === t.id}
-          onClick={() => onChange(t.id)}
-          className={cls('-mb-px border-b-2 px-0.5 pt-1.5 pb-2.5 font-medium whitespace-nowrap transition-colors duration-150', value === t.id ? 'border-primary-ink text-ink' : 'border-transparent text-muted hover:border-line hover:text-ink')}
-        >
+        <button key={t.id} role="tab" type="button" aria-selected={value === t.id} onClick={() => onChange(t.id)} className="w-tab">
+          {t.icon ? <t.icon size={16} aria-hidden /> : null}
           {t.label}
-          {t.count !== undefined ? <span className="ml-1.5 rounded-full bg-raised px-1.5 py-0.5 text-[11px] tnum">{t.count}</span> : null}
+          {t.count !== undefined ? <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11.5px] leading-4 tnum">{t.count}</span> : null}
         </button>
       ))}
     </div>
+  )
+}
+
+/** The parts of one thing (a website, a profile), as a menu beside its content. `meta` says how each part is set now. */
+export function SectionNav<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string; icon: LucideIcon; meta?: ReactNode; tone?: IconTone }[]; value: T; onChange: (id: T) => void; label: string }) {
+  const strip = useShowOpen(value)
+  return (
+    <div ref={strip} role="tablist" aria-label={label} className="w-secnav">
+      {items.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={value === t.id} aria-label={t.label} onClick={() => onChange(t.id)}>
+          <CategoryIcon icon={t.icon} tone={t.tone} variant="nav" />
+          <span>
+            <span className="sec-label">{t.label}</span>
+            {t.meta ? <span className="sec-meta">{t.meta}</span> : null}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Appears at the foot of a form while it has changes that are not saved. */
+export function SaveBar({ dirty, busy, onSave, onUndo, label = 'Save to draft', text = 'You have unsaved changes', error }: { dirty: boolean; busy?: boolean; onSave: () => void; onUndo?: () => void; label?: string; text?: string; error?: unknown }) {
+  return (
+    <>
+      {error ? <div className="mt-5"><SaveError error={error} /></div> : null}
+      {dirty || busy ? (
+        <div className="w-savebar-wrap"><div className="w-savebar" role="region" aria-label="Unsaved changes">
+          <span className="size-2 rounded-full bg-warn" aria-hidden />
+          <span className="min-w-0 flex-1 basis-40 font-medium">{text}</span>
+          {onUndo ? <Button variant="ghost" disabled={busy} onClick={onUndo}>Undo changes</Button> : null}
+          <Button variant="primary" icon={Save} busy={busy} onClick={onSave}>{label}</Button>
+        </div></div>
+      ) : null}
+    </>
+  )
+}
+
+/** Settings most people never need, closed until asked for. `hint` says what is inside. */
+export function Disclosure({ title, hint, children, open }: { title: string; hint?: ReactNode; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="w-more" open={open || undefined}>
+      <summary>
+        <ChevronRight size={16} aria-hidden />
+        <span className="shrink-0">{title}</span>
+        {hint ? <span className="min-w-0 truncate text-[13px] font-normal text-muted">{hint}</span> : null}
+      </summary>
+      <div className="w-more-in space-y-5">{children}</div>
+    </details>
   )
 }
 
@@ -163,9 +242,9 @@ export function Badge({ tone = 'muted', children, icon, title }: { tone?: Tone; 
 export function Notice({ tone = 'info', title, children, actions }: { tone?: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   const Icon = toneIcon[tone]
   return (
-    <div role={tone === 'bad' ? 'alert' : 'status'} className={cls('flex items-start gap-3 rounded-card border px-3.5 py-3', toneClass[tone])}>
+    <div role={tone === 'bad' ? 'alert' : 'status'} className={cls('flex flex-wrap items-start gap-x-3 gap-y-2 rounded-card border px-3.5 py-3', toneClass[tone])}>
       <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
-      <div className="min-w-0 flex-1 text-ink">
+      <div className="min-w-0 flex-1 basis-52 text-ink">
         {title ? <div className="font-semibold">{title}</div> : null}
         {children ? <div className={cls('text-[13px] text-muted', title ? 'mt-0.5' : '')}>{children}</div> : null}
       </div>
@@ -239,7 +318,7 @@ export function Metric({ label, value, hint, icon, tone, chart }: { label: strin
 }
 
 export function Trend({ now, before, invert }: { now: number; before: number; invert?: boolean }) {
-  if (!before) return <span>no earlier data to compare</span>
+  if (!before) return <span>Nothing to compare yet</span>
   const pct = ((now - before) / before) * 100
   if (Math.abs(pct) < 0.5) return <span>same as the period before</span>
   const up = pct > 0
@@ -255,8 +334,7 @@ export function Trend({ now, before, invert }: { now: number; before: number; in
 
 // ---- forms ----
 
-const inputClass =
-  'w-full rounded-input border border-line bg-bg px-2.5 text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-muted/70 hover:border-muted/50 disabled:opacity-60 aria-[invalid=true]:border-bad focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/25'
+const inputClass = 'w-input px-3'
 
 const ErrCtx = createContext<{ errors: FieldError[]; prefix: string }>({ errors: [], prefix: '' })
 
@@ -293,26 +371,25 @@ export function SaveError({ error }: { error: unknown }) {
   )
 }
 
-export function Field({ label, hint, name, error, children, className }: { label: ReactNode; hint?: ReactNode; name?: string; error?: string; children: (props: { id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }) => ReactNode; className?: string }) {
+export function Field({ label, hint, name, error, children, className, wide, num }: { label: ReactNode; hint?: ReactNode; name?: string; error?: string; children: (props: { id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }) => ReactNode; className?: string; wide?: boolean; num?: boolean }) {
   const id = useId()
   const serverError = useFieldError(name)
   const err = error ?? serverError
   return (
-    <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium">
-        {label}
-      </label>
-      {children({ id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err || hint ? id + '-d' : undefined })}
-      {err ? (
-        <p id={id + '-d'} className="mt-1 flex items-start gap-1 text-[12px] text-bad">
-          <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden />
-          {err}
-        </p>
-      ) : hint ? (
-        <p id={id + '-d'} className="mt-1 text-[12px] text-muted">
-          {hint}
-        </p>
-      ) : null}
+    <div className={cls('field', className)} data-wide={wide || undefined} data-num={num || undefined}>
+      <div className="field-in">
+        <label htmlFor={id} className="field-label">{label}</label>
+        <div className="field-ctl">
+          {children({ id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? id + '-e' : hint ? id + '-d' : undefined })}
+          {err ? (
+            <p id={id + '-e'} className="mt-1.5 flex items-start gap-1.5 text-[13px] text-bad">
+              <AlertTriangle size={13} className="mt-[3px] shrink-0" aria-hidden />
+              {err}
+            </p>
+          ) : null}
+        </div>
+        {hint ? <div className="field-hint"><Hint id={id + '-d'}>{hint}</Hint></div> : null}
+      </div>
     </div>
   )
 }
@@ -322,18 +399,18 @@ type BaseField = { label: ReactNode; hint?: ReactNode; name?: string; error?: st
 export function TextField({ label, hint, name, error, className, value, onChange, mono, ...rest }: BaseField & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; mono?: boolean }) {
   return (
     <Field label={label} hint={hint} name={name} error={error} className={className}>
-      {(p) => <input {...p} {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9', mono && 'font-mono text-[13px]')} />}
+      {(p) => <input {...p} {...rest} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-(--w-ctl)', mono && 'font-data')} />}
     </Field>
   )
 }
 
 export function NumberField({ label, hint, name, error, className, value, onChange, suffix, ...rest }: BaseField & Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { value: number | undefined; onChange: (v: number) => void; suffix?: string }) {
   return (
-    <Field label={label} hint={hint} name={name} error={error} className={className}>
+    <Field label={label} hint={hint} name={name} error={error} className={className} num>
       {(p) => (
-        <div className="flex items-center gap-2">
-          <input {...p} {...rest} type="number" inputMode="numeric" value={value ?? 0} onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} className={cls(inputClass, 'h-9 tnum')} />
-          {suffix ? <span className="shrink-0 text-[13px] text-muted">{suffix}</span> : null}
+        <div className="relative">
+          <input {...p} {...rest} type="number" inputMode="numeric" value={value ?? 0} onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} className={cls(inputClass, 'h-(--w-ctl) tnum')} style={suffix ? { paddingRight: `calc(${suffix.length}ch + 22px)` } : undefined} />
+          {suffix ? <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[13px] text-muted">{suffix}</span> : null}
         </div>
       )}
     </Field>
@@ -355,7 +432,7 @@ export function Select({ value, onChange, options, label, className, small }: { 
 
 export function TextArea({ label, hint, name, error, className, value, onChange, mono, rows = 4, ...rest }: BaseField & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void; mono?: boolean }) {
   return (
-    <Field label={label} hint={hint} name={name} error={error} className={className}>
+    <Field label={label} hint={hint} name={name} error={error} className={className} wide>
       {(p) => <textarea {...p} {...rest} rows={rows} value={value ?? ''} onChange={(e) => onChange(e.target.value)} spellCheck={!mono} className={cls(inputClass, 'py-2', mono && 'font-mono text-[12.5px] leading-5')} />}
     </Field>
   )
@@ -417,73 +494,110 @@ export function SecretField({ label, hint, name, isSet, value, onChange, classNa
   return (
     <Field label={label} name={name} className={className} hint={hint ?? (isSet ? 'A value is stored. Leave this empty to keep it, or type a new one to replace it.' : undefined)}>
       {(p) => (
-        <input {...p} type="password" autoComplete="new-password" value={value ?? ''} placeholder={placeholder ?? (isSet ? '•••••••• (stored)' : '')} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9')} />
+        <input {...p} type="password" autoComplete="new-password" value={value ?? ''} placeholder={placeholder ?? (isSet ? '•••••••• (stored)' : '')} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-(--w-ctl)')} />
       )}
     </Field>
   )
 }
 
-export function Toggle({ label, hint, checked, onChange, disabled }: { label: ReactNode; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+/** A switch. The text is on the left and the switch on the right; `inline` puts them side by side. */
+export function Toggle({ label, hint, checked, onChange, disabled, inline, className }: { label: ReactNode; hint?: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; inline?: boolean; className?: string }) {
   const id = useId()
   return (
-    <div className="flex items-start gap-3">
+    <div className={cls('toggle', className)} data-inline={inline || undefined}>
+      <div className="toggle-text">
+        <label htmlFor={id}>{label}</label>
+        {hint ? <Hint id={id + '-d'} className="mt-0.5">{hint}</Hint> : null}
+      </div>
       <button
         id={id}
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-describedby={hint ? id + '-d' : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cls('relative mt-px h-[22px] w-10 shrink-0 rounded-full border transition-colors duration-150 disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-muted/40 bg-raised')}
+        className={cls('relative mt-px h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50', checked ? 'bg-primary' : 'bg-muted/40')}
       >
-        <span className={cls('absolute top-[2px] h-4 w-4 rounded-full bg-white shadow transition-[left] duration-150', checked ? 'left-[20px]' : 'left-[2px]')} />
+        <span className={cls('absolute top-[3px] left-[3px] size-4 rounded-full bg-white shadow-sm transition-transform duration-150', checked && 'translate-x-4')} />
       </button>
-      <label htmlFor={id} className="min-w-0 cursor-pointer">
-        <span className="block font-medium">{label}</span>
-        {hint ? <span className="block text-[12px] text-muted">{hint}</span> : null}
-      </label>
     </div>
   )
 }
 
-export function Choice<T extends string>({ label, value, onChange, options, columns = 2 }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; title: string; text?: string; icon?: LucideIcon; disabled?: boolean }[]; columns?: number }) {
+/** Tiles to choose one of. With `tall` the icon stands above the text, for the big choices of a page; `heading` makes the label the title of that part. */
+export function Choice<T extends string>({ label, value, onChange, options, columns = 2, tall, heading, name }: { name?: string; label: string; value: T; onChange: (v: T) => void; options: { value: T; title: string; text?: string; icon?: LucideIcon; disabled?: boolean }[]; columns?: number; tall?: boolean; heading?: boolean }) {
+  const group = useId()
+  const err = useFieldError(name)
   return (
-    <fieldset>
-      <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>
-      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, max(${columns >= 3 ? 165 : 210}px, calc((100% - ${(columns-1)*0.5}rem) / ${columns}))), 1fr))` }}>
+    <fieldset className="min-w-0">
+      <legend className={cls('float-left w-full', heading ? 'display mb-3 text-[19px] font-semibold' : 'field-label mb-2 text-[13.5px]')}>{label}</legend>
+      <div className="clear-both grid gap-2.5" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, max(${columns >= 3 ? 165 : 210}px, calc((100% - ${(columns - 1) * 10}px) / ${columns}))), 1fr))` }}>
         {options.map((o) => (
-          <label
-            key={o.value}
-            className={cls(
-              'flex cursor-pointer items-start gap-3 rounded-card border p-3 transition-colors',
-              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
-              value === o.value ? 'border-primary-ink bg-primary/10 shadow-[inset_0_0_0_1px_var(--w-primary-ink)]' : 'border-line hover:border-muted/50 hover:bg-raised/60',
-              o.disabled && 'cursor-not-allowed opacity-50',
-            )}
-          >
-            <input type="radio" className="sr-only" checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
-            {o.icon ? <o.icon size={20} className={value === o.value ? 'text-primary-ink' : 'text-muted'} aria-hidden /> : null}
+          <label key={o.value} className={cls('w-tile', o.disabled && 'cursor-not-allowed opacity-50')} data-on={value === o.value || undefined} data-tall={tall || (columns > 2 && !!o.icon) || undefined}>
+            <input type="radio" name={group} className="sr-only" checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
+            {o.icon ? <span className="w-tile-icon"><o.icon size={18} aria-hidden /></span> : null}
             <span className="min-w-0 flex-1">
-              <span className="block font-medium">{o.title}</span>
-              {o.text ? <span className="block text-[12px] text-muted">{o.text}</span> : null}
+              <span className="block font-semibold">{o.title}</span>
+              {o.text ? <span className="w-hint mt-0.5 block">{o.text}</span> : null}
             </span>
-            {value === o.value ? <Check size={16} className="text-primary-ink" aria-hidden /> : null}
+            <span className="w-dot" aria-hidden />
           </label>
         ))}
       </div>
+      {err ? <p role="alert" className="mt-1.5 text-[13px] text-bad">{err}</p> : null}
     </fieldset>
   )
 }
 
-export function FormSection({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+const modeLook = { off: [CircleOff, 'slate'], detect: [Eye, 'blue'], block: [ShieldCheck, 'green'] } as const
+
+/** Off, watch or block: how strict a protection is, as three tiles that say what each does. */
+export function ModePicker({ label, value, onChange, texts }: { label: string; value: string; onChange: (v: 'off' | 'detect' | 'block') => void; texts?: Partial<Record<'off' | 'detect' | 'block', string>> }) {
+  const text = { off: 'Nothing is checked.', detect: 'Records what it would block. Visitors notice nothing.', block: 'Refuses what matches.', ...texts }
+  const all = ['off', 'detect', 'block'] as const
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const next = (Math.max(0, all.indexOf(value as 'off')) + step + 3) % 3
+    onChange(all[next])
+    ;(e.currentTarget.children[next] as HTMLElement).focus()
+  }
   return (
-    <div className="grid gap-x-10 gap-y-3 border-b border-line py-6 first:pt-0 last:border-0 last:pb-0 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <div>
-        <h3 className="text-[15px] font-semibold">{title}</h3>
-        {description ? <p className="mt-1 text-[13px] text-muted">{description}</p> : null}
-      </div>
-      <div className="max-w-[720px] space-y-4">{children}</div>
+    <div role="radiogroup" aria-label={label} onKeyDown={keys} className="grid gap-2.5 sm:grid-cols-3">
+      {all.map((m, at) => {
+        const [Icon, tone] = modeLook[m]
+        const name = { off: 'Off', detect: 'Monitor', block: 'Block' }[m]
+        return (
+          <button key={m} type="button" role="radio" aria-checked={value === m} tabIndex={value === m || (at === 0 && !all.includes(value as 'off')) ? 0 : -1} aria-label={name} onClick={() => onChange(m)} className="w-tile" data-tall data-on={value === m || undefined}>
+            <span className="w-tile-icon" style={value === m ? { background: `var(--tone-${tone})` } : undefined}><Icon size={18} aria-hidden /></span>
+            <span>
+              <span className="block font-semibold">{name}</span>
+              <span className="w-hint mt-0.5 block">{text[m]}</span>
+            </span>
+            <span className="w-dot" aria-hidden />
+          </button>
+        )
+      })}
     </div>
+  )
+}
+
+/** One group of settings: a title, one line about it, and the settings as rows. Stands on the page itself, not inside a Card. */
+export function FormSection({ title, description, children, icon, tone, actions }: { title: string; description?: ReactNode; children: ReactNode; icon?: LucideIcon; tone?: IconTone; actions?: ReactNode }) {
+  return (
+    <section className="fs">
+      <header className="fs-head">
+        {icon ? <span className="fs-icon"><CategoryIcon icon={icon} tone={tone} variant="metric" /></span> : null}
+        <div className="min-w-0 flex-1 basis-52">
+          <h3>{title}</h3>
+          {description ? <Hint className="max-w-[76ch]">{description}</Hint> : null}
+        </div>
+        {actions ? <div className="fs-actions flex max-w-full flex-wrap gap-2">{actions}</div> : null}
+      </header>
+      <div className="fs-body">{children}</div>
+    </section>
   )
 }
 
@@ -495,12 +609,12 @@ export function KeyValueField({ label, hint, value, onChange, keyLabel = 'Name',
   }
   return (
     <div>
-      <div className="mb-1.5 text-[13px] font-medium">{label}</div>
+      <div className="field-label mb-1.5 text-[13.5px]">{label}</div>
       <div className="space-y-2">
         {rows.map(([k, v], i) => (
           <div key={i} className="flex gap-2">
-            <input aria-label={keyLabel} placeholder={keyLabel} value={k} onChange={(e) => push(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} className={cls(inputClass, 'h-9 w-2/5 font-mono text-[13px]')} />
-            <input aria-label={valueLabel} placeholder={valueLabel} value={v} onChange={(e) => push(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} className={cls(inputClass, 'h-9 flex-1 font-mono text-[13px]')} />
+            <input aria-label={keyLabel} placeholder={keyLabel} value={k} onChange={(e) => push(rows.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} className={cls(inputClass, 'h-(--w-ctl) !w-2/5')} />
+            <input aria-label={valueLabel} placeholder={valueLabel} value={v} onChange={(e) => push(rows.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} className={cls(inputClass, 'h-(--w-ctl) flex-1')} />
             <IconButton icon={X} label="Remove" onClick={() => push(rows.filter((_, j) => j !== i))} />
           </div>
         ))}
@@ -516,8 +630,8 @@ export function KeyValueField({ label, hint, value, onChange, keyLabel = 'Name',
 export function SearchBox({ value, onChange, placeholder = 'Search', className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
   return (
     <div className={cls('relative', className)}>
-      <Search size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" aria-hidden />
-      <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-9 pl-8')} />
+      <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" aria-hidden />
+      <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} className={cls(inputClass, 'h-(--w-ctl) pl-9')} />
     </div>
   )
 }
@@ -528,7 +642,7 @@ export function SearchBox({ value, onChange, placeholder = 'Search', className }
  * A modal window. Escape, the close button and a click on the dark area around it close it.
  * With `dirty` (unsaved changes) those ask first; the footer's own Cancel button never asks.
  */
-export function Dialog({ open, onClose, title, children, footer, width = 560, drawer = false, dirty = false }: { drawer?: boolean; open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; dirty?: boolean }) {
+export function Dialog({ open, onClose, title, description, icon, tone, children, footer, width = 560, drawer = false, dirty = false }: { description?: ReactNode; icon?: LucideIcon; tone?: IconTone; drawer?: boolean; open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; width?: number; dirty?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [asking, setAsking] = useState(false)
@@ -578,12 +692,16 @@ export function Dialog({ open, onClose, title, children, footer, width = 560, dr
       style={{ maxWidth: width }}
     >
       <div className="flex max-h-[calc(100vh-48px)] flex-col">
-        <header className="flex items-center gap-3 border-b border-line px-6 py-4">
-          <h2 id={titleId} className="display flex-1 text-[18px] font-semibold">{title}</h2>
+        <header className="flex items-center gap-3.5 px-6 pt-5 pb-3">
+          {icon ? <CategoryIcon icon={icon} tone={tone} variant="metric" /> : null}
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="display text-[19px] leading-6 font-semibold">{title}</h2>
+            {description ? <p className="w-hint mt-0.5">{description}</p> : null}
+          </div>
           <IconButton icon={X} label="Close" onClick={dismiss} />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-raised/40 px-6 py-3.5">{footer}</footer> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-6">{children}</div>
+        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</footer> : null}
       </div>
       <Dialog
         open={asking}
@@ -616,11 +734,12 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, name, children,
       open={open}
       onClose={onClose}
       title={title}
+      icon={danger ? Trash2 : undefined}
       width={480}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant={danger ? 'danger' : 'primary'} busy={busy} disabled={typeToConfirm !== undefined && typed !== typeToConfirm} onClick={onConfirm}>
+          <Button variant="primary" className={danger ? '!bg-(--tone-red) !text-white' : undefined} busy={busy} disabled={typeToConfirm !== undefined && typed !== typeToConfirm} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>
@@ -790,9 +909,9 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-y border-line bg-raised/50 text-[12px] text-muted">
+              <tr className="border-b border-line text-[12.5px] text-muted">
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-5 py-2 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-3 py-2.5 font-medium whitespace-nowrap first:pl-4 last:pr-3 sm:px-5 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     {c.sort ? (
                       <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => { setPage(0); setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }) }}>
                         {c.header}
@@ -811,7 +930,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
                   onKeyDown={onRowClick ? e => { if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(r) } : undefined}
                   className={cls('border-b border-line/60 transition-colors duration-100 last:border-0 hover:bg-raised/40', onRowClick && 'cursor-pointer')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cls('px-5 py-3 align-middle', c.align === 'right' && 'text-right tnum', hide(c))}>
+                    <td key={c.key} className={cls('px-3 py-3 align-middle first:pl-4 last:pr-3 sm:px-5 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right tnum', hide(c))}>
                       {c.cell(r)}
                     </td>
                   ))}

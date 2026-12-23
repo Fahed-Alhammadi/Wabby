@@ -15,7 +15,7 @@ import { Avatar, displayName } from './avatar'
 import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
-import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, SaveError, TextField, useToast } from './ui'
+import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, PageIconCtx, SaveError, TextField, useShowOpen, useToast } from './ui'
 
 // under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
 type NavItem = { to: string; label: string; icon: LucideIcon; write?: boolean; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
@@ -490,6 +490,7 @@ export function Shell() {
   const online = engine.data?.online ?? status.data?.engineOnline
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
   const changes = status.data?.changes ?? 0
+  const icon = useMemo(() => pageIcon(loc.pathname), [loc.pathname])
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
@@ -508,7 +509,7 @@ export function Shell() {
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-side px-3 md:px-4">
           <IconButton icon={Menu} label="Open menu" className="md:hidden" onClick={() => setDrawer(true)} />
           <IconButton icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand menu' : 'Collapse menu'} className="hidden md:inline-flex" onClick={() => setCollapsed(!collapsed)} />
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
             {online === undefined ? null : online ? (
               <Badge tone="ok" icon={Activity} title="The console is connected to the engine"><span className="max-[400px]:sr-only">Engine </span>online</Badge>
             ) : (
@@ -551,7 +552,7 @@ export function Shell() {
         ) : null}
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
           <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
-            <Outlet />
+            <PageIconCtx.Provider value={icon}><Outlet /></PageIconCtx.Provider>
             {/* The license of the built-in country database asks for this link where its results show. */}
             {geo.data?.source === 'builtin' ? <p className="mt-8 text-[12px] text-muted">Countries: <a className="hover:underline" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></p> : null}
           </div>
@@ -564,16 +565,27 @@ export function Shell() {
 }
 
 export function SubNav({ items }: { items: { to: string; label: string; icon?: LucideIcon; end?: boolean }[] }) {
+  const strip = useShowOpen(useLocation().pathname)
   return (
-    <nav className="mb-5 flex gap-5 overflow-x-auto border-b border-line">
+    <nav ref={strip} className="w-tabs">
       {items.map((t) => (
-        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => cls('-mb-px flex items-center gap-1.5 border-b-2 px-0.5 pt-1.5 pb-2.5 font-medium whitespace-nowrap transition-colors duration-150', isActive ? 'border-primary-ink text-ink' : 'border-transparent text-muted hover:border-line hover:text-ink')}>
+        <NavLink key={t.to} to={t.to} end={t.end} className="w-tab">
           {t.icon ? <t.icon size={16} aria-hidden /> : null}
           {t.label}
         </NavLink>
       ))}
     </nav>
   )
+}
+
+/** The menu item a page belongs to: the longest address that starts it. */
+function pageIcon(path: string) {
+  let best: { icon: LucideIcon; tone?: string; at: number } | null = null
+  for (const g of nav) for (const it of g.items) {
+    if (path !== it.to && !path.startsWith(it.to === '/' ? '//' : it.to + '/')) continue
+    if (!best || it.to.length > best.at) best = { icon: it.icon, tone: g.tone, at: it.to.length }
+  }
+  return best
 }
 
 export function Centered({ children }: { children: ReactNode }) {

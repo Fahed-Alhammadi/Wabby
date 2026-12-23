@@ -241,6 +241,7 @@ type EventsResponse struct {
 // Ban is an automatic ban currently held by the engine.
 type Ban struct {
 	IP        string    `json:"ip"`
+	Country   string    `json:"country,omitempty"` // two letters, empty when unknown or the lookup is off
 	SiteID    string    `json:"siteId,omitempty"`
 	Reason    string    `json:"reason"`
 	ExpiresAt time.Time `json:"expiresAt"`

@@ -1,19 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUp, Copy, Download, History, File as FileIcon, FilePlus2, Folder, FolderPlus, FolderUp, Pencil, Play, Plus, Rocket, Trash2, Upload, X, } from 'lucide-react'
+  AppWindow, ArrowUp, Braces, ChevronRight, CodeXml, Copy, CornerUpRight, Download, Eye, File as FileIcon, FileArchive, FileImage, FilePlus2, FileText, FileType, FileX,
+  Files as FilesIcon, Fingerprint, Folder, FolderOpen, FolderPlus, FolderTree, FolderUp, Gauge, GitBranch, Globe, Link2, MessageSquareText, Palette, Pencil, Play, Plug, Plus,
+  RefreshCw, Rocket, Scale, Settings2, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Upload, UserRoundCheck, X, CircleHelp,
+} from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
-import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream } from './api'
+import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream, UpstreamStatus } from './api'
 import { managedRoot, useEngine, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
-import { ago, clone, cls, fmtBytes, fmtDate, utc } from './lib'
+import { ago, clone, cls, fmtBytes, fmtDate, fmtMs, utc } from './lib'
 import {
-  Badge, Button, Card, Choice, Code, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
+  Badge, Button, Choice, Code, ConfirmDialog, DataTable, Dialog, Disclosure, EmptyState, Field, FormErrors, Hint, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
   RowMenu, SaveError, SecretField, SelectField, TextArea, TextField, Toggle, errText, useToast,
 } from './ui'
 import { Status } from './status'
+import type { StatusKey } from './status'
+import type { Tone as IconTone } from './CategoryIcon'
 
 // ---- generic editing ----
 
@@ -23,7 +29,7 @@ export function useDraft<T>(initial: T): [T, (patch: Partial<T>) => void, (v: T)
 }
 
 type EditProps<T> = {
-  kind: Kind; item: Res<T> | 'new' | null; blank: T; noun: string; onClose: () => void; width?: number
+  kind: Kind; item: Res<T> | 'new' | null; blank: T; noun: string; onClose: () => void; width?: number; icon?: LucideIcon; tone?: IconTone; description?: ReactNode
   children: (value: T, set: (patch: Partial<T>) => void, isNew: boolean) => ReactNode; onSaved?: (r: Res<T>) => void
 }
 
@@ -42,7 +48,7 @@ export function EditDialog<T>(props: EditProps<T>) {
   return props.item ? <EditForm key={opening.current} {...props} item={props.item} /> : null
 }
 
-function EditForm<T>({ kind, item, blank, noun, onClose, children, width = 640, onSaved }: EditProps<T> & { item: Res<T> | 'new' }) {
+function EditForm<T>({ kind, item, blank, noun, onClose, children, width = 640, onSaved, icon, tone, description }: EditProps<T> & { item: Res<T> | 'new' }) {
   const isNew = item === 'new'
   const [first] = useState(() => (isNew ? clone(blank) : clone({ ...blank, ...item.data })))
   const [start] = useState(() => JSON.stringify(first))
@@ -55,6 +61,9 @@ function EditForm<T>({ kind, item, blank, noun, onClose, children, width = 640, 
       onClose={onClose}
       dirty={JSON.stringify(value) !== start}
       width={width}
+      icon={icon}
+      tone={tone}
+      description={description}
       title={isNew ? `New ${noun}` : `Edit ${noun}`}
       footer={
         <>
@@ -78,7 +87,7 @@ function EditForm<T>({ kind, item, blank, noun, onClose, children, width = 640, 
       }
     >
       <FormErrors error={save.error}>
-        <div className="space-y-4">
+        <div className="space-y-5">
           {children(value, set, isNew)}
           <SaveError error={save.error} />
         </div>
@@ -242,10 +251,10 @@ export function siteOwn(site: Site): SiteOwn {
 
 type PageKind = 'text' | 'page' | 'own'
 const pageKind = (p?: ErrorPage | null): PageKind => (p ? (p.html ? 'own' : 'page') : 'text')
-const pageOptions: { value: PageKind; title: string; text: string }[] = [
-  { value: 'text', title: 'Short text', text: 'One line with the error and the request ID.' },
-  { value: 'page', title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' },
-  { value: 'own', title: 'My own page', text: 'Your HTML, kept in the configuration.' },
+const pageOptions: { value: PageKind; icon: LucideIcon; title: string; text: string }[] = [
+  { value: 'text', icon: MessageSquareText, title: 'Short text', text: 'One line with the error and the request ID.' },
+  { value: 'page', icon: FileText, title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' },
+  { value: 'own', icon: CodeXml, title: 'My own page', text: 'Your HTML, kept in the configuration.' },
 ]
 const pageHint = 'Put styles inside the page. {{status}}, {{title}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode.'
 
@@ -280,7 +289,7 @@ export function SiteErrorPageFields({ site, onChange }: { site: Site; onChange: 
         value={own.errorPage ? pageKind(site.errorPage) : 'global'}
         columns={2}
         onChange={pick}
-        options={[{ value: 'global' as const, title: 'Use the global setting', text: defaults ? `Now: ${describeDefaults(defaults).page}.` : undefined }, ...pageOptions]}
+        options={[{ value: 'global' as const, icon: Globe, title: 'Use the global setting', text: defaults ? `Now: ${describeDefaults(defaults).page}.` : undefined }, ...pageOptions]}
       />
       {own.errorPage && site.errorPage?.html ? <TextArea label="HTML" name="errorPage.html" mono rows={8} hint={pageHint} value={site.errorPage.html} onChange={(v) => (setLast(v), onChange({ errorPage: { html: v } }))} /> : null}
       {!own.errorPage ? <DefaultsLink /> : null}
@@ -305,12 +314,12 @@ export function TLSFields({ site, onChange }: { site: Site; onChange: (p: Partia
       ? onChange({ own: { ...own, https: false } })
       : onChange({ own: { ...own, https: true }, tls: defaults ? { ...tls, redirectHttp: defaults.redirectHttp, hsts: defaults.hsts ? { maxAgeSec: defaults.hstsMaxAgeSec, includeSubdomains: false, preload: false } : null } : tls })
   return (
-    <div className="space-y-4">
+    <>
       <Choice
         label="HTTP to HTTPS and HSTS"
         value={own.https ? 'own' : 'global'}
         onChange={pick}
-        options={[{ value: 'global' as const, title: 'Use the global setting', text: describeDefaults(defaults).https || undefined }, { value: 'own' as const, title: 'Set for this website', text: 'Also for subdomains and the browser preload list.' }]}
+        options={[{ value: 'global' as const, icon: Globe, title: 'Use the global setting', text: describeDefaults(defaults).https || undefined }, { value: 'own' as const, icon: SlidersHorizontal, title: 'Set for this website', text: 'Also for subdomains and the browser preload list.' }]}
       />
       {own.https ? (
         <>
@@ -322,38 +331,34 @@ export function TLSFields({ site, onChange }: { site: Site; onChange: (p: Partia
             onChange={(v) => set({ ...tls, hsts: v ? { maxAgeSec: 15552000, includeSubdomains: false, preload: false } : null })}
           />
           {tls.hsts ? (
-            <div className="ml-12 grid gap-4 sm:grid-cols-2">
+            <>
               <NumberField label="Remember for" suffix="days" min={1} value={hstsDays(tls.hsts.maxAgeSec)} onChange={(v) => set({ ...tls, hsts: { ...tls.hsts!, maxAgeSec: v * 86400 } })} />
-              <div className="space-y-3 pt-5">
-                <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => set({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v, preload: v ? tls.hsts!.preload : false } })} />
-                <Toggle
-                  label="Allow the browser preload list"
-                  hint="Needs subdomains included and at least 365 days; turning this on sets both. It only allows the listing: you still submit the domain at hstspreload.org, and getting off the list again takes months."
-                  checked={tls.hsts.preload}
-                  onChange={(v) => set({ ...tls, hsts: v ? { maxAgeSec: Math.max(tls.hsts!.maxAgeSec, 31536000), includeSubdomains: true, preload: true } : { ...tls.hsts!, preload: false } })}
-                />
-              </div>
-            </div>
+              <Toggle label="Include subdomains" checked={tls.hsts.includeSubdomains} onChange={(v) => set({ ...tls, hsts: { ...tls.hsts!, includeSubdomains: v, preload: v ? tls.hsts!.preload : false } })} />
+              <Toggle
+                label="Allow the browser preload list"
+                hint="Getting off the list again takes months. Needs subdomains included and at least 365 days; turning this on sets both. It only allows the listing: you still submit the domain at hstspreload.org."
+                checked={tls.hsts.preload}
+                onChange={(v) => set({ ...tls, hsts: v ? { maxAgeSec: Math.max(tls.hsts!.maxAgeSec, 31536000), includeSubdomains: true, preload: true } : { ...tls.hsts!, preload: false } })}
+              />
+            </>
           ) : null}
         </>
       ) : <DefaultsLink />}
-      <SelectField label="Oldest TLS version accepted" value={tls.minVersion || '1.2'} onChange={(v) => set({ ...tls, minVersion: v })} options={[{ value: '1.2', label: 'TLS 1.2 (works with all current devices)' }, { value: '1.3', label: 'TLS 1.3 only' }]} className="max-w-sm" />
-    </div>
+      <SelectField label="Oldest TLS version accepted" value={tls.minVersion || '1.2'} onChange={(v) => set({ ...tls, minVersion: v })} options={[{ value: '1.2', label: 'TLS 1.2 (works with all current devices)' }, { value: '1.3', label: 'TLS 1.3 only' }]} />
+    </>
   )
 }
 
 // The HTTPS rules under Settings.
 export function DefaultTLSFields({ value, onChange }: { value: SiteDefaults; onChange: (d: SiteDefaults) => void }) {
   return (
-    <div className="space-y-4">
+    <>
       <Toggle label="Send visitors from HTTP to HTTPS" checked={value.redirectHttp} onChange={(v) => onChange({ ...value, redirectHttp: v })} />
       <Toggle label="Tell browsers to always use HTTPS (HSTS)" hint="Turn this on only when HTTPS works reliably on every website that follows this setting: browsers remember it for a long time." checked={value.hsts} onChange={(v) => onChange({ ...value, hsts: v })} />
       {value.hsts ? (
-        <div className="ml-12 max-w-[220px]">
-          <NumberField label="Remember for" name="siteDefaults.hstsMaxAgeSec" suffix="days" min={1} max={730} value={hstsDays(value.hstsMaxAgeSec)} onChange={(v) => onChange({ ...value, hstsMaxAgeSec: v * 86400 })} />
-        </div>
+        <NumberField label="Remember for" name="siteDefaults.hstsMaxAgeSec" suffix="days" min={1} max={730} value={hstsDays(value.hstsMaxAgeSec)} onChange={(v) => onChange({ ...value, hstsMaxAgeSec: v * 86400 })} />
       ) : null}
-    </div>
+    </>
   )
 }
 
@@ -361,84 +366,161 @@ export function DefaultTLSFields({ value, onChange }: { value: SiteDefaults; onC
 
 export const blankPool: Pool = { name: '', strategy: 'round_robin', upstreams: [{ url: '', weight: 1 }], health: null, passive: { maxFails: 3, cooldownSec: 30 }, tls: null, h2c: false, sticky: null }
 
+/** The last checks of a server as small bars, oldest first. */
+export function HealthDots({ history }: { history?: boolean[] }) {
+  if (!history?.length) return null
+  return (
+    <span className="inline-flex items-center gap-[2px]" aria-label={`Last ${history.length} checks: ${history.filter(Boolean).length} passed`} role="img">
+      {history.slice(-20).map((ok, i) => <span key={i} className={cls('h-3.5 w-[3px] rounded-full', ok ? 'bg-ok/80' : 'bg-bad')} />)}
+    </span>
+  )
+}
+
+type ServerState = { url: string; of: StatusKey; title?: string; backup?: boolean; live?: UpstreamStatus }
+
+const plainUrl = (u: string) => u.trim().replace(/\/+$/, '').toLowerCase()
+
+/** What the engine knows about each server of a pool. A server nothing has checked is never shown as up. */
+export function useServerStates() {
+  const engine = useEngine()
+  return (pool: Res<Pool>): ServerState[] => {
+    const known = engine.data?.status?.upstreams.filter((u) => u.poolId === pool.id) ?? []
+    const checks = !!pool.data.health || !pool.data.noCheck
+    return pool.data.upstreams.map((u) => {
+      const live = known.find((k) => k.upstreamId === u.id && plainUrl(k.url) === plainUrl(u.url))
+      const own = { url: u.url, backup: u.backup, live }
+      if (!engine.data?.online) return { ...own, of: 'unknown' }
+      if (!live) return { ...own, of: 'notPublished', title: 'This server is only in the draft. Publish to use it.' }
+      if (live.draining) return { ...own, of: 'draining' }
+      if (!live.checked) return checks ? { ...own, of: 'checking' } : { ...own, of: 'notChecked', title: 'Checks are turned off for this pool, so Wabby does not know.' }
+      return live.healthy ? { ...own, of: 'up' } : { ...own, of: 'down', title: live.lastError }
+    })
+  }
+}
+
+/** The state of a whole pool, from what is published. */
+export function PoolStatus({ pool, one = 'Up' }: { pool: Res<Pool> | undefined; one?: string }) {
+  const engine = useEngine()
+  if (!engine.data?.online || !pool) return <Status of="unknown" />
+  const ups = engine.data.status?.upstreams.filter((u) => u.poolId === pool.id) ?? []
+  if (!ups.length) return <Status of="notPublished" />
+  if (ups.every((u) => !u.checked)) return pool.data.health || !pool.data.noCheck ? <Status of="checking" /> : <Status of="notChecked" title="Checks are turned off for this pool, so Wabby does not know." />
+  const up = ups.filter((u) => u.checked && u.healthy).length
+  if (up === ups.length) return <Status of="up">{ups.length > 1 ? 'All up' : one}</Status>
+  if (up === 0 && ups.every((u) => u.checked)) return <Status of="down" title={ups[0]?.lastError}>{ups.length > 1 ? 'All down' : 'Down'}</Status>
+  return <Status of="partly">{up} of {ups.length} up</Status>
+}
+
+/** The servers of a pool, each with its own state. `quiet` leaves out the words where the state of the pool beside it already says the same. */
+export function ServerList({ servers, quiet }: { servers: ServerState[]; quiet?: boolean }) {
+  return (
+    <ul className="divide-y divide-line/60">
+      {servers.map((s, i) => (
+        <li key={i} className="flex items-center gap-x-4 py-3 first:pt-0 last:pb-0">
+          <div className="min-w-0 flex-1">
+            <div className="font-data truncate font-medium" title={s.url}>{s.url}{s.backup ? <span className="ml-2 text-[12px] font-normal text-muted">Backup</span> : null}</div>
+            {s.of === 'down' && s.title ? <div className="w-hint truncate" title={s.title}>{s.title}</div> : null}
+          </div>
+          {s.live?.checked ? (
+            <span className="hidden shrink-0 items-center gap-2.5 sm:flex">
+              <HealthDots history={s.live.history} />
+              {s.of === 'up' ? <span className="min-w-12 text-right text-[12.5px] text-muted tnum" title="Time the last check took">{fmtMs(s.live.latencyMs)}</span> : null}
+            </span>
+          ) : null}
+          {quiet && s.live ? null : <Status of={s.of} title={s.title} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function PoolFields({ value: p, set }: { value: Pool; set: (patch: Partial<Pool>) => void }) {
   const ups = p.upstreams ?? []
   const setUp = (i: number, patch: Partial<Upstream>) => set({ upstreams: ups.map((u, j) => (j === i ? { ...u, ...patch } : u)) })
   const https = ups.some((u) => u.url.startsWith('https://'))
+  const [tlsOpen] = useState(!!(p.tls?.caPem || p.tls?.serverName || p.tls?.insecureSkipVerify))
+  const extras = [p.sticky ? 'Same server by cookie' : '', p.h2c ? 'HTTP/2 without TLS' : '', p.passive ? '' : 'Failing servers stay in use'].filter(Boolean).join(', ')
   return (
     <>
       <TextField label="Name" name="name" value={p.name} onChange={(v) => set({ name: v })} placeholder="My app" autoFocus />
-      <div>
-        <div className="mb-1 text-[12px] font-medium text-muted">Servers</div>
-        <div className="space-y-2">
+      <section aria-label="Servers">
+        <div className="mb-2 flex items-center gap-3">
+          <h3 className="field-label flex-1 text-[13.5px] font-medium">Servers</h3>
+          <Button small variant="ghost" icon={Plus} onClick={() => set({ upstreams: [...ups, { url: '', weight: 1 }] })}>Add server</Button>
+        </div>
+        <ol className="space-y-2.5">
           {ups.map((u, i) => (
-            <div key={i} className="rounded-card border border-line p-3">
-              <div className="flex gap-2">
+            <li key={i} className="rounded-card border border-line">
+              <div className="flex items-start gap-3 p-4">
                 <TextField label="Address" name={`upstreams[${i}].url`} value={u.url} onChange={(v) => setUp(i, { url: v })} placeholder="http://192.168.1.20:3000" mono className="min-w-0 flex-1" />
                 <NumberField label="Weight" min={1} max={100} value={u.weight ?? 1} onChange={(v) => setUp(i, { weight: v })} className="w-20" />
-                <div className="pt-5"><IconButton icon={X} label="Remove server" disabled={ups.length <= 1} onClick={() => set({ upstreams: ups.filter((_, j) => j !== i) })} /></div>
+                {ups.length > 1 ? <div className="flex h-(--w-ctl) items-center self-start [margin-top:27px]"><IconButton icon={X} label="Remove server" onClick={() => set({ upstreams: ups.filter((_, j) => j !== i) })} /></div> : null}
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2">
+              <div className="grid gap-x-8 gap-y-3 border-t border-line px-4 py-3 sm:grid-cols-2">
                 <Toggle label="Backup" hint="Used only when the others are down." checked={!!u.backup} onChange={(v) => setUp(i, { backup: v })} />
-                <Toggle label="Drain" hint="Finish running requests, take no new ones." checked={!!u.drain} onChange={(v) => setUp(i, { drain: v })} />
+                <Toggle label="Drain" hint="Finishes running requests, takes no new ones." checked={!!u.drain} onChange={(v) => setUp(i, { drain: v })} />
               </div>
-            </div>
+            </li>
           ))}
-          <Button small icon={Plus} onClick={() => set({ upstreams: [...ups, { url: '', weight: 1 }] })}>Add server</Button>
-        </div>
-      </div>
+        </ol>
+      </section>
       {ups.length > 1 ? (
-        <SelectField label="How requests are spread" value={p.strategy} onChange={(v) => set({ strategy: v })} options={[
-          { value: 'round_robin', label: 'In turn (round robin)' }, { value: 'weighted', label: 'By weight' },
-          { value: 'least_conn', label: 'To the server with the fewest open requests' }, { value: 'ip_hash', label: 'Same visitor, same server (by address)' },
+        <Choice label="How requests are spread" value={p.strategy} onChange={(v) => set({ strategy: v })} options={[
+          { value: 'round_robin', icon: RefreshCw, title: 'In turn', text: 'Each server gets the next request.' },
+          { value: 'weighted', icon: Scale, title: 'By weight', text: 'A higher weight gets more requests.' },
+          { value: 'least_conn', icon: Gauge, title: 'Least busy', text: 'The server with the fewest open requests.' },
+          { value: 'ip_hash', icon: Fingerprint, title: 'Same visitor, same server', text: 'Chosen by the visitor’s address.' },
         ]} />
       ) : null}
-      <SelectField
-        label="How Wabby checks the servers"
-        hint={p.health ? 'Wabby requests a page on each server and stops sending visitors to one that fails.' : p.noCheck ? 'Wabby does not know whether a server is up. It only notices when a visitor’s request fails.' : 'Every 10 seconds Wabby opens a connection to each server. A server that refuses it twice in a row is marked down and gets no visitors until it answers again.'}
-        value={p.health ? 'http' : p.noCheck ? 'none' : 'connect'}
-        onChange={(v) => set(v === 'http'
-          ? { noCheck: false, health: p.health ?? { path: '/', intervalSec: 10, timeoutSec: 3, expectMin: 200, expectMax: 399, unhealthyThreshold: 3, healthyThreshold: 2 } }
-          : { noCheck: v === 'none', health: null })}
-        options={[
-          { value: 'connect', label: 'Open a connection (is the server there?)' },
-          { value: 'http', label: 'Request a page (is the app well?)' },
-          { value: 'none', label: 'Do not check' },
-        ]}
-      />
+      <div>
+        <Choice
+          label="How Wabby checks the servers"
+          columns={3}
+          value={p.health ? 'http' : p.noCheck ? 'none' : 'connect'}
+          onChange={(v: 'http' | 'none' | 'connect') => set(v === 'http'
+            ? { noCheck: false, health: p.health ?? { path: '/', intervalSec: 10, timeoutSec: 3, expectMin: 200, expectMax: 399, unhealthyThreshold: 3, healthyThreshold: 2 } }
+            : { noCheck: v === 'none', health: null })}
+          options={[
+            { value: 'connect', icon: Plug, title: 'Open a connection', text: 'Is the server there? Every 10 seconds.' },
+            { value: 'http', icon: FileText, title: 'Request a page', text: 'Is the app well? You choose the page.' },
+            { value: 'none', icon: CircleHelp, title: 'Do not check', text: 'Wabby does not know if it is up.' },
+          ]}
+        />
+        <Hint className="mt-2.5">{p.health ? 'A server that fails gets no visitors until it is well again.' : p.noCheck ? 'A problem only shows when a visitor’s request fails.' : 'A server that refuses twice in a row gets no visitors until it answers again.'}</Hint>
+      </div>
       {p.health ? (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <TextField label="Path" name="health.path" value={p.health.path} onChange={(v) => set({ health: { ...p.health!, path: v } })} mono className="sm:col-span-3" />
-          <NumberField label="Every" suffix="s" min={2} value={p.health.intervalSec} onChange={(v) => set({ health: { ...p.health!, intervalSec: v } })} />
-          <NumberField label="Give up after" suffix="s" min={1} value={p.health.timeoutSec} onChange={(v) => set({ health: { ...p.health!, timeoutSec: v } })} />
-          <NumberField label="Failures before down" min={1} value={p.health.unhealthyThreshold} onChange={(v) => set({ health: { ...p.health!, unhealthyThreshold: v } })} />
-          <NumberField label="Lowest good status" min={100} max={599} value={p.health.expectMin} onChange={(v) => set({ health: { ...p.health!, expectMin: v } })} />
-          <NumberField label="Highest good status" min={100} max={599} value={p.health.expectMax} onChange={(v) => set({ health: { ...p.health!, expectMax: v } })} />
-          <NumberField label="Successes before up" min={1} value={p.health.healthyThreshold} onChange={(v) => set({ health: { ...p.health!, healthyThreshold: v } })} />
+        <div className="space-y-4 rounded-card border border-line p-4">
+          <TextField label="Path" name="health.path" value={p.health.path} onChange={(v) => set({ health: { ...p.health!, path: v } })} mono />
+          <div className="grid grid-cols-2 items-end gap-4">
+            <NumberField label="Every" suffix="s" min={2} value={p.health.intervalSec} onChange={(v) => set({ health: { ...p.health!, intervalSec: v } })} />
+            <NumberField label="Give up after" suffix="s" min={1} value={p.health.timeoutSec} onChange={(v) => set({ health: { ...p.health!, timeoutSec: v } })} />
+            <NumberField label="Failures before down" min={1} value={p.health.unhealthyThreshold} onChange={(v) => set({ health: { ...p.health!, unhealthyThreshold: v } })} />
+            <NumberField label="Successes before up" min={1} value={p.health.healthyThreshold} onChange={(v) => set({ health: { ...p.health!, healthyThreshold: v } })} />
+            <NumberField label="Lowest good status" min={100} max={599} value={p.health.expectMin} onChange={(v) => set({ health: { ...p.health!, expectMin: v } })} />
+            <NumberField label="Highest good status" min={100} max={599} value={p.health.expectMax} onChange={(v) => set({ health: { ...p.health!, expectMax: v } })} />
+          </div>
         </div>
       ) : null}
-      <details className="rounded-card border border-line">
-        <summary className="cursor-pointer px-3 py-2.5 font-medium">Advanced</summary>
-        <div className="space-y-4 border-t border-line p-3">
+      <div className="space-y-2.5">
+        {https || p.tls ? (
+          <Disclosure title="HTTPS to the servers" hint={p.tls?.insecureSkipVerify ? 'Certificate checking is off' : p.tls?.caPem ? 'Own certificate authority' : 'Certificate is checked'} open={tlsOpen}>
+            <TextField label="Name on the server's certificate" hint="Leave empty to use the host name in the address." value={p.tls?.serverName ?? ''} onChange={(v) => set({ tls: { ...(p.tls ?? {}), serverName: v } })} mono />
+            <TextArea label="Trust this certificate authority (PEM)" hint="For servers with a private certificate. Leave empty for public certificates." mono rows={3} value={p.tls?.caPem ?? ''} onChange={(v) => set({ tls: { ...(p.tls ?? {}), caPem: v } })} />
+            <Toggle label="Do not check the server's certificate" hint="Unsafe: anyone on the path could read or change the traffic. Prefer trusting the server's CA above." checked={!!p.tls?.insecureSkipVerify} onChange={(v) => set({ tls: { ...(p.tls ?? {}), insecureSkipVerify: v } })} />
+            {p.tls?.insecureSkipVerify ? <Notice tone="warn" title="Certificate checking is off for this pool" /> : null}
+          </Disclosure>
+        ) : null}
+        <Disclosure title="Advanced" hint={extras || 'Cookies, HTTP/2, failing servers'}>
           <Toggle label="Keep a visitor on the same server (cookie)" checked={!!p.sticky} onChange={(v) => set({ sticky: v ? { cookieName: 'wabby_route', ttlSec: 3600 } : null })} />
           <Toggle label="Upstream speaks HTTP/2 without TLS (h2c)" hint="Needed for gRPC servers that do not use TLS." checked={!!p.h2c} onChange={(v) => set({ h2c: v })} />
           <Toggle
             label="Stop using a server that keeps failing"
-            hint="Without regular checks: after a few failed requests the server rests for a while."
+            hint="After a few failed requests the server rests for a while. This works without regular checks."
             checked={!!p.passive}
             onChange={(v) => set({ passive: v ? { maxFails: 3, cooldownSec: 30 } : null })}
           />
-          {https || p.tls ? (
-            <div className="space-y-4 rounded-card border border-line p-3">
-              <div className="font-medium">HTTPS to the servers</div>
-              <TextField label="Name on the server's certificate" hint="Leave empty to use the host name in the address." value={p.tls?.serverName ?? ''} onChange={(v) => set({ tls: { ...(p.tls ?? {}), serverName: v } })} mono />
-              <TextArea label="Trust this certificate authority (PEM)" hint="For servers with a private certificate. Leave empty for public certificates." mono rows={3} value={p.tls?.caPem ?? ''} onChange={(v) => set({ tls: { ...(p.tls ?? {}), caPem: v } })} />
-              <Toggle label="Do not check the server's certificate" hint="Unsafe: anyone on the path could read or change the traffic. Prefer trusting the server's CA above." checked={!!p.tls?.insecureSkipVerify} onChange={(v) => set({ tls: { ...(p.tls ?? {}), insecureSkipVerify: v } })} />
-              {p.tls?.insecureSkipVerify ? <Notice tone="warn" title="Certificate checking is off for this pool" /> : null}
-            </div>
-          ) : null}
-        </div>
-      </details>
+        </Disclosure>
+      </div>
     </>
   )
 }
@@ -463,29 +545,61 @@ export function describeRoute(r: Route, poolName: (id: string) => string): strin
   }
 }
 
+/** Where the files of a website are. Several fields in a row, so a form section can show each as its own row. */
 export function RootField({ value, onChange, label = 'Folder' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const managed = value.startsWith(managedRoot)
   const [browse, setBrowse] = useState(false)
+  const sub = value.slice(managedRoot.length).replace(/^\//, '')
+  const [subOpen] = useState(managed && !!sub)
   return (
-    <div className="space-y-3">
-      <SelectField label={label} value={managed ? 'managed' : 'mount'}
-        onChange={v => onChange(v === 'managed' ? managedRoot : '/mounts/')}
-        options={[
-          {value: 'managed', label: 'Managed by Wabby', hint: 'Upload files or a ZIP in the console and keep previous releases.'},
-          {value: 'mount', label: 'Mounted folder', hint: 'Choose a server folder mounted below /mounts.'},
-        ]}
-      />
+    <>
+      <Choice label={label} value={managed ? 'managed' : 'mount'} onChange={(v) => onChange(v === 'managed' ? managedRoot : '/mounts/')} options={[
+        { value: 'managed', icon: Upload, title: 'Managed by Wabby', text: 'Upload files or a ZIP here. Older versions are kept.' },
+        { value: 'mount', icon: FolderTree, title: 'Mounted folder', text: 'A folder of the server, mounted below /mounts.' },
+      ]} />
       {managed ? (
-        <details open={value !== managedRoot || undefined}><summary>Subfolder {value !== managedRoot ? value.slice(managedRoot.length) : '(optional)'}</summary>
-        <TextField label="Subfolder (optional)" hint="For example dist, when the pages are not at the top of the site folder." value={value.slice(managedRoot.length).replace(/^\//, '')} onChange={(v) => onChange(v ? `${managedRoot}/${v.replace(/^\/+/, '')}` : managedRoot)} mono /></details>
+        <Disclosure title="Subfolder" hint={sub || 'Optional'} open={subOpen}>
+          <TextField label="Subfolder" hint="For example dist, when the pages are not at the top of the site folder." value={sub} onChange={(v) => onChange(v ? `${managedRoot}/${v.replace(/^\/+/, '')}` : managedRoot)} mono />
+        </Disclosure>
       ) : (
-        <div className="flex items-end gap-2">
-          <TextField label="Path inside the container" name="root" value={value} onChange={onChange} mono className="min-w-0 flex-1" />
-          <Button onClick={() => setBrowse(true)}>Browse</Button>
-        </div>
+        <Field label="Path inside the container" name="root">
+          {(p) => (
+            <div className="flex gap-2">
+              <input {...p} value={value} onChange={(e) => onChange(e.target.value)} className="w-input h-(--w-ctl) min-w-0 flex-1 px-3" />
+              <Button onClick={() => setBrowse(true)}>Browse</Button>
+            </div>
+          )}
+        </Field>
       )}
       <MountBrowser open={browse} onClose={() => setBrowse(false)} onPick={(p) => (onChange(p), setBrowse(false))} />
-    </div>
+    </>
+  )
+}
+
+const modeWord: Record<string, string> = { off: 'off', detect: 'watches', block: 'blocks' }
+
+/** What a security profile does, in a few words. */
+export function describeProfile(p: Profile): string {
+  const limits = p.rateLimits?.length ?? 0
+  return [
+    `Firewall ${modeWord[p.waf.mode] ?? p.waf.mode}`,
+    p.bots.mode !== 'off' ? `bots ${p.bots.mode === 'block' ? 'blocked' : 'watched'}` : '',
+    limits ? `${limits} rate limit${limits === 1 ? '' : 's'}` : '',
+    p.geo.mode !== 'off' ? 'country rule' : '',
+    p.autoBan ? 'bans repeat attackers' : '',
+  ].filter(Boolean).join(', ') + '.'
+}
+
+/** The security profile of a website: tiles that say what each one does, or a list when there are many. */
+export function ProfilePicker({ value, onChange, name = 'profileId' }: { value: string; onChange: (id: string) => void; name?: string }) {
+  const look = useLookups()
+  if (look.profiles.length > 7) return <SelectField label="Security profile" name={name} value={value} onChange={onChange} options={look.profileOptions('None')} />
+  const icon = (p: Profile) => (p.waf.mode === 'block' ? ShieldCheck : p.waf.mode === 'detect' ? Eye : SlidersHorizontal)
+  return (
+    <Choice label="Security profile" name={name} value={value} onChange={onChange} options={[
+      { value: '', icon: ShieldOff, title: 'None', text: 'No firewall, rate limits or bot rules.' },
+      ...look.profiles.map((p) => ({ value: p.id, icon: icon(p.data), title: p.name, text: describeProfile(p.data) })),
+    ]} />
   )
 }
 
@@ -494,24 +608,25 @@ function MountBrowser({ open, onClose, onPick }: { open: boolean; onClose: () =>
   const q = useQuery({ queryKey: ['mounts', path], queryFn: () => get<{ base: string; path: string; folders: { name: string }[]; files: number }>('/system/mounts' + qs({ path })), enabled: open })
   const full = q.data ? (q.data.path === '.' ? q.data.base : `${q.data.base}/${q.data.path}`) : ''
   return (
-    <Dialog open={open} onClose={onClose} title="Choose a mounted folder" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!q.data || q.data.path === '.'} onClick={() => onPick(full)}>Use this folder</Button></>}>
+    <Dialog open={open} onClose={onClose} icon={FolderTree} tone="teal" title="Choose a mounted folder" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!q.data || q.data.path === '.'} onClick={() => onPick(full)}>Use this folder</Button></>}>
       <Load q={q} rows={3}>
         {(d) => (
-          <div>
-            <div className="mb-2 flex items-center gap-2">
+          <div className="overflow-hidden rounded-card border border-line">
+            <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
               <IconButton icon={ArrowUp} label="Up" disabled={d.path === '.'} onClick={() => setPath(d.path.includes('/') ? d.path.slice(0, d.path.lastIndexOf('/')) : '.')} />
-              <Code>{full}</Code>
-              <span className="ml-auto text-[12px] text-muted">{d.files} files here</span>
+              <span className="font-data min-w-0 flex-1 truncate font-medium" title={full}>{full}</span>
+              <span className="shrink-0 text-[12.5px] text-muted tnum">{d.files} files here</span>
             </div>
             {d.folders.length === 0 ? (
-              <p className="py-6 text-center text-muted">{d.path === '.' ? 'Nothing is mounted below /mounts. Add a line under volumes in docker-compose.yaml, for example ./my-site:/mounts/my-site:ro, then start Wabby again.' : 'No subfolders.'}</p>
+              <p className="px-6 py-8 text-center text-muted">{d.path === '.' ? 'Nothing is mounted below /mounts. Add a line under volumes in docker-compose.yaml, for example ./my-site:/mounts/my-site:ro, then start Wabby again.' : 'No subfolders.'}</p>
             ) : (
-              <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-card border border-line">
+              <ul className="max-h-72 overflow-y-auto p-1.5">
                 {d.folders.map((f) => (
                   <li key={f.name}>
-                    <button type="button" className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-raised" onClick={() => setPath(d.path === '.' ? f.name : `${d.path}/${f.name}`)}>
-                      <Folder size={16} className="text-muted" aria-hidden />
-                      {f.name}
+                    <button type="button" className="flex w-full items-center gap-3 rounded-input px-2.5 py-2 text-left font-medium hover:bg-raised" onClick={() => setPath(d.path === '.' ? f.name : `${d.path}/${f.name}`)}>
+                      <Folder size={17} style={{ color: 'var(--tone-teal-ink)' }} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                      <ChevronRight size={15} className="text-muted" aria-hidden />
                     </button>
                   </li>
                 ))}
@@ -524,54 +639,58 @@ function MountBrowser({ open, onClose, onPick }: { open: boolean; onClose: () =>
   )
 }
 
+const actionTiles: Record<Route['action']['type'], { icon: LucideIcon; title: string; text: string }> = {
+  proxy: { icon: AppWindow, title: 'Reverse proxy', text: 'Pass it to an app.' },
+  static: { icon: FolderOpen, title: 'Serve files', text: 'Pages from a folder.' },
+  fastcgi: { icon: CodeXml, title: 'Run PHP', text: 'Through PHP-FPM.' },
+  redirect: { icon: CornerUpRight, title: 'Redirect', text: 'Send to another address.' },
+  fixed: { icon: MessageSquareText, title: 'Fixed answer', text: 'A status and a short text.' },
+  console: { icon: Settings2, title: 'Wabby console', text: 'Open this console here.' },
+  signin: { icon: UserRoundCheck, title: 'Sign-in page', text: "Wabby's own sign-in page." },
+}
+
 export function RouteFields({ value: r, onChange, index }: { value: Route; onChange: (r: Route) => void; index: number }) {
   const { isAdmin } = useAuth()
   const look = useLookups()
   const a = r.action
   const setAction = (patch: any) => onChange({ ...r, action: { ...a, [a.type]: { ...(a as any)[a.type], ...patch } } })
   const pre = `routes[${index}].`
+  const states = useServerStates()
+  const pool = a.type === 'proxy' ? look.pools.find((p) => p.id === a.proxy?.poolId) : undefined
+  const types = (['proxy', 'static', 'fastcgi', 'redirect', 'fixed', 'console', 'signin'] as const).filter((t) => (t === 'console' ? isAdmin || a.type === t : t === 'signin' ? a.type === t : true))
+  const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '')
+  const own = [
+    r.profileId ? look.profileName(r.profileId) : '', r.accessPolicyId === 'none' ? 'No sign-in' : r.accessPolicyId ? 'Own sign-in' : '',
+    r.match.methods?.length ? r.match.methods.join(', ') : '', r.maxBodyBytes ? `Uploads up to ${Math.round(r.maxBodyBytes / 1048576)} MB` : '',
+  ].filter(Boolean).join(' · ')
+  const headers = [
+    count(Object.keys(r.requestHeaders?.set ?? {}).length, 'request header'),
+    count(Object.keys(r.responseHeaders?.set ?? {}).length + (r.responseHeaders?.remove?.length ?? 0), 'response header'),
+  ].filter(Boolean).join(' · ')
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-[1fr_210px]">
         <TextField label="Path" name={pre + 'match.path'} value={r.match.path} onChange={(v) => onChange({ ...r, match: { ...r.match, path: v } })} mono hint={r.match.pathType === 'regex' ? 'A regular expression, matched against the whole path.' : undefined} />
         <SelectField label="Matches" value={r.match.pathType} onChange={(v) => onChange({ ...r, match: { ...r.match, pathType: v as any } })} options={[{ value: 'prefix', label: 'This path and below' }, { value: 'exact', label: 'Exactly this path' }, { value: 'regex', label: 'Regular expression' }]} />
       </div>
-      <SelectField
-        label="What happens"
-        value={a.type}
-        onChange={(v) => onChange({ ...r, action: blankRoute(v as any).action })}
-        options={[
-          { value: 'proxy', label: 'Pass to an upstream (reverse proxy)' }, { value: 'static', label: 'Serve files' }, { value: 'fastcgi', label: 'Run PHP (FastCGI)' },
-          { value: 'redirect', label: 'Redirect' }, { value: 'fixed', label: 'Answer with a fixed status' },
-          ...(isAdmin || a.type === 'console' ? [{ value: 'console', label: 'Open the Wabby console' }] : []),
-          ...(a.type === 'signin' ? [{ value: 'signin', label: 'Wabby\'s sign-in page' }] : []),
-        ]}
-      />
+      <Choice label="What happens" columns={3} value={a.type} onChange={(v) => onChange({ ...r, action: blankRoute(v).action })} options={types.map((t) => ({ value: t, ...actionTiles[t] }))} />
       {a.type === 'console' ? <Notice tone="info">Requests go to this console, so it can be opened at this website's address with HTTPS, which passkeys need. Only administrators can set this up.</Notice> : null}
       {a.type === 'proxy' && a.proxy ? (
         <>
-          <SelectField label="Upstream pool" name={pre + 'action.proxy.poolId'} value={a.proxy.poolId} onChange={(v) => setAction({ poolId: v })} options={look.poolOptions} hint={look.pools.length === 0 ? 'Create a pool under Upstreams first.' : undefined} />
-          <Toggle label="Remove the path prefix before passing on" hint={`A request for ${r.match.path.replace(/\/$/, '')}/users reaches the upstream as /users.`} checked={!!a.proxy.stripPrefix} onChange={(v) => setAction({ stripPrefix: v })} />
-          <details className="rounded-card border border-line">
-            <summary className="cursor-pointer px-3 py-2.5 font-medium">Advanced</summary>
-            <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-2">
-              <SelectField label="Host header sent to the upstream" value={a.proxy.hostPolicy || 'preserve'} onChange={(v) => setAction({ hostPolicy: v })} options={[{ value: 'preserve', label: "The visitor's host name" }, { value: 'upstream', label: "The upstream's own address" }, { value: 'custom', label: 'A fixed name' }]} />
-              {a.proxy.hostPolicy === 'custom' ? <TextField label="Fixed host name" value={a.proxy.customHost ?? ''} onChange={(v) => setAction({ customHost: v })} mono /> : <div />}
-              <NumberField label="Connect timeout" suffix="s" min={0} hint="0 uses the default (10 s)." value={a.proxy.connectTimeoutSec ?? 0} onChange={(v) => setAction({ connectTimeoutSec: v })} />
-              <NumberField label="Wait for the first byte" suffix="s" min={0} hint="0 uses the default (60 s)." value={a.proxy.responseHeaderTimeoutSec ?? 0} onChange={(v) => setAction({ responseHeaderTimeoutSec: v })} />
-              <NumberField label="Retries on another server" min={0} max={5} hint="Only for requests that are safe to repeat." value={a.proxy.retries ?? 0} onChange={(v) => setAction({ retries: v })} />
-            </div>
-          </details>
+          <div>
+            <SelectField label="Upstream pool" name={pre + 'action.proxy.poolId'} value={a.proxy.poolId} onChange={(v) => setAction({ poolId: v })} options={look.poolOptions} hint={look.pools.length === 0 ? 'Create a pool under Upstreams first.' : undefined} />
+            {pool ? <div className="mt-2.5 rounded-card border border-line px-4 py-3"><ServerList servers={states(pool)} /></div> : null}
+          </div>
+          <Toggle label="Remove the path prefix before passing on" hint={`A request for ${r.match.path.replace(/\/$/, '')}/users reaches the app as /users.`} checked={!!a.proxy.stripPrefix} onChange={(v) => setAction({ stripPrefix: v })} />
           <Toggle
             label="Cache answers"
-            hint="Wabby answers repeated requests itself instead of asking the upstream again. It follows what the upstream says in Cache-Control and never keeps answers that set cookies, are marked private, or belong to a signed-in request. Memory, disk and clearing are under Settings, Cache."
+            hint="Wabby answers repeated requests itself instead of asking the app again. It follows what the app says in Cache-Control and never keeps answers that set cookies, are marked private, or belong to a signed-in request. Memory, disk and clearing are under Settings, Cache."
             checked={!!a.proxy.cache}
             onChange={(v) => setAction({ cache: v ? { ttlSec: 0 } : null })}
           />
           {a.proxy.cache ? (
-            <NumberField label="Keep answers that say nothing about caching for" suffix="s" min={0} max={2592000} hint="0 keeps only what the upstream marks as cacheable. Use a value only for content that is the same for every visitor." value={a.proxy.cache.ttlSec} onChange={(v) => setAction({ cache: { ttlSec: v } })} className="ml-12 max-w-80" />
+            <NumberField label="Keep answers that say nothing about caching for" suffix="s" min={0} max={2592000} hint="Use a value only for content that is the same for every visitor. 0 keeps only what the app marks as cacheable." value={a.proxy.cache.ttlSec} onChange={(v) => setAction({ cache: { ttlSec: v } })} />
           ) : null}
-          <p className="text-[12px] text-muted">WebSocket, server-sent events and gRPC pass through without extra settings.</p>
         </>
       ) : null}
       {a.type === 'static' && a.static ? (
@@ -579,24 +698,13 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
           <RootField value={a.static.root} onChange={(v) => setAction({ root: v })} />
           <Toggle label="Single-page app" hint="Unknown paths get index.html, so the app's own router can handle them." checked={!!a.static.spa} onChange={(v) => setAction({ spa: v })} />
           <Toggle label="Compress text files" checked={!!a.static.compress} onChange={(v) => setAction({ compress: v })} />
-          <details className="rounded-card border border-line">
-            <summary className="cursor-pointer px-3 py-2.5 font-medium">Advanced</summary>
-            <div className="space-y-4 border-t border-line p-3">
-              <ListField label="Index files" value={a.static.index} onChange={(v) => setAction({ index: v })} rows={2} />
-              <TextField label="Page for “not found”" hint="A file in the folder, for example 404.html." value={a.static.errorDocument ?? ''} onChange={(v) => setAction({ errorDocument: v })} mono />
-              <TextField label="Cache-Control header" hint="For example public, max-age=3600. Empty lets browsers decide." value={a.static.cacheControl ?? ''} onChange={(v) => setAction({ cacheControl: v })} mono />
-              <Toggle label="Use ready-made .br and .gz files when present" checked={!!a.static.precompressed} onChange={(v) => setAction({ precompressed: v })} />
-              <Toggle label="Remove the path prefix when looking up files" checked={!!a.static.stripPrefix} onChange={(v) => setAction({ stripPrefix: v })} />
-            </div>
-          </details>
         </>
       ) : null}
       {a.type === 'fastcgi' && a.fastcgi ? (
         <>
-          <Notice tone="info">PHP runs in its own container (for example php:fpm). Both containers must see the same files.</Notice>
-          <TextField label="FastCGI address" name={pre + 'action.fastcgi.address'} hint="host:port, or unix:/path/to/socket" value={a.fastcgi.address} onChange={(v) => setAction({ address: v })} mono />
+          <TextField label="FastCGI address" name={pre + 'action.fastcgi.address'} hint="PHP runs in its own container, for example php:fpm. Write host:port, or unix:/path/to/socket." value={a.fastcgi.address} onChange={(v) => setAction({ address: v })} mono />
           <RootField label="The files, as Wabby sees them" value={a.fastcgi.root} onChange={(v) => setAction({ root: v })} />
-          <TextField label="The same folder, as the PHP container sees it" name={pre + 'action.fastcgi.scriptRoot'} value={a.fastcgi.scriptRoot} onChange={(v) => setAction({ scriptRoot: v })} mono />
+          <TextField label="The same folder, as the PHP container sees it" name={pre + 'action.fastcgi.scriptRoot'} hint="Both containers must see the same files." value={a.fastcgi.scriptRoot} onChange={(v) => setAction({ scriptRoot: v })} mono />
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label="Front controller" value={a.fastcgi.index ?? 'index.php'} onChange={(v) => setAction({ index: v })} mono />
             <NumberField label="Timeout" suffix="s" min={0} hint="0 uses the default (60 s)." value={a.fastcgi.timeoutSec ?? 0} onChange={(v) => setAction({ timeoutSec: v })} />
@@ -605,13 +713,13 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
       ) : null}
       {a.type === 'redirect' && a.redirect ? (
         <>
-          <TextField label="Send visitors to" name={pre + 'action.redirect.to'} value={a.redirect.to} onChange={(v) => setAction({ to: v })} placeholder="https://example.com/new" mono />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-[1fr_210px]">
+            <TextField label="Send visitors to" name={pre + 'action.redirect.to'} value={a.redirect.to} onChange={(v) => setAction({ to: v })} placeholder="https://example.com/new" mono />
             <SelectField label="Kind" value={String(a.redirect.code)} onChange={(v) => setAction({ code: Number(v) })} options={redirectCodes} />
-            <div className="space-y-3 pt-1">
-              <Toggle label="Keep the path" checked={!!a.redirect.preservePath} onChange={(v) => setAction({ preservePath: v })} />
-              <Toggle label="Keep the query string" checked={!!a.redirect.preserveQuery} onChange={(v) => setAction({ preserveQuery: v })} />
-            </div>
+          </div>
+          <div className="grid gap-x-10 gap-y-4 sm:grid-cols-2">
+            <Toggle label="Keep the path" checked={!!a.redirect.preservePath} onChange={(v) => setAction({ preservePath: v })} />
+            <Toggle label="Keep the query string" checked={!!a.redirect.preserveQuery} onChange={(v) => setAction({ preserveQuery: v })} />
           </div>
         </>
       ) : null}
@@ -624,21 +732,43 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
           <TextArea label="Body" value={a.fixed.body ?? ''} onChange={(v) => setAction({ body: v })} mono />
         </>
       ) : null}
-      <details className="rounded-card border border-line">
-        <summary className="cursor-pointer px-3 py-2.5 font-medium">Limits, protection and headers for this route</summary>
-        <div className="space-y-4 border-t border-line p-3">
-          <TextField label="Label (optional)" value={r.name ?? ''} onChange={(v) => onChange({ ...r, name: v })} />
-          <ListField label="Only these methods" hint="One per line, for example GET. Empty means all." value={r.match.methods} onChange={(v) => onChange({ ...r, match: { ...r.match, methods: v.map((m) => m.toUpperCase()) } })} rows={2} />
+      <div className="space-y-2.5">
+        {a.type === 'proxy' && a.proxy ? (
+          <Disclosure title="Connection to the app" hint="Host header, timeouts, retries">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField label="Host header sent to the upstream" value={a.proxy.hostPolicy || 'preserve'} onChange={(v) => setAction({ hostPolicy: v })} options={[{ value: 'preserve', label: "The visitor's host name" }, { value: 'upstream', label: "The upstream's own address" }, { value: 'custom', label: 'A fixed name' }]} />
+              {a.proxy.hostPolicy === 'custom' ? <TextField label="Fixed host name" value={a.proxy.customHost ?? ''} onChange={(v) => setAction({ customHost: v })} mono /> : <div className="hidden sm:block" />}
+              <NumberField label="Connect timeout" suffix="s" min={0} hint="0 uses the default (10 s)." value={a.proxy.connectTimeoutSec ?? 0} onChange={(v) => setAction({ connectTimeoutSec: v })} />
+              <NumberField label="Wait for the first byte" suffix="s" min={0} hint="0 uses the default (60 s)." value={a.proxy.responseHeaderTimeoutSec ?? 0} onChange={(v) => setAction({ responseHeaderTimeoutSec: v })} />
+              <NumberField label="Retries on another server" min={0} max={5} hint="Only for requests that are safe to repeat." value={a.proxy.retries ?? 0} onChange={(v) => setAction({ retries: v })} />
+            </div>
+            <p className="w-hint">WebSocket, server-sent events and gRPC pass through without extra settings.</p>
+          </Disclosure>
+        ) : null}
+        {a.type === 'static' && a.static ? (
+          <Disclosure title="File options" hint="Index files, not found page, browser cache">
+            <ListField label="Index files" value={a.static.index} onChange={(v) => setAction({ index: v })} rows={2} />
+            <TextField label="Page for “not found”" hint="A file in the folder, for example 404.html." value={a.static.errorDocument ?? ''} onChange={(v) => setAction({ errorDocument: v })} mono />
+            <TextField label="Cache-Control header" hint="For example public, max-age=3600. Empty lets browsers decide." value={a.static.cacheControl ?? ''} onChange={(v) => setAction({ cacheControl: v })} mono />
+            <Toggle label="Use ready-made .br and .gz files when present" checked={!!a.static.precompressed} onChange={(v) => setAction({ precompressed: v })} />
+            <Toggle label="Remove the path prefix when looking up files" checked={!!a.static.stripPrefix} onChange={(v) => setAction({ stripPrefix: v })} />
+          </Disclosure>
+        ) : null}
+        <Disclosure title="Limits and protection" hint={own || "Same as the website's"}>
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField label="Security profile" value={r.profileId ?? ''} onChange={(v) => onChange({ ...r, profileId: v })} options={look.profileOptions("Same as the website's")} />
             <SelectField label="Sign-in protection" value={r.accessPolicyId ?? ''} onChange={(v) => onChange({ ...r, accessPolicyId: v })} options={[...look.policyOptions("Same as the website's"), { value: 'none', label: 'None for this route' }]} />
+            <ListField label="Only these methods" hint="For example GET. Empty means all." value={r.match.methods} onChange={(v) => onChange({ ...r, match: { ...r.match, methods: v.map((m) => m.toUpperCase()) } })} rows={2} />
+            <NumberField label="Largest upload" suffix="MB" min={0} hint="0 uses the global limit." value={Math.round((r.maxBodyBytes ?? 0) / 1048576)} onChange={(v) => onChange({ ...r, maxBodyBytes: v * 1048576 })} />
           </div>
-          <NumberField label="Largest upload" suffix="MB" min={0} hint="0 uses the global limit." value={Math.round((r.maxBodyBytes ?? 0) / 1048576)} onChange={(v) => onChange({ ...r, maxBodyBytes: v * 1048576 })} className="max-w-48" />
+          <TextField label="Label (optional)" hint="Shown in the list of routes." value={r.name ?? ''} onChange={(v) => onChange({ ...r, name: v })} />
+        </Disclosure>
+        <Disclosure title="Headers" hint={headers || 'Unchanged'}>
           <KeyValueField label="Add or replace request headers (sent to the upstream)" keyLabel="Header" value={r.requestHeaders?.set} onChange={(v) => onChange({ ...r, requestHeaders: { ...(r.requestHeaders ?? {}), set: v } })} />
           <KeyValueField label="Add or replace response headers (sent to the visitor)" keyLabel="Header" value={r.responseHeaders?.set} onChange={(v) => onChange({ ...r, responseHeaders: { ...(r.responseHeaders ?? {}), set: v } })} />
           <ListField label="Remove response headers" value={r.responseHeaders?.remove} onChange={(v) => onChange({ ...r, responseHeaders: { ...(r.responseHeaders ?? {}), remove: v } })} rows={2} placeholder="X-Powered-By" />
-        </div>
-      </details>
+        </Disclosure>
+      </div>
     </div>
   )
 }
@@ -656,6 +786,25 @@ export const blankSite: Site = {
 
 type Entry = { name: string; type: 'file' | 'dir' | 'link'; size: number; modTime: string; editable: boolean }
 
+const fileKinds: [RegExp, LucideIcon, IconTone][] = [
+  [/\.(html?|php|xml|vue|svelte)$/i, CodeXml, 'orange'], [/\.(css|scss|less)$/i, Palette, 'blue'], [/\.(m?js|cjs|tsx?|jsx|json|map|wasm|ya?ml|toml)$/i, Braces, 'amber'],
+  [/\.(png|jpe?g|gif|webp|avif|svg|ico|bmp)$/i, FileImage, 'purple'], [/\.(woff2?|ttf|otf|eot)$/i, FileType, 'indigo'], [/\.(zip|gz|tgz|br|tar|7z|rar)$/i, FileArchive, 'green'],
+  [/\.(md|txt|pdf|docx?|csv|log)$/i, FileText, 'cyan'],
+]
+
+/** A quiet tile in the colour of a kind of thing. */
+function Tint({ icon: Icon, tone }: { icon: LucideIcon; tone: IconTone }) {
+  const ink = `var(--tone-${tone}-ink)`
+  return <span className="w-tile-icon" style={{ color: ink, background: `color-mix(in srgb, ${ink} 13%, transparent)` }}><Icon size={17} aria-hidden /></span>
+}
+
+function EntryIcon({ entry: e }: { entry: Entry }) {
+  if (e.type === 'dir') return <Tint icon={Folder} tone="teal" />
+  if (e.type === 'link') return <Tint icon={Link2} tone="amber" />
+  const kind = fileKinds.find(([re]) => re.test(e.name))
+  return <Tint icon={kind?.[1] ?? FileIcon} tone={kind?.[2] ?? 'slate'} />
+}
+
 export function FileManager({ siteId }: { siteId: string }) {
   const { canFiles } = useAuth()
   const qc = useQueryClient()
@@ -666,6 +815,7 @@ export function FileManager({ siteId }: { siteId: string }) {
   const [rename, setRename] = useState<{ from: string; to: string } | null>(null)
   const [mkdir, setMkdir] = useState<string | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const base = `/sites/${siteId}/files`
@@ -705,60 +855,82 @@ export function FileManager({ siteId }: { siteId: string }) {
   const crumbs = path === '.' ? [] : path.split('/')
   return (
     <div
-      onDragOver={(e) => canFiles && e.preventDefault()}
+      className="relative"
+      onDragOver={(e) => {
+        if (!canFiles) return
+        e.preventDefault()
+        if (e.dataTransfer.types.includes('Files')) setDragging(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
       onDrop={(e) => {
+        setDragging(false)
         if (!canFiles) return
         e.preventDefault()
         if (e.dataTransfer.files.length) doUpload(e.dataTransfer.files)
       }}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-        <nav aria-label="Folder" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-[13px]">
-          <button type="button" className="rounded px-1 hover:bg-raised" onClick={() => setPath('.')}>site</button>
+      {dragging ? (
+        <div className="pointer-events-none absolute inset-1.5 z-10 grid place-items-center rounded-card border-2 border-dashed border-primary-ink bg-surface/90">
+          <span className="flex items-center gap-3 text-[15px] font-semibold"><Upload size={20} className="text-primary-ink" aria-hidden />Drop to upload{path === '.' ? '' : ` to ${path}`}</span>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 pt-5 pb-4">
+        <Tint icon={FolderOpen} tone="teal" />
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="display text-[17px] leading-6 font-semibold">Live files</h2>
+          <p className="w-hint flex flex-wrap items-center gap-x-2">
+            {q.data ? <span>Version {q.data.release}</span> : null}
+            {q.data?.folder ? <><span aria-hidden>·</span><span title="The website's folder on the server, under the sites folder">sites/{q.data.folder}</span></> : null}
+          </p>
+        </div>
+        {canFiles ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
+            <input ref={folderInput} type="file" multiple hidden aria-label="Folder to upload" {...({ webkitdirectory: '' } as object)} onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
+            <Button small variant="ghost" icon={FilePlus2} onClick={() => setEdit({ path: join('new-file.html'), text: '', isNew: true })}>New file</Button>
+            <Button small variant="ghost" icon={FolderPlus} onClick={() => setMkdir('')}>New folder</Button>
+            <Button small icon={FolderUp} disabled={progress !== null} onClick={() => folderInput.current?.click()}>Upload folder</Button>
+            <Button small variant="primary" icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload files'}</Button>
+          </div>
+        ) : null}
+      </div>
+      <div className="h-0.5" aria-hidden>{progress !== null ? <div className="h-full bg-primary transition-[width]" style={{ width: `${progress}%` }} /> : null}</div>
+      {crumbs.length ? (
+        <nav aria-label="Folder" className="flex min-w-0 flex-wrap items-center gap-0.5 border-t border-line px-4 py-2.5 font-medium">
+          <button type="button" className="rounded-input px-1.5 py-1 text-primary-ink hover:bg-raised" onClick={() => setPath('.')}>site</button>
           {crumbs.map((c, i) => (
-            <span key={i} className="flex items-center gap-1">
-              <span className="text-muted">/</span>
-              <button type="button" className="rounded px-1 hover:bg-raised" onClick={() => setPath(crumbs.slice(0, i + 1).join('/'))}>{c}</button>
+            <span key={i} className="flex items-center gap-0.5">
+              <ChevronRight size={14} className="text-muted" aria-hidden />
+              <button type="button" aria-current={i === crumbs.length - 1 ? 'page' : undefined} className={cls('rounded-input px-1.5 py-1 hover:bg-raised', i < crumbs.length - 1 && 'text-primary-ink')} onClick={() => setPath(crumbs.slice(0, i + 1).join('/'))}>{c}</button>
             </span>
           ))}
         </nav>
-        {q.data ? <Badge tone="muted" icon={false}>Version {q.data.release}</Badge> : null}
-        {q.data?.folder ? <span className="font-mono text-[12px] text-muted" title="The website's folder on the server, under the sites folder">sites/{q.data.folder}</span> : null}
-        {canFiles ? (
-          <>
-            <input ref={input} type="file" multiple hidden onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
-            <input ref={folderInput} type="file" multiple hidden aria-label="Folder to upload" {...({ webkitdirectory: '' } as object)} onChange={(e) => e.target.files?.length && doUpload(e.target.files)} />
-            <Button small icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload files'}</Button>
-            <Button small icon={FolderUp} disabled={progress !== null} onClick={() => folderInput.current?.click()}>Upload folder</Button>
-            <Button small icon={FilePlus2} onClick={() => setEdit({ path: join('new-file.html'), text: '', isNew: true })}>New file</Button>
-            <Button small icon={FolderPlus} onClick={() => setMkdir('')}>New folder</Button>
-          </>
-        ) : null}
-      </div>
+      ) : null}
       <Load q={q}>
         {(d) => (
           <DataTable<Entry>
             rows={d.entries}
             rowKey={(e) => e.name}
             pageSize={50}
-            empty={<EmptyState icon={Folder} title="This folder is empty">{canFiles ? 'Drop files here, or use Upload.' : undefined}</EmptyState>}
+            empty={<EmptyState icon={Folder} title="This folder is empty">{canFiles ? 'Drop files here, or use Upload files.' : undefined}</EmptyState>}
             columns={[
               {
                 key: 'name', header: 'Name', sort: (e) => (e.type === 'dir' ? '0' : '1') + e.name.toLowerCase(),
                 cell: (e) => (
-                  <button type="button" className="flex items-center gap-2.5 text-left hover:underline" onClick={() => (e.type === 'dir' ? setPath(join(e.name)) : openFile(e))}>
-                    {e.type === 'dir' ? <Folder size={16} className="text-accent" aria-hidden /> : <FileIcon size={16} className="text-muted" aria-hidden />}
-                    <span className="font-mono text-[13px]">{e.name}</span>
+                  <button type="button" className="group flex items-center gap-3 text-left" onClick={() => (e.type === 'dir' ? setPath(join(e.name)) : openFile(e))}>
+                    <EntryIcon entry={e} />
+                    <span className="font-data font-medium break-all group-hover:underline">{e.name}</span>
                     {e.type === 'link' ? <Badge tone="warn">Link (not served)</Badge> : null}
                   </button>
                 ),
               },
-              { key: 'size', header: 'Size', align: 'right', sort: (e) => e.size, cell: (e) => (e.type === 'dir' ? '' : fmtBytes(e.size)), width: '110px' },
-              { key: 'mod', header: 'Changed', sort: (e) => e.modTime, cell: (e) => <span title={utc(e.modTime)}>{ago(e.modTime)}</span>, width: '150px', hideBelow: 'md' },
+              { key: 'size', header: 'Size', align: 'right', sort: (e) => e.size, cell: (e) => (e.type === 'dir' ? '' : <span className="whitespace-nowrap text-muted">{fmtBytes(e.size)}</span>), width: '110px' },
+              { key: 'mod', header: 'Changed', sort: (e) => e.modTime, cell: (e) => <span className="text-muted" title={utc(e.modTime)}>{ago(e.modTime)}</span>, width: '150px', hideBelow: 'md' },
               {
                 key: 'menu', header: '', align: 'right', width: '56px',
                 cell: (e) => (
                   <RowMenu
+                    label={`Actions for ${e.name}`}
                     items={[
                       { label: 'Edit', icon: Pencil, onClick: () => openFile(e), hidden: !e.editable || !canFiles },
                       { label: 'Download', icon: Download, onClick: () => window.open(`/api/v1${base}/content${qs({ path: join(e.name) })}`), hidden: e.type !== 'file' },
@@ -772,7 +944,10 @@ export function FileManager({ siteId }: { siteId: string }) {
           />
         )}
       </Load>
+      {canFiles && q.data?.entries.length ? <p className="w-hint border-t border-line px-5 py-3">Changes are live at once. Drop files here to upload them to this folder.</p> : null}
       <Dialog
+        icon={edit?.isNew ? FilePlus2 : FileText}
+        tone="teal"
         open={!!edit}
         onClose={() => setEdit(null)}
         width={900}
@@ -791,14 +966,14 @@ export function FileManager({ siteId }: { siteId: string }) {
           </div>
         ) : null}
       </Dialog>
-      <Dialog open={mkdir !== null} onClose={() => setMkdir(null)} title="New folder" width={420} footer={<><Button onClick={() => setMkdir(null)}>Cancel</Button><Button variant="primary" disabled={!mkdir} onClick={() => act.mutate(() => post(`${base}/mkdir`, { path: join(mkdir!) }), { onSuccess: () => setMkdir(null) })}>Create</Button></>}>
+      <Dialog icon={FolderPlus} tone="teal" open={mkdir !== null} onClose={() => setMkdir(null)} title="New folder" width={420} footer={<><Button onClick={() => setMkdir(null)}>Cancel</Button><Button variant="primary" disabled={!mkdir} onClick={() => act.mutate(() => post(`${base}/mkdir`, { path: join(mkdir!) }), { onSuccess: () => setMkdir(null) })}>Create</Button></>}>
         <TextField label="Name" value={mkdir ?? ''} onChange={setMkdir} mono autoFocus />
       </Dialog>
-      <Dialog open={!!rename} onClose={() => setRename(null)} title="Rename or move" width={480} footer={<><Button onClick={() => setRename(null)}>Cancel</Button><Button variant="primary" onClick={() => rename && act.mutate(() => post(`${base}/rename`, rename), { onSuccess: () => setRename(null) })}>Save</Button></>}>
+      <Dialog icon={Pencil} tone="teal" open={!!rename} onClose={() => setRename(null)} title="Rename or move" width={480} footer={<><Button onClick={() => setRename(null)}>Cancel</Button><Button variant="primary" onClick={() => rename && act.mutate(() => post(`${base}/rename`, rename), { onSuccess: () => setRename(null) })}>Save</Button></>}>
         {rename ? <TextField label="New path inside the site" value={rename.to} onChange={(v) => setRename({ ...rename, to: v })} mono autoFocus /> : null}
       </Dialog>
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title={remove?.type === 'dir' ? 'Delete folder?' : 'Delete file?'} name={remove ? join(remove.name) : ''} busy={act.isPending} onConfirm={() => remove && act.mutate(() => del(`${base}${qs({ path: join(remove.name) })}`), { onSuccess: () => setRemove(null) })}>
-        {remove?.type === 'dir' ? 'The folder and everything in it is removed from the live site at once.' : 'The file is removed from the live site at once.'} To be able to go back, create a release first.
+        {remove?.type === 'dir' ? 'The folder and everything in it is removed from the live site at once.' : 'The file is removed from the live site at once.'} To be able to go back, save a copy of the live site first.
       </ConfirmDialog>
     </div>
   )
@@ -810,14 +985,21 @@ type Release = { number: number; createdAt: string; author: string; note: string
 export function SiteFiles({ siteId }: { siteId: string }) {
   return (
     <>
-      <Card pad={false} className="mb-4"><FileManager siteId={siteId} /></Card>
-      <Card pad={false} title="Versions" icon={History}>
-        <p className="border-b border-line px-5 py-3 text-[13px] text-muted">Changes to the files above are live at once. A version is a complete copy of the site: upload a new one as a ZIP, or save a copy before a big change. Making a version live switches the whole site in one step, and you can go back the same way.</p>
+      <section className="overflow-hidden rounded-card border border-line bg-surface"><FileManager siteId={siteId} /></section>
+      <section className="mt-9">
+        <h2 className="display text-[18px] font-semibold">Versions</h2>
+        <Hint className="mb-4 max-w-[76ch]">Complete copies of the site that you can switch to and back from. Making a version live switches the whole site in one step. Save a copy before a big change, because edits to the files above are live at once.</Hint>
         <Releases siteId={siteId} />
-      </Card>
+      </section>
     </>
   )
 }
+
+const sources: Record<string, [string, LucideIcon, IconTone]> = {
+  zip: ['ZIP upload', FileArchive, 'green'], url: ['Download', Download, 'cyan'], copy: ['Saved copy', FilesIcon, 'blue'], git: ['Git', GitBranch, 'indigo'],
+  initial: ['Starter page', FileText, 'slate'], starter: ['Starter page', FileText, 'slate'],
+}
+const firstVersions = 8
 
 export function Releases({ siteId }: { siteId: string }) {
   const { canFiles } = useAuth()
@@ -827,6 +1009,7 @@ export function Releases({ siteId }: { siteId: string }) {
   const [note, setNote] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
   const [remove, setRemove] = useState<Release | null>(null)
+  const [all, setAll] = useState(false)
   const base = `/sites/${siteId}/releases`
   const q = useQuery({ queryKey: ['releases', siteId], queryFn: () => get<Release[]>(base) })
   const refresh = () => (qc.invalidateQueries({ queryKey: ['releases', siteId] }), qc.invalidateQueries({ queryKey: ['files', siteId] }))
@@ -847,40 +1030,47 @@ export function Releases({ siteId }: { siteId: string }) {
   }
   return (
     <div>
-      {canFiles ? (
-        <div className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          <TextField label="Note for the next version" value={note} onChange={setNote} placeholder="What changed" className="min-w-48 flex-1" />
-          <input ref={input} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && uploadZip(e.target.files[0])} />
-          <Button icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload a new version (ZIP)'}</Button>
-          <Button icon={Copy} onClick={() => act.mutate(() => post(base + qs({ copy: 1, note: note || 'Saved copy of the live site' })), { onSuccess: (r: any) => (toast(`Version ${r.number} saved. You can go back to it at any time.`), setNote('')) })}>Save a copy of the live site</Button>
-        </div>
-      ) : null}
-      <Load q={q}>
-        {(rows) => (
-          <DataTable<Release>
-            rows={rows}
-            rowKey={(r) => r.number}
-            empty={<EmptyState icon={Rocket} title="No versions yet" />}
-            columns={[
-              { key: 'n', header: 'Version', cell: (r) => <span className="flex items-center gap-2 font-medium tnum">#{r.number}{r.active ? <Badge tone="ok">Live</Badge> : null}</span>, width: '130px' },
-              { key: 'note', header: 'Note', cell: (r) => r.note || <span className="text-muted">—</span> },
-              { key: 'src', header: 'From', cell: (r) => ({ zip: 'ZIP upload', url: 'Download', copy: 'Saved copy', git: 'Git', initial: 'Starter page', starter: 'Starter page' } as Record<string, string>)[r.source] ?? r.source, hideBelow: 'md' },
-              { key: 'size', header: 'Size', align: 'right', cell: (r) => `${r.files} files · ${fmtBytes(r.size)}`, hideBelow: 'md' },
-              { key: 'when', header: 'Created', cell: (r) => <span title={utc(r.createdAt)}>{fmtDate(r.createdAt)} by {r.author}</span>, hideBelow: 'lg' },
-              {
-                key: 'act', header: '', align: 'right',
-                cell: (r) =>
-                  canFiles && !r.active ? (
-                    <span className="inline-flex gap-1.5">
-                      <Button small icon={Play} onClick={() => act.mutate(() => post(`${base}/${r.number}/activate`), { onSuccess: () => toast(`Version ${r.number} is live.`) })}>Make live</Button>
-                      <IconButton icon={Trash2} label={`Delete version ${r.number}`} onClick={() => setRemove(r)} />
-                    </span>
-                  ) : null,
-              },
-            ]}
-          />
-        )}
-      </Load>
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        {canFiles ? (
+          <div className="flex flex-wrap items-end gap-2.5 border-b border-line px-5 py-4">
+            <TextField label="Note for the next version" value={note} onChange={setNote} placeholder="What changed" className="min-w-48 flex-1 basis-56" />
+            <input ref={input} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && uploadZip(e.target.files[0])} />
+            <Button icon={Copy} onClick={() => act.mutate(() => post(base + qs({ copy: 1, note: note || 'Saved copy of the live site' })), { onSuccess: (r: any) => (toast(`Version ${r.number} saved. You can go back to it at any time.`), setNote('')) })}>Save a copy of the live site</Button>
+            <Button icon={Upload} busy={progress !== null} onClick={() => input.current?.click()}>{progress !== null ? `${progress}%` : 'Upload a new version (ZIP)'}</Button>
+          </div>
+        ) : null}
+        <Load q={q}>
+          {(rows) => rows.length === 0 ? <EmptyState icon={Rocket} title="No versions yet" /> : (
+            <>
+              <ul className="w-rows">
+                {(all ? rows : rows.slice(0, firstVersions)).map((r) => {
+                  const [from, icon, tone] = sources[r.source] ?? [r.source, FileX, 'slate']
+                  return (
+                    <li key={r.number} className="flex-wrap sm:flex-nowrap">
+                      <Tint icon={icon} tone={tone} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 font-semibold tnum">Version {r.number}</div>
+                        <div className="w-hint truncate" title={r.note}>{r.source === 'copy' && r.note ? r.note : [from, r.note].filter(Boolean).join(' · ')}</div>
+                      </div>
+                      <div className="w-hint hidden shrink-0 text-right tnum md:block">
+                        <div title={utc(r.createdAt)}>{fmtDate(r.createdAt)}, {r.author}</div>
+                        <div>{r.files} {r.files === 1 ? 'file' : 'files'} · {fmtBytes(r.size)}</div>
+                      </div>
+                      {r.active ? <span className={cls('flex shrink-0 justify-end', canFiles && 'sm:w-[146px]')}><Badge tone="ok">Live</Badge></span> : canFiles ? (
+                        <span className="flex shrink-0 justify-end gap-1.5 sm:w-[146px]">
+                          <Button small icon={Play} onClick={() => act.mutate(() => post(`${base}/${r.number}/activate`), { onSuccess: () => toast(`Version ${r.number} is live.`) })}>Make live</Button>
+                          <IconButton icon={Trash2} label={`Delete version ${r.number}`} onClick={() => setRemove(r)} />
+                        </span>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+              {rows.length > firstVersions ? <div className="border-t border-line p-2 text-center"><Button small variant="ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length} versions`}</Button></div> : null}
+            </>
+          )}
+        </Load>
+      </div>
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete version?" name={remove ? `Version ${remove.number}` : ''} busy={act.isPending} onConfirm={() => remove && act.mutate(() => del(`${base}/${remove.number}`), { onSuccess: () => setRemove(null) })}>
         Its files are deleted. The live site is not affected.
       </ConfirmDialog>
@@ -889,7 +1079,7 @@ export function Releases({ siteId }: { siteId: string }) {
 }
 
 export function SecretNote({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] text-muted">{children}</p>
+  return <p className="w-hint">{children}</p>
 }
 
 export { SecretField }

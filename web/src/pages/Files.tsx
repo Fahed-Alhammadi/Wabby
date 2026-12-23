@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, FolderX, Trash2 } from 'lucide-react'
+import { Folder, FolderOpen, FolderX, Trash2, Waypoints } from 'lucide-react'
 import { del, get } from '../api'
 import type { Res, Site } from '../api'
 import { useAuth, useList } from '../data'
-import { fmtBytes, fmtTime } from '../lib'
+import { fmtBytes, fmtDate } from '../lib'
 import { SiteFiles } from '../parts'
 import { GitDeploy } from '../gitDeploy'
-import { Card, ConfirmDialog, DataTable, EmptyState, IconButton, LinkButton, Load, PageHeader, Select, useToast } from '../ui'
+import { Card, ConfirmDialog, EmptyState, Hint, IconButton, LinkButton, Load, Notice, PageHeader, Select, useToast } from '../ui'
 
 type Leftover = { name: string; size: number; files: number; modified: string }
 
@@ -25,20 +25,26 @@ function LeftoverFolders() {
   })
   if (!q.data?.length) return null
   return (
-    <Card title="Folders without a website" icon={FolderX} pad={false} className="mt-4">
-      <p className="border-b border-line px-5 py-3 text-[13px] text-muted">These folders are in the sites folder but belong to no website, for example from a website deleted with its files kept. While one has a website's name, a new website with that name gets a number. Delete the ones you no longer need.</p>
-      <DataTable rows={q.data} rowKey={(r) => r.name} columns={[
-        { key: 'name', header: 'Folder', cell: (r) => <span className="font-mono">{r.name}</span> },
-        { key: 'files', header: 'Files', cell: (r) => r.files },
-        { key: 'size', header: 'Size', cell: (r) => fmtBytes(r.size) },
-        { key: 'modified', header: 'Changed', cell: (r) => fmtTime(r.modified), hideBelow: 'md' },
-        { key: 'actions', header: '', cell: (r) => canFiles ? <IconButton icon={Trash2} label={`Delete folder ${r.name}`} onClick={() => setRemove(r)} /> : null },
-      ]} />
+    <section className="mt-9">
+      <h2 className="display flex items-center gap-2 text-[18px] font-semibold"><FolderX size={18} style={{ color: 'var(--tone-amber-ink)' }} aria-hidden />Folders without a website</h2>
+      <Hint className="mb-4 max-w-[76ch]">Delete the ones you no longer need. They are in the sites folder but belong to no website, for example from a website deleted with its files kept. While one has a website's name, a new website with that name gets a number.</Hint>
+      <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface">
+        {q.data.map((r) => (
+          <li key={r.name}>
+            <span className="w-tile-icon"><Folder size={17} aria-hidden /></span>
+            <div className="min-w-0 flex-1">
+              <div className="font-data truncate font-semibold">{r.name}</div>
+              <div className="w-hint tnum">{r.files} {r.files === 1 ? 'file' : 'files'} · {fmtBytes(r.size)} · changed {fmtDate(r.modified)}</div>
+            </div>
+            {canFiles ? <IconButton icon={Trash2} label={`Delete folder ${r.name}`} onClick={() => setRemove(r)} /> : null}
+          </li>
+        ))}
+      </ul>
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} onConfirm={() => remove && rm.mutate(remove.name)} busy={rm.isPending} error={rm.error}
         title="Delete folder?" name={remove?.name}>
         {remove ? `Its ${remove.files} files (${fmtBytes(remove.size)}) are deleted. This cannot be undone.` : null}
       </ConfirmDialog>
-    </Card>
+    </section>
   )
 }
 
@@ -58,22 +64,18 @@ export default function Files() {
     <>
       <PageHeader
         title="Files"
-        description="The folder Wabby keeps for each website that serves files. Changes here are live at once; a version is a complete copy of the site you can switch to and back from."
-        actions={withFiles.length ? <Select label="Website" value={site?.id ?? ''} onChange={(v) => setParams({ site: v })} options={withFiles.map((s) => ({ value: s.id, label: s.name, hint: s.data.domains.join(", "), keywords: s.data.domains.join(" ") }))} /> : undefined}
+        description={site ? <>What <span className="font-data text-ink">{site.data.domains.join(', ')}</span> serves, with its versions and Git deploy.</> : 'The folder Wabby keeps for each website that serves files.'}
+        actions={site ? <>
+          <LinkButton to={`/sites/${site.id}#routes`} icon={Waypoints}>Routes</LinkButton>
+          <Select label="Website" value={site.id} onChange={(v) => setParams({ site: v })} options={withFiles.map((s) => ({ value: s.id, label: s.name, hint: s.data.domains.join(", "), keywords: s.data.domains.join(" ") }))} className="min-w-48" />
+        </> : undefined}
       />
       <Load q={sites}>
         {(rows) => withFiles.length === 0 ? (
           <Card><EmptyState icon={FolderOpen} title={rows.length ? 'No website serves files' : 'No websites yet'} action={canWrite && <LinkButton to="/sites/new" variant="primary">New website</LinkButton>}>{rows.length ? 'Your websites pass their requests to an app, so they have no files here. Create a website that serves files, or add a “Serve files” route to one.' : 'Files belong to a website. Create one first.'}</EmptyState></Card>
         ) : site ? (
           <>
-            <div className="mb-4 flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-5 py-4">
-              <FolderOpen size={20} className="text-primary-ink"/>
-              <div className="min-w-0 flex-1"><b>{site.name}</b><div className="text-[13px] break-all text-muted">{site.data.domains.join(', ')}</div></div>
-              <Link className="font-medium text-primary-ink" to={`/sites/${site.id}#routes`}>Routes</Link>
-            </div>
-            {!servesFiles(site) ? (
-              <p className="mb-3 text-[13px] text-muted">No route of <Link className="text-primary-ink hover:underline" to={`/sites/${site.id}#routes`}>{site.name}</Link> serves this folder at the moment, so these files are not visible to visitors.</p>
-            ) : null}
+            {!servesFiles(site) ? <div className="mb-5"><Notice tone="warn" title="Visitors do not see these files">No route of {site.name} serves this folder at the moment.</Notice></div> : null}
             <SiteFiles key={site.id} siteId={site.id} />
             <GitDeploy key={site.id + site.version} site={site} />
           </>

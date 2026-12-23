@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -44,7 +46,7 @@ export function Chart({ option, height = 240, summary, empty }: { option: (p: Pa
     }
   }, [])
   useEffect(() => {
-    // The charts use the typeface of the page.
+    // The charts use the typeface of the page, also after the look changes or the font arrives late.
     const draw = () => {
       const o = option(palette()) as { series?: { name?: string; itemStyle?: { color?: string } }[] }
       const names = (o.series ?? []).filter((s) => s.name).map((s) => ({ name: s.name!, color: s.itemStyle?.color ?? hues.muted }))
@@ -56,7 +58,11 @@ export function Chart({ option, height = 240, summary, empty }: { option: (p: Pa
     draw()
     const mo = new MutationObserver(draw)
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => mo.disconnect()
+    document.fonts?.addEventListener('loadingdone', draw)
+    return () => {
+      mo.disconnect()
+      document.fonts?.removeEventListener('loadingdone', draw)
+    }
   }, [option])
   const toggle = (name: string) => {
     chart.current?.dispatchAction({ type: 'legendToggleSelect', name })
@@ -74,7 +80,7 @@ export function Chart({ option, height = 240, summary, empty }: { option: (p: Pa
             const on = !off.includes(k.name)
             return (
               <li key={k.name}>
-                <button type="button" aria-pressed={on} title={on ? `Hide ${k.name}` : `Show ${k.name}`} onClick={() => toggle(k.name)} className={cls('inline-flex min-h-6 items-center gap-1.5 rounded text-[12px] text-muted hover:text-ink', !on && 'line-through opacity-50')}>
+                <button type="button" aria-pressed={on} title={on ? `Hide ${k.name}` : `Show ${k.name}`} onClick={() => toggle(k.name)} className={cls('inline-flex min-h-6 items-center gap-1.5 rounded text-[12.5px] text-muted hover:text-ink', !on && 'line-through opacity-50')}>
                   <span aria-hidden className="h-[9px] w-[9px] rounded-[3px]" style={{ background: on ? k.color : 'var(--w-line)' }} />
                   {k.name}
                 </button>
@@ -116,7 +122,7 @@ function tooltip(p: Pal, fmt: (n: number) => string, total?: string) {
     borderWidth: 1,
     padding: [10, 12],
     extraCssText: 'border-radius:12px;box-shadow:0 18px 48px -12px rgb(4 8 18 / 0.45);',
-    textStyle: { color: p.ink, fontSize: 12 },
+    textStyle: { color: p.ink, fontSize: 12.5, fontFamily: getComputedStyle(document.body).fontFamily },
     axisPointer: { type: 'line', lineStyle: { color: p.muted, opacity: 0.5, type: 'dashed' } },
     formatter: (items: any) => {
       const rows = (Array.isArray(items) ? items : [items]) as { axisValueLabel: string; seriesName: string; value: number; color: any }[]
@@ -135,10 +141,13 @@ function base(p: Pal, series: Point[], step: number, fmt: (n: number) => string,
     animationDurationUpdate: 200,
     grid: { left: 4, right: 26, top: 12, bottom: 2, containLabel: true }, // room on the right for half of the last time
     tooltip: tooltip(p, fmt, total),
-    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 11, hideOverlap: true, margin: 12, alignMinLabel: 'left', alignMaxLabel: 'right' } },
-    yAxis: { type: 'value', minInterval: 1, splitNumber: 4, splitLine: { lineStyle: { color: p.line, type: [3, 4], opacity: 0.9 } }, axisLabel: { color: p.muted, fontSize: 11, formatter: (v: number) => fmt(v) } },
+    xAxis: { type: 'category', data: series.map((s) => timeLabel(s.ts, step)), boundaryGap: false, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.muted, fontSize: 12, hideOverlap: true, margin: 12, alignMinLabel: 'left', alignMaxLabel: 'right' } },
+    yAxis: { type: 'value', minInterval: 1, splitNumber: 4, splitLine: { lineStyle: { color: p.line, type: [3, 4], opacity: 0.9 } }, axisLabel: { color: p.muted, fontSize: 12, formatter: (v: number) => fmt(v) } },
   }
 }
+
+// Bars stand between the ticks, so their first and last time are centred below them.
+const bars = (x: unknown) => ({ ...(x as object), boundaryGap: true, axisLabel: { ...(x as { axisLabel: object }).axisLabel, alignMinLabel: 'center', alignMaxLabel: 'center' } })
 
 // A line with a soft fill that fades out below it.
 const area = (color: string, strong = false) => ({
@@ -187,7 +196,7 @@ export function StatusChart({ series, step, height }: { series: Point[]; step: n
   const option = useMemo(() => (p: Pal) => {
     const b = base(p, series, step, fmtCompact, 'All')
     const col = (name: string, key: string, color: string, last = false) => bar(name, series.map((s) => s[key]), color, last)
-    return { ...b, xAxis: { ...(b.xAxis as object), boundaryGap: true }, series: [col('2xx', 's2', p.ok), col('3xx', 's3', p.accent), col('4xx', 's4', p.warn), col('5xx', 's5', p.bad, true)] }
+    return { ...b, xAxis: bars(b.xAxis), series: [col('2xx', 's2', p.ok), col('3xx', 's3', p.accent), col('4xx', 's4', p.warn), col('5xx', 's5', p.bad, true)] }
   }, [series, step])
   return <Chart height={height} empty={nothing(series, ['s2', 's3', 's4', 's5'])} summary="Responses per status class over time." option={option} />
 }
@@ -197,7 +206,7 @@ export function SecurityChart({ series, step, height }: { series: Point[]; step:
   const detected = series.reduce((a, s) => a + s.detected, 0)
   const option = useMemo(() => (p: Pal) => {
     const b = base(p, series, step, fmtCompact, 'All')
-    return { ...b, xAxis: { ...(b.xAxis as object), boundaryGap: true }, series: [bar('Blocked', series.map((s) => s.blocked), p.bad, false), bar('Detected only', series.map((s) => s.detected), p.warn, true)] }
+    return { ...b, xAxis: bars(b.xAxis), series: [bar('Blocked', series.map((s) => s.blocked), p.bad, false), bar('Detected only', series.map((s) => s.detected), p.warn, true)] }
   }, [series, step])
   return <Chart height={height} empty={nothing(series, ['blocked', 'detected'], 'Nothing was blocked or flagged in this period.')} summary={`Security events over time: ${blocked} blocked, ${detected} detected only.`} option={option} />
 }
@@ -230,7 +239,7 @@ export function Donut({ parts, size = 148, center, label = 'Total', format = fmt
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="display text-[22px] leading-6 font-semibold tnum">{center ?? format(total)}</span>
-          <span className="text-[11px] text-muted">{label}</span>
+          <span className="text-[12px] text-muted">{label}</span>
         </div>
       </div>
       {legend ? (
@@ -294,5 +303,39 @@ export function ShareBar({ parts, format = fmtNum }: { parts: Part[]; format?: (
         ))}
       </ul>
     </figure>
+  )
+}
+
+export type RankItem = { key: string; count: number; label: ReactNode; sub?: ReactNode; lead?: ReactNode; to?: string; title?: string }
+
+/** A "top" list. The share is drawn behind the row, so the name and its figure stay on one line. */
+export function Ranking({ items, total, shown = 6, color = 'primary', format = fmtNum, empty = 'No data in this period.' }: { items: RankItem[]; total?: number; shown?: number; color?: Hue; format?: (n: number) => string; empty?: string }) {
+  const [all, setAll] = useState(false)
+  if (!items.length) return <p className="py-6 text-center text-muted">{empty}</p>
+  const max = Math.max(...items.map((i) => i.count), 1)
+  const row = 'flex items-center gap-3 rounded-input pr-1.5'
+  return (
+    <>
+      <ul className="-mx-1 space-y-1">
+        {(all ? items : items.slice(0, shown)).map((it) => {
+          const inner = (
+            <>
+              <span className="relative flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5">
+                <span aria-hidden className="absolute inset-y-0 left-0 rounded-input" style={{ width: `${Math.max(1.5, (it.count / max) * 100)}%`, background: `color-mix(in srgb, ${hues[color]} 15%, transparent)` }} />
+                {it.lead ? <span className="relative flex shrink-0">{it.lead}</span> : null}
+                <span className="relative min-w-0 flex-1" title={it.title ?? it.key}>
+                  <span className="block truncate font-medium">{it.label}</span>
+                  {it.sub ? <span className="block truncate text-[12px] leading-4 text-muted">{it.sub}</span> : null}
+                </span>
+              </span>
+              <span className="min-w-8 text-right font-medium tnum">{format(it.count)}</span>
+              {total ? <span className="w-9 shrink-0 text-right text-[12.5px] text-muted tnum">{Math.round((it.count / total) * 100)}%</span> : null}
+            </>
+          )
+          return <li key={it.key}>{it.to ? <Link to={it.to} className={cls(row, 'transition-colors duration-150 hover:bg-raised')}>{inner}</Link> : <div className={row}>{inner}</div>}</li>
+        })}
+      </ul>
+      {items.length > shown ? <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="mt-2.5 rounded px-1.5 text-[13px] font-medium text-primary-ink hover:underline">{all ? 'Show fewer' : `Show all ${items.length}`}</button> : null}
+    </>
   )
 }

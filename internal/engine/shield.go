@@ -831,7 +831,31 @@ func (e *Engine) connDropped(ip netip.Addr) {
 }
 
 func (e *Engine) controlExtra(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/bans", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, e.bans.list()) })
+	mux.HandleFunc("GET /v1/bans", func(w http.ResponseWriter, r *http.Request) {
+		bans := e.bans.list()
+		for i := range bans {
+			// Looked up now and not kept: a newer country database counts at once.
+			if p, err := parseBan(bans[i].IP); err == nil {
+				bans[i].Country = e.geo.country(p.Addr())
+			}
+		}
+		writeJSON(w, 200, bans)
+	})
+	mux.HandleFunc("POST /v1/countries", func(w http.ResponseWriter, r *http.Request) {
+		var ips []string
+		if !readBody(w, r, &ips) {
+			return
+		}
+		out := map[string]string{}
+		for _, s := range ips[:min(len(ips), 1000)] {
+			if ip, err := netip.ParseAddr(s); err == nil {
+				if code := e.geo.country(ip); code != "" {
+					out[s] = code
+				}
+			}
+		}
+		writeJSON(w, 200, out)
+	})
 	mux.HandleFunc("POST /v1/cache/purge", func(w http.ResponseWriter, r *http.Request) {
 		var p control.CachePurge
 		if !readBody(w, r, &p) {

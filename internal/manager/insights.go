@@ -590,6 +590,18 @@ func (m *Manager) insightRoutes() {
 			}
 			return out
 		}
+		// The addresses come with the country of their latest event, for the flag beside them.
+		clients := []map[string]any{}
+		if rows, err := m.insights.QueryContext(rctx, "SELECT client_ip, COUNT(*) AS n, country, MAX(id) FROM events WHERE "+where+" AND client_ip <> '' GROUP BY client_ip ORDER BY n DESC LIMIT 15", args...); err == nil {
+			for rows.Next() {
+				var ip, country string
+				var n int
+				var latest int64
+				rows.Scan(&ip, &n, &country, &latest)
+				clients = append(clients, map[string]any{"key": ip, "count": n, "country": country})
+			}
+			rows.Close()
+		}
 		step := int64(3600)
 		if hours <= 6 {
 			step = 300
@@ -619,7 +631,7 @@ func (m *Manager) insightRoutes() {
 		var total int
 		m.insights.QueryRowContext(rctx, "SELECT COUNT(*) FROM events WHERE "+where, args...).Scan(&total)
 		return c.ok(map[string]any{"hours": hours, "total": total, "step": step, "series": series, "types": group("type", 10),
-			"rules": group("rule_id", 15), "clients": group("client_ip", 15), "countries": group("country", 20), "paths": group("path", 15)})
+			"rules": group("rule_id", 15), "clients": clients, "countries": group("country", 20), "paths": group("path", 15)})
 	})
 }
 

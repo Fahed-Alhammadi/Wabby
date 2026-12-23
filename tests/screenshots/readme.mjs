@@ -13,10 +13,10 @@ const draw = async (html, file) => {
   await page.locator('#c').screenshot({ path: root + 'docs/assets/' + file, omitBackground: true })
 }
 await draw(`<style>
-@font-face{font-family:Inter;src:url(${url('Website/assets/inter-latin.woff2')});font-weight:100 900}
-#c{position:relative;width:1280px;height:560px;background:#101216;border-radius:22px;overflow:hidden;font-family:Inter;color:#f4f5f7;-webkit-font-smoothing:antialiased}
+@font-face{font-family:Jakarta;src:url(${url('Website/assets/plus-jakarta-sans-latin.woff2')});font-weight:200 800}
+#c{position:relative;width:1280px;height:560px;background:#0b111e;border-radius:22px;overflow:hidden;font-family:Jakarta;color:#f2f5fc;-webkit-font-smoothing:antialiased}
 svg{position:absolute;inset:0}.b{position:absolute;left:64px;top:52px;display:flex;align-items:center;gap:14px;font-weight:700;font-size:27px;letter-spacing:-.01em}
-.v{position:absolute;left:204px;top:158px;display:grid;gap:22px}.v div{height:82px}.v strong{font-size:58px;line-height:62px;letter-spacing:-.035em}.v p{font-size:16.5px;color:#adb4bf;margin-top:1px}
+.v{position:absolute;left:204px;top:158px;display:grid;gap:22px}.v div{height:82px}.v strong{font-size:58px;line-height:62px;letter-spacing:-.035em}.v p{font-size:16.5px;color:#a5b2ca;margin-top:1px}
 .s{position:absolute;left:712px;top:92px;width:900px;border-radius:14px;border:1px solid #30343d;box-shadow:0 30px 80px -20px #000;display:block}</style>
 <div id="c"><svg viewBox="0 0 1280 560" fill="none" stroke-width="3" stroke-linecap="round"><path d="M-10 293H60C125 293 110 189 182 189" stroke="#6ea8ff"/><path d="M-10 293H182" stroke="#b49bff"/><path d="M-10 293H60C125 293 110 397 182 397" stroke="#4ade80"/><path d="M-10 293H62" stroke="#f4f5f7"/><circle cx="182" cy="189" r="5" fill="#6ea8ff"/><circle cx="182" cy="293" r="5" fill="#b49bff"/><circle cx="182" cy="397" r="5" fill="#4ade80"/></svg>
 <div class="b"><img src="${url('Website/favicon.svg')}" width="46">Wabby</div>
@@ -24,6 +24,6 @@ svg{position:absolute;inset:0}.b{position:absolute;left:64px;top:52px;display:fl
 <img class="s" src="${url('screenshots/web/01-dashboard.png')}"></div>`, 'header.png')
 // The screenshots are 1440 wide in CSS pixels; the menu takes the first 248. height: how much is worth showing.
 for (const [shot, file, height] of [['02-websites', 'serve', 430], ['07-upstreams', 'route', 320], ['37-who-can-open-what', 'protect', 600], ['11-security-events', 'watch', 480]]) {
-  await draw(`<div id="c" style="width:1192px;height:${height}px;overflow:hidden;border-radius:14px;background:#101216;position:relative"><img src="${url(`screenshots/web/${shot}.png`)}" style="position:absolute;width:1440px;left:-248px;top:-50px"></div>`, file + '.png')
+  await draw(`<div id="c" style="width:1192px;height:${height}px;overflow:hidden;border-radius:14px;background:#0b111e;position:relative"><img src="${url(`screenshots/web/${shot}.png`)}" style="position:absolute;width:1440px;left:-248px;top:-50px"></div>`, file + '.png')
 }
 await browser.close()

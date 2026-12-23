@@ -410,21 +410,37 @@ func TestFastCGI(t *testing.T) {
 	}
 }
 
-func TestGeoIP(t *testing.T) {
-	te := newTestEngine(t)
-	up := echoUpstream(t)
+// writeCountryDB writes a small country database: address range to two-letter code.
+func writeCountryDB(t testing.TB, path string, countries map[string]string) {
+	t.Helper()
 	tree, err := mmdbwriter.New(mmdbwriter.Options{DatabaseType: "GeoLite2-Country", RecordSize: 24, IncludeReservedNetworks: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, network, _ := net.ParseCIDR("127.0.0.0/8")
-	tree.Insert(network, mmdbtype.Map{"country": mmdbtype.Map{"iso_code": mmdbtype.String("ZZ")}})
-	dbPath := filepath.Join(te.dir, "ctl", "geoip.mmdb")
-	f, _ := os.Create(dbPath)
+	for cidr, code := range countries {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tree.Insert(network, mmdbtype.Map{"country": mmdbtype.Map{"iso_code": mmdbtype.String(code)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
 	if _, err := tree.WriteTo(f); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+}
+
+func TestGeoIP(t *testing.T) {
+	te := newTestEngine(t)
+	up := echoUpstream(t)
+	dbPath := filepath.Join(te.dir, "ctl", "geoip.mmdb")
+	writeCountryDB(t, dbPath, map[string]string{"127.0.0.0/8": "ZZ"})
 
 	mk := func(mode string, countries ...string) *config.Snapshot {
 		p := profile("std", "off")

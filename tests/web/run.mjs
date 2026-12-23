@@ -198,10 +198,10 @@ step('a website covered by an existing wildcard certificate uses it', async () =
   await page.getByLabel('Name').fill('Wiki')
   await page.getByLabel('Domains').fill('wiki.home.test')
   await next.click() // HTTPS
-  await page.getByRole('radio', { name: 'HTTPS', exact: true }).click()
+  check(await page.getByRole('radio', { name: /^Existing certificate/ }).isChecked(), 'the wizard does not start with the certificate that covers the name')
   // The wizard chooses the certificate that is already there and asks for nothing more.
   await page.getByText(/Wabby will use the certificate \*\.home\.test/).waitFor()
-  check(!(await page.getByRole('combobox', {name: 'Domain verification'}).count()), 'the wizard still asks how to request a certificate')
+  check(!(await page.getByRole('group', { name: 'Domain verification' }).count()), 'the wizard still asks how to request a certificate')
   await page.getByRole('button', { name: 'Review website' }).click()
   await page.getByText('Existing certificate').first().waitFor()
   await page.getByRole('button', { name: 'Save as draft' }).click()
@@ -348,7 +348,7 @@ step('a website has file tabs, a reverse proxy does not', async () => {
   await page.getByRole('button', { name: 'Save as draft' }).click()
   await page.getByRole('heading', { name: /Notes app/ }).waitFor()
   await page.getByRole('tab', { name: 'Configuration' }).click()
-  await page.getByRole('radio', { name: /Routes/ }).waitFor()
+  await page.getByRole('tab', { name: 'Routes' }).waitFor()
   for (const name of ['Files', 'Versions']) {
     check(!(await page.getByRole('tab', { name }).count()), `a reverse proxy shows the ${name} tab`)
   }
@@ -471,7 +471,7 @@ step('IP lists: a typed list is made, found by address and used by an IP rule', 
 step('custom rules: a rule on a profile is tried on a request and saved', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/security/rules'); dispatchEvent(new PopStateEvent('popstate')) })
   await page.getByRole('heading', { name: 'Custom rules' }).first().waitFor()
-  const card = page.locator('section, div').filter({ has: page.getByRole('button', { name: 'Save to draft' }) }).filter({ has: page.getByRole('button', { name: 'Add a rule' }) }).last()
+  const card = page.getByRole('main')
   await card.getByRole('button', { name: 'Add a rule' }).click()
   await card.getByLabel('Name', { exact: true }).fill('No admin area')
   await card.getByLabel('Condition 1: value').fill('/admin')
@@ -618,7 +618,7 @@ step('Insights: the small graphs and the legend never cover text, at any width',
         const tiles = await page.locator('#main .rounded-card').first().innerText().catch(() => '?')
         throw new Error(`at ${width} px the sample figures did not show (sample: ${sample}; first tile: ${tiles.replace(/\n/g, ' | ')})`)
       })
-      await page.getByText('no earlier data to compare').first().waitFor()
+      await page.getByText('Nothing to compare yet').first().waitFor()
       await page.getByRole('button', { name: 'Requests', exact: true, pressed: true }).first().waitFor()
       await page.waitForTimeout(500)
       const found = await page.evaluate(() => {
@@ -720,8 +720,9 @@ step('Insights: the small graphs and the legend never cover text, at any width',
 
 step('security profile: app answers are hidden and checked', async () => {
   await page.evaluate(() => { history.pushState({}, '', '/security/policies'); dispatchEvent(new PopStateEvent('popstate')) })
-  await page.getByRole('cell', { name: 'Balanced', exact: true }).click()
+  await page.getByRole('cell', { name: /^Balanced/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit security profile' })
+  await dialog.getByRole('tab', { name: 'App answers' }).click()
   await dialog.getByRole('switch', { name: 'Hide the server software' }).click()
   await dialog.getByRole('switch', { name: 'Hide app error pages' }).click()
   await dialog.getByRole('radiogroup', { name: 'Check answers for data leaks' }).getByRole('radio', { name: 'Block' }).click()
@@ -766,8 +767,7 @@ step('passkeys at an IP address: the console gets a secure address of its own', 
   await dialog.getByText('Write a full name such as wabby.example.com').waitFor()
   check(await dialog.getByRole('button', { name: 'Create the website' }).isDisabled(), 'an IP address can be used as the name')
   await dialog.getByLabel('Name').fill('https://Console.Example.test/')
-  await dialog.getByRole('combobox', { name: 'Certificate source' }).click()
-  await page.getByRole('option', { name: /Internal CA/ }).click()
+  await dialog.getByRole('group', { name: 'Certificate source' }).getByText('Internal CA', { exact: true }).click()
   await dialog.getByRole('button', { name: 'Create the website' }).click()
   await dialog.getByText('In the draft, not published yet').waitFor()
   await dialog.getByText('https://console.example.test').first().waitFor()
@@ -839,8 +839,7 @@ step('two-factor can be required: others see only the setup until they have done
   // The rule needs codes on the own account first.
   await go(page, '/settings/general')
   const choose = async (name) => {
-    await page.getByRole('combobox', { name: 'Require two-factor sign-in' }).click()
-    await page.getByRole('option', { name, exact: true }).click()
+    await page.getByRole('group', { name: 'Require two-factor sign-in' }).getByText(name, { exact: true }).click()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
   }
   await choose('Administrators')
@@ -918,7 +917,7 @@ step('the sign-in page: an administrator sets it up, a visitor joins and opens a
   await address.fill('login.localhost')
   await page.getByText('This name leads to your server').waitFor()
   // No public certificate exists for such a name, so the built-in authority is the start.
-  check(/Internal CA/.test(await page.getByRole('combobox', { name: 'Certificate source' }).innerText()), 'the certificate source for a private name')
+  check(await page.getByRole('radio', { name: /^Internal CA/ }).isChecked(), 'the certificate source for a private name')
   await page.getByLabel(/^Album/).check()
   if (shots) await page.screenshot({ path: `${shots}/hub-start.png`, fullPage: true })
   await page.getByRole('button', { name: 'Set up and publish' }).click()

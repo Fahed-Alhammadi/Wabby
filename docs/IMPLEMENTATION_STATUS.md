@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.4.0. Last checked: 22 December 2026.
+Version 1.5.0. Last checked: 23 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -17,7 +17,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.4.0; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0; CI runs them again before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -52,9 +52,11 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Control socket | tested | `TestControlSocket` |
 | Access log, statistics | tested | `TestLogsAndStats` |
 | Firewall (Coraza, OWASP Core Rule Set) | tested | `TestWAF`; manual run: SQL injection, XSS, path traversal and command injection each answered 403 |
+| Firewall limits: filler cannot hide an attack, long normal requests pass, hidden upload names are refused, exclusions match the address as sent | tested; no real calendar client | `TestFillerDoesNotHideAnAttack`, `TestLongButNormalRequestsPass`, `TestHiddenUploadNamesAreRefused`, `TestExclusionMatchesTheAddressAsSent`, `TestUploadOfManyFilesPasses` |
 | App answers: hide server headers, hide app error pages, check answers for leaks (monitor or block) | **works** (confirmed with real apps by the author on his server, 15 December 2026) | `TestResponseShield` (SQL errors, gzip, directory listing, large answers, streams, partial answers), `TestAppAnswerSettings`, browser test "security profile: app answers are hidden and checked"; upgrades, SSE and a 20 MB upload with the guard on |
 | Rate limits, connection limits, automatic bans | tested | `TestRateLimitAndAutoBan`, `TestPerClientConcurrency`, `TestTokenLimiterIsBounded` |
 | Automatic bans: an IPv6 ban covers the /64, wrong passwords on a protected website count, longer bans for repeat offenders (up to 30 days, kept across restarts) | tested; not seen with a real IPv6 visitor | `TestBanCoversTheIPv6Range`, `TestOldBanFileLoads`, `TestWrongPasswordsLeadToABan`, `TestRightPasswordInParallelIsNeverPunished`, `TestOneBurstIsOneBan`, `TestRepeatedBansGetLonger`, `TestBanHistorySurvivesARestart`. Update from the published 1.1.3 image on the same volume, 22 December 2026: an old ban became a range, the existing profile kept its settings. |
+| Country and flag beside banned addresses, blocked addresses and the clients on Insights | tested with a made-up country database | `TestBansNameTheirCountry`; seen in the console with sample traffic |
 | IP lists: typed in, downloaded (HTTPS, public addresses only, review of big changes), kept by the engine across restarts, looked up by address | tested; the presets were downloaded from their real addresses on 18 December 2026 (Cloudflare through the console), not run for days | `TestIPListTypedInAndUsedByARule`, `TestIPListDownloadedWithReview`, `TestIPListRefusesLocalAddresses`, `TestListsSurviveARestart`, `config.TestParseIPList*`, `config.TestIPSet*`, browser test "IP lists: a typed list is made, found by address and used by an IP rule" |
 | IP rules with a list, a scope (website, profile, global) and "drop the connection" | tested | `TestIPRulesWithLists`, `TestDropRule` |
 | CDN addresses from IP lists | tested, not behind a real CDN | `TestCDNRangesFromAList`, `TestCDNGroupFromAList` |

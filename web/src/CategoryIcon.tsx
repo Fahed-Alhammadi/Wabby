@@ -1,4 +1,5 @@
 import {
+  CloudCog, CornerUpRight, RefreshCw,
   Activity, Archive, ArchiveRestore, BarChart3, Bell, BellRing, BookOpen, Cpu, Database,
   Fingerprint, GitBranch, Globe, Globe2, HeartPulse, Info, KeyRound, LayoutDashboard,
   Lock, LogIn, Radio, ScrollText, Send, Server, ShieldAlert, ShieldCheck, Smartphone, Users,
@@ -28,9 +29,10 @@ const tones = new Map<LucideIcon, Tone>([
   [Network, 'cyan'], [Link2, 'cyan'], [Waypoints, 'cyan'], [FileText, 'teal'], [AppWindow, 'purple'],
   [Cable, 'purple'], [Plug, 'purple'], [MemoryStick, 'blue'], [History, 'indigo'],
   [MonitorSmartphone, 'green'], [CodeXml, 'slate'], [UserRound, 'purple'],
+  [CornerUpRight, 'amber'], [CloudCog, 'cyan'], [RefreshCw, 'blue'],
 ])
 
-export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: LucideIcon; tone?: Tone; variant?: 'tile' | 'metric' | 'glyph' | 'nav' | 'subnav' }) {
+export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: LucideIcon; tone?: Tone; variant?: 'tile' | 'metric' | 'glyph' | 'nav' | 'subnav' | 'page' }) {
   const t = tone ?? tones.get(Icon) ?? 'slate'
   const base = `var(--tone-${t})`
   const ink = `var(--tone-${t}-ink)`
@@ -38,6 +40,13 @@ export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: Luc
     return (
       <span aria-hidden className={'nav-icon ' + variant} style={{ '--nav-ink': ink } as React.CSSProperties}>
         <Icon size={variant === 'nav' ? 17 : 16} />
+      </span>
+    )
+  }
+  if (variant === 'page') {
+    return (
+      <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-[14px]" style={{ color: ink, backgroundColor: `color-mix(in srgb, ${ink} 14%, transparent)` }}>
+        <Icon size={23} />
       </span>
     )
   }

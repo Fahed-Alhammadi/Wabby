@@ -1,10 +1,13 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
-import { ArrowUpRight, BookOpen, ChevronRight, Code2, Globe, MessageSquare, Package, Scale, ShieldCheck, Sparkles } from 'lucide-react'
+import { ArrowUpRight, BookOpen, ChevronRight, Code2, Globe, Info, MessageSquare, Package, RefreshCw, Scale, ShieldCheck, Sparkles, TriangleAlert, Wrench } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { get } from '../api'
-import { Load, Logo, PageHeader, useToast } from '../ui'
+import { fmtDay } from '../lib'
+import { CategoryIcon } from '../CategoryIcon'
+import { Badge, Button, Load, Logo, PageHeader, useToast } from '../ui'
 
 type AboutInfo = {
   name: string; version: string; tagline: string; developer: string; copyright: string; license: string
@@ -18,21 +21,21 @@ const useAbout = () => useQuery({ queryKey: ['about'], queryFn: () => get<AboutI
 function Row({ icon: Icon, title, detail, href, to }: { icon: LucideIcon; title: string; detail?: string; href?: string; to?: string }) {
   const inner = (
     <>
-      <Icon size={20} className="shrink-0 text-accent" aria-hidden />
+      <Icon size={19} className="shrink-0 text-primary-ink" aria-hidden />
       <span className="min-w-0 flex-1 font-medium">{title}</span>
       {detail ? <span className="shrink-0 text-[13px] text-muted">{detail}</span> : null}
       {href ? <ArrowUpRight size={18} className="shrink-0 text-muted" aria-label="Opens in a new tab" /> : <ChevronRight size={18} className="shrink-0 text-muted rtl:rotate-180" aria-hidden />}
     </>
   )
-  const cls = 'flex min-h-12 items-center gap-3 px-4 py-3 hover:bg-raised focus-visible:bg-raised'
-  return <li className="border-t border-line/60 first:border-t-0">{href ? <a href={href} target="_blank" rel="noreferrer" className={cls}>{inner}</a> : <Link to={to!} className={cls}>{inner}</Link>}</li>
+  const cls = 'flex min-h-[52px] items-center gap-3.5 px-5 py-3 transition-colors duration-100 hover:bg-raised/60 focus-visible:bg-raised focus-visible:outline-offset-[-2px]'
+  return <li className="border-t border-line first:border-t-0">{href ? <a href={href} target="_blank" rel="noreferrer" className={cls}>{inner}</a> : <Link to={to!} className={cls}>{inner}</Link>}</li>
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = 'about-' + title.toLowerCase()
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="mb-2 px-1 text-[13px] font-semibold text-muted">{title}</h2>
+      <h2 id={id} className="mb-2.5 px-1 text-[15px] font-semibold">{title}</h2>
       <ul className="overflow-hidden rounded-card border border-line bg-surface shadow-card">{children}</ul>
     </section>
   )
@@ -50,11 +53,11 @@ export default function About() {
     }
   }
   return (
-    <>
-      <PageHeader title="About Wabby" crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'About Wabby' }]} />
+    <div className="mx-auto max-w-[620px]">
+      <PageHeader title="About Wabby" icon={<CategoryIcon icon={Info} variant="page" />} crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'About Wabby' }]} />
       <Load q={q}>
         {(a) => (
-          <div className="mx-auto max-w-[600px] space-y-6">
+          <div className="space-y-7">
             <div className="relative overflow-hidden rounded-[24px] px-6 py-7 text-center text-white" style={{ background: 'linear-gradient(160deg, #0B1220 0%, #12264F 55%, #2563EB 130%)' }}>
               {/* The brand motif: the routes of a proxy fanning out, drawn very faintly. */}
               <svg aria-hidden viewBox="0 0 600 220" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-[0.06]">
@@ -87,7 +90,7 @@ export default function About() {
           </div>
         )}
       </Load>
-    </>
+    </div>
   )
 }
 
@@ -100,12 +103,17 @@ function inline(text: string): ReactNode[] {
     if (m.index > last) out.push(text.slice(last, m.index))
     if (m[1] !== undefined) out.push(<b key={m.index} className="font-semibold text-ink">{m[1]}</b>)
     else if (m[2] !== undefined) out.push(<code key={m.index} className="rounded bg-raised px-1 py-0.5 font-mono text-[12.5px]">{m[2]}</code>)
-    else if (/^https:\/\//.test(m[4])) out.push(<a key={m.index} href={m[4]} target="_blank" rel="noreferrer" className="text-accent underline">{m[3]}</a>)
+    else if (/^https:\/\//.test(m[4])) out.push(<a key={m.index} href={m[4]} target="_blank" rel="noreferrer" className="text-primary-ink underline">{m[3]}</a>)
     else out.push(m[3])
     last = m.index + m[0].length
   }
   if (last < text.length) out.push(text.slice(last))
   return out
+}
+
+function groupIcon(name: string) {
+  const [Icon, tone] = /^New/.test(name) ? [Sparkles, 'blue'] : /^Fixed/.test(name) ? [Wrench, 'green'] : /^Changed/.test(name) ? [RefreshCw, 'indigo'] : /^Before you update/.test(name) ? [TriangleAlert, 'amber'] : /^Security/.test(name) ? [ShieldCheck, 'red'] : [null, '']
+  return Icon ? <Icon size={16} aria-hidden style={{ color: `var(--tone-${tone}-ink)` }} /> : null
 }
 
 type Release = { title: string; blocks: ({ kind: 'p' | 'li'; text: string } | { kind: 'code'; text: string })[] }
@@ -150,39 +158,49 @@ const texts: Record<string, { title: string; api: string }> = {
 export function AboutText() {
   const { text = '' } = useParams()
   const page = texts[text]
+  const [older, setOlder] = useState(false)
   const about = useAbout()
   const q = useQuery({ queryKey: ['about', page?.api], queryFn: () => get<{ text: string }>('/system/about/' + page.api), enabled: !!page, staleTime: Infinity })
   if (!page) return <div className="py-16 text-center"><h1 className="text-[20px] font-semibold">This page does not exist</h1></div>
   return (
-    <>
+    <div className={'mx-auto ' + (text === 'whats-new' ? 'max-w-[980px]' : 'max-w-[860px]')}>
       <PageHeader title={page.title} crumbs={[{ label: 'Settings', to: '/settings' }, { label: 'About Wabby', to: '/about' }, { label: page.title }]} />
       <Load q={q}>
         {(d) => (
-          <div className="mx-auto max-w-[720px]">
-            {text === 'whats-new' ? (
-              <div className="space-y-4">
-                {releases(d.text).map((r) => {
-                  const installed = !!about.data && r.title.startsWith(about.data.version + ' ')
-                  return (
-                    <section key={r.title} className="rounded-card border border-line bg-surface p-5 shadow-card">
-                      <h2 className="flex flex-wrap items-center gap-2 text-[16px] font-semibold tnum">{r.title}{installed ? <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[12px] font-medium text-accent">This version</span> : null}</h2>
-                      <div className="mt-2 space-y-2 text-[14px] leading-relaxed text-muted">
-                        {r.blocks.map((b, i) => b.kind === 'code'
-                          ? <pre key={i} className="overflow-x-auto rounded-input bg-raised p-3 font-mono text-[12.5px] text-ink">{b.text}</pre>
-                          : b.kind === 'li'
-                            ? <p key={i} className="flex gap-2"><span aria-hidden className="mt-[0.6em] h-1 w-1 shrink-0 rounded-full bg-muted" /><span>{inline(b.text)}</span></p>
-                            : <p key={i}>{inline(b.text)}</p>)}
-                      </div>
-                    </section>
-                  )
-                })}
-              </div>
-            ) : (
-              <pre className="overflow-x-auto rounded-card border border-line bg-surface p-5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink shadow-card">{d.text}</pre>
+          <div>
+            {text === 'whats-new' ? releases(d.text).slice(0, older ? undefined : 8).map((r) => {
+              const installed = !!about.data && r.title.startsWith(about.data.version + ' ')
+              const [, version = r.title, date = ''] = /^(\S+) \((.+)\)$/.exec(r.title) ?? []
+              return (
+                <section key={r.title} className="grid gap-x-10 gap-y-3 border-t border-line py-7 first:border-t-0 first:pt-1 md:grid-cols-[150px_minmax(0,1fr)]">
+                  <header className="self-start md:sticky md:top-6">
+                    <h2 className="display text-[22px] leading-7 font-semibold tnum">{version}</h2>
+                    {date ? <p className="text-[13px] text-muted">{fmtDay(date + 'T12:00:00')}</p> : null}
+                    {installed ? <div className="mt-2"><Badge tone="ok">This version</Badge></div> : null}
+                  </header>
+                  <div className="space-y-2.5 text-[14px] leading-[22px] text-muted">
+                    {r.blocks.map((b, i) => {
+                      // A line that is only bold: the summary of the release, or the name of a group.
+                      const bold = b.kind === 'p' ? /^\*\*([^*]+)\*\*$/.exec(b.text)?.[1] : undefined
+                      if (bold) return i === 0
+                        ? <p key={i} className="pb-1 text-[17px] leading-6 font-semibold text-balance text-ink">{inline(bold)}</p>
+                        : <h3 key={i} className="flex items-center gap-2 pt-2.5 text-[14px] font-semibold text-ink">{groupIcon(bold)}{bold}</h3>
+                      return b.kind === 'code'
+                        ? <pre key={i} className="overflow-x-auto rounded-input bg-raised p-3 font-mono text-[12.5px] text-ink">{b.text}</pre>
+                        : b.kind === 'li'
+                          ? <p key={i} className="flex gap-3"><span aria-hidden className="mt-[9px] size-1 shrink-0 rounded-full bg-muted" /><span className="min-w-0">{inline(b.text)}</span></p>
+                          : <p key={i}>{inline(b.text)}</p>
+                    })}
+                  </div>
+                </section>
+              )
+            }) : (
+              <pre className="overflow-x-auto rounded-card border border-line bg-surface p-6 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink shadow-card">{d.text}</pre>
             )}
+            {text === 'whats-new' && !older ? <div className="border-t border-line pt-6 text-center"><Button onClick={() => setOlder(true)}>Show older versions</Button></div> : null}
           </div>
         )}
       </Load>
-    </>
+    </div>
   )
 }

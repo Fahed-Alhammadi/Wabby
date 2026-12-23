@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DoorOpen, ExternalLink, LogOut, Save, Send } from 'lucide-react'
+import { AppWindow, DoorOpen, ExternalLink, Globe, KeyRound, Lock, LogOut, Send, Timer, UserRoundCheck, UsersRound } from 'lucide-react'
 import { get, post, put } from '../api'
 import type { Certificate, Site, Visitor } from '../api'
 import type { SignInPage as Page } from '../api'
 import { AccountFields, CertFields, useAccountSetup } from '../certs'
+import { RequestPath } from '../flow'
 import { invalidateConfig, useAuth, useConfigStatus, useList } from '../data'
 import { clone } from '../lib'
 import { blankSite, coveredBy } from '../parts'
@@ -13,8 +13,8 @@ import { PublishDialog } from '../shell'
 import { Status } from '../status'
 import { LinkDialog } from './People'
 import type { LinkInfo } from './People'
-import { NotForViewers, SignInNav, useSignInPage, useVisitors } from '../visitors'
-import { Button, Card, ConfirmDialog, DefList, FormErrors, FormSection, Load, Notice, NumberField, PageHeader, SaveError, TextField, Toggle, errText, useToast } from '../ui'
+import { DoorCard, Face, NotForViewers, SignInNav, TickMark, useSignInPage, useVisitors } from '../visitors'
+import { Button, Card, ConfirmDialog, EmptyState, FormErrors, FormSection, LinkButton, Load, Notice, NumberField, PageHeader, SaveBar, SaveError, TextField, Toggle, errText, useToast } from '../ui'
 
 const nameOK = (d: string) => /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(d) && !/^[\d.]+$/.test(d)
 
@@ -29,7 +29,7 @@ function Screen() {
     <>
       <PageHeader title="Settings of the sign-in page" description="Its address, how long people stay signed in, and whether they need a second factor." />
       <SignInNav />
-      <Load q={page}>{(p) => (!p.siteId ? <Card><p>There is no sign-in page yet. <Link className="text-primary-ink hover:underline" to="/security/sign-in">Set it up</Link></p></Card> : <div className="max-w-[860px] space-y-4"><Address page={p} /><Settings page={p} /></div>)}</Load>
+      <Load q={page}>{(p) => (!p.siteId ? <Card><EmptyState icon={DoorOpen} title="There is no sign-in page yet" action={<LinkButton to="/security/sign-in" variant="primary">Set it up</LinkButton>} /></Card> : <><Address page={p} /><Settings page={p} /></>)}</Load>
     </>
   )
 }
@@ -91,37 +91,61 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
     },
     onSuccess: (late) => (invalidateConfig(qc), onCreated(late)),
   })
+  const certName = !good ? '' : have && !other ? 'Certificate ready' : { auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing certificate' }[certMode as 'auto' | 'internal' | 'manual']
+  const chosen = sites.filter((s) => first.includes(s.id))
   return (
-    <Card className="max-w-[860px]" title="Set up the sign-in" icon={DoorOpen}>
-      <FormErrors error={create.error}>
-        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget && good && !missing) create.mutate() }}>
-          <TextField label="Where should people sign in?" name="domains" mono placeholder="auth.example.com" value={name} onChange={(v) => (setName(v), setOther(false))} hint="A name of its own. Pick one you will keep: passkeys belong to it." error={problem ?? undefined} />
-          {asked && asked === good ? <NameCheck name={asked} /> : null}
-          {have && !other ? <Notice tone="ok" title="The certificate is ready" actions={<Button small onClick={() => setOther(true)}>Choose another</Button>}>{have.map((c) => c.domains[0]).join(', ')} covers this name already.</Notice>
-            : good && certs.data ? <CertFields {...cert} certMode={certMode} domains={[good]} account={<AccountFields setup={account} />} onChange={(p) => setCert((c) => ({ ...c, ...p }) as typeof c)} /> : null}
-          {sites.length ? (
-            <fieldset>
-              <legend className="font-medium">Which websites should ask for it?</legend>
-              <p className="mt-0.5 mb-2 text-[13px] text-muted">Start with one or two. Only you can open them at first; you let others in afterwards.</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {sites.map((s) => (
-                  <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-input border border-line px-3 py-2 hover:bg-raised">
-                    <input type="checkbox" className="h-4 w-4 accent-primary" checked={first.includes(s.id)} onChange={(e) => setFirst(e.target.checked ? [...first, s.id] : first.filter((x) => x !== s.id))} />
-                    <span className="min-w-0"><span className="block font-medium">{s.name}</span><span className="block truncate text-[13px] text-muted">{s.data.domains[0]}</span></span>
-                  </label>
-                ))}
+    <FormErrors error={create.error}>
+      <form onSubmit={(e) => { e.preventDefault(); if (e.target === e.currentTarget && good && !missing) create.mutate() }}>
+        <div className="mb-7">
+          <RequestPath label="What you are building" stops={[
+            { key: 'who', icon: UsersRound, tone: 'slate', label: 'Who', value: 'You, then others', on: true },
+            { key: 'address', icon: Globe, tone: 'cyan', label: 'Address', value: good || 'No name yet', on: !!good },
+            { key: 'https', icon: Lock, tone: 'green', label: 'HTTPS', value: certName || 'After the name', on: !!certName },
+            { key: 'signin', icon: UserRoundCheck, tone: 'indigo', label: 'Sign-in', value: 'Passkey or password', on: !!good },
+            { key: 'sites', icon: AppWindow, tone: 'purple', label: 'Opens', value: chosen.length > 1 ? `${chosen.length} websites` : chosen[0]?.name ?? 'No website yet', on: !!chosen.length },
+          ]} />
+        </div>
+        <FormSection title="Address" icon={Globe} tone="cyan" description="One page where people sign in, for all your websites.">
+          <TextField className="col-span-full!" label="Where should people sign in?" name="domains" mono placeholder="auth.example.com" value={name} onChange={(v) => (setName(v), setOther(false))} hint="A name of its own. Pick one you will keep: passkeys belong to it." error={problem ?? undefined} />
+          {asked && asked === good ? <div className="fs-sub empty:hidden"><NameCheck name={asked} /></div> : null}
+        </FormSection>
+        {good && certs.data ? (
+          <FormSection title="HTTPS" icon={Lock} tone="green" description="A sign-in needs an encrypted connection.">
+            {have && !other ? <div><Notice tone="ok" title="The certificate is ready" actions={<Button small onClick={() => setOther(true)}>Choose another</Button>}>{have.map((c) => c.domains[0]).join(', ')} covers this name already.</Notice></div>
+              : <CertFields {...cert} certMode={certMode} domains={[good]} account={account.needed ? <div><AccountFields setup={account} /></div> : <></>} onChange={(p) => setCert((c) => ({ ...c, ...p }) as typeof c)} />}
+          </FormSection>
+        ) : null}
+        {sites.length ? (
+          <FormSection title="First websites" icon={AppWindow} tone="purple" description="Start with one or two. Only you can open them at first; you let others in afterwards.">
+            <fieldset className="min-w-0">
+              <legend className="float-left mb-2 w-full text-[13.5px] font-medium">Which websites should ask for it?</legend>
+              <div className="clear-both grid grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] gap-2.5">
+                {sites.map((s) => {
+                  const on = first.includes(s.id)
+                  return (
+                    <label key={s.id} className="w-tile items-center" data-on={on || undefined}>
+                      <input type="checkbox" className="absolute inset-0 z-[1] size-full cursor-pointer opacity-0" checked={on} onChange={(e) => setFirst(e.target.checked ? [...first, s.id] : first.filter((x) => x !== s.id))} />
+                      <span className="w-tile-icon"><AppWindow size={17} aria-hidden /></span>
+                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{s.name}</span><span className="w-hint font-data block truncate">{s.data.domains[0]}</span></span>
+                      <TickMark on={on} />
+                    </label>
+                  )
+                })}
               </div>
             </fieldset>
-          ) : null}
-          <p>You are added as <b>{user.username}</b>. This is not your login for the console: you choose a passkey or a password for it after publishing.</p>
-          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-            <Button type="submit" variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!good || !!missing}>Set up and publish</Button>
-            <span className="text-[13px] text-muted">{missing ?? 'You see what changes before it goes live.'}</span>
-          </div>
-          <SaveError error={create.error} />
-        </form>
-      </FormErrors>
-    </Card>
+          </FormSection>
+        ) : null}
+        <div className="mt-6 flex items-start gap-3 px-0.5">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full border-[1.5px] border-dashed border-primary-ink text-primary-ink"><KeyRound size={17} /></span>
+          <div className="min-w-0"><p className="font-semibold">You are added as {user.username}</p><p className="w-hint">This is not your login for the console. You choose a passkey or a password for it after publishing.</p></div>
+        </div>
+        {create.error ? <div className="mt-5"><SaveError error={create.error} /></div> : null}
+        <div className="w-savebar-wrap"><div className="w-savebar">
+          <span className="min-w-0 flex-1 basis-52 text-[13px] text-muted">{!good ? 'Start with the name of the page.' : missing ?? 'You see what changes before it goes live.'}</span>
+          <Button type="submit" variant="primary" icon={DoorOpen} busy={create.isPending} disabled={!good || !!missing}>Set up and publish</Button>
+        </div></div>
+      </form>
+    </FormErrors>
   )
 }
 
@@ -129,7 +153,7 @@ export function Create({ onCreated }: { onCreated: (problem?: string) => void })
 export function NameCheck({ name, quiet }: { name: string; quiet?: boolean }) {
   const q = useQuery({ queryKey: ['visitors', 'check', name], queryFn: () => get<{ state: 'unknown' | 'same' | 'other' | 'found'; like: string }>('/signin-page/check?name=' + encodeURIComponent(name)), staleTime: 20000, refetchInterval: (x) => (x.state.data?.state === 'same' ? false : 30000) })
   const again = <Button small busy={q.isFetching} onClick={() => void q.refetch()}>Check again</Button>
-  if (!q.data) return quiet || q.isError ? null : <p className="text-[13px] text-muted">Checking the name…</p>
+  if (!q.data) return quiet || q.isError ? null : <p className="w-hint">Checking the name…</p>
   const { state, like } = q.data
   if (state === 'same') return quiet ? null : <Notice tone="ok" title="This name leads to your server">It goes to the same place as {like}.</Notice>
   if (state === 'found') return quiet ? null : <Notice tone="info" title="This name exists">There is no other website yet to compare it with. Make sure that it points to this server.</Notice>
@@ -144,23 +168,24 @@ function Address({ page }: { page: Page }) {
   const cert = coveredBy([page.domain], certs.data)?.[0]
   const live = page.enabled && !!page.url && new URL(page.url).hostname === page.domain
   const off = !page.enabled
+  const outLink = 'inline-flex h-(--w-ctl) items-center gap-2 rounded-input border px-4 font-medium'
   return (
-    <Card title="Address" icon={DoorOpen} actions={<Link className="text-[13px] text-primary-ink hover:underline" to={`/sites/${page.siteId}`}>Open the website</Link>}>
-      <div className="space-y-4">
-        <DefList items={[
-          ['Name', <span className="font-mono">{page.domain}</span>],
-          ['State', live ? <Status of="enabled">Published</Status> : off ? <Status of="disabled">Switched off</Status> : <Status of="notPublished">In the draft, not published yet</Status>],
-          ['Certificate', <Status of={cert?.status === 'valid' ? 'certValid' : cert?.status === 'failed' ? 'failed' : 'certPending'}>{cert?.status === 'valid' ? 'Ready' : cert?.status === 'failed' ? `Failed: ${cert.lastError || 'see Certificates'}` : live ? 'Being issued' : 'Requested once published'}</Status>],
-        ]} />
-        {live ? (
-          <>
-            <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-primary-ink hover:underline">Open the sign-in page <ExternalLink size={14} aria-hidden /></a>
-            <p className="text-[13px] text-muted">If you change the name later, passkeys made here stop working, and people who have only a passkey need a new link.</p>
-          </>
-        ) : off ? <p>The website of the sign-in page is disabled, so nobody can sign in. <Link className="text-primary-ink hover:underline" to={`/sites/${page.siteId}`}>Open the website</Link>, choose Enable in its menu, and publish.</p> : <Button variant="primary" icon={Send} disabled={!status.data} onClick={() => setPublishing(true)}>Review & publish</Button>}
-      </div>
+    <div className="mb-8">
+      <DoorCard
+        name={page.domain}
+        state={live ? 'Changing the name later breaks the passkeys made here. People who have only a passkey then need a new link.' : off ? <>The website of the sign-in page is disabled, so nobody can sign in. Open the website, choose Enable in its menu, and publish.</> : 'Nobody can sign in until you publish it.'}
+        actions={<>
+          <LinkButton to={`/sites/${page.siteId}`}>Open the website</LinkButton>
+          {live ? <a href={page.url} target="_blank" rel="noreferrer" className={outLink + ' border-line bg-surface shadow-card hover:bg-raised'}>Open the sign-in page <ExternalLink size={14} aria-hidden /></a>
+            : off ? null : <Button variant="primary" icon={Send} disabled={!status.data} onClick={() => setPublishing(true)}>Review & publish</Button>}
+        </>}
+        facts={[
+          { label: 'State', value: live ? <Status of="enabled">Published</Status> : off ? <Status of="disabled">Switched off</Status> : <Status of="notPublished">In the draft, not published yet</Status> },
+          { label: 'Certificate', value: <Status of={cert?.status === 'valid' ? 'certValid' : cert?.status === 'failed' ? 'failed' : 'certPending'}>{cert?.status === 'valid' ? 'Ready' : cert?.status === 'failed' ? 'Failed' : live ? 'Being issued' : 'Requested once published'}</Status>, hint: cert?.status === 'failed' ? cert.lastError || 'See Certificates.' : undefined },
+        ]}
+      />
       <PublishDialog open={publishing} onClose={() => setPublishing(false)} />
-    </Card>
+    </div>
   )
 }
 
@@ -180,35 +205,36 @@ function Settings({ page }: { page: Page }) {
   const invite = useMutation({ mutationFn: (id: string) => post<LinkInfo>(`/visitors/${id}/invite`, { send: false }), onSuccess: (r) => (setLink(r), refresh()), onError: (e) => toast(errText(e), 'bad') })
   const weak = page.withoutSecondFactor.flatMap((id) => visitors.data?.visitors.find((v) => v.id === id) ?? [])
   const dirty = JSON.stringify(s) !== JSON.stringify(page.settings)
+  const days = (h: number) => (h >= 48 ? `${h} hours are ${Number((h / 24).toFixed(1))} days.` : undefined)
   return (
-    <Card title="Signing in" icon={LogOut}>
-      <FormSection title="Second factor" description="A passkey counts as one. A password needs a two-factor code besides it.">
-        <Toggle label="Everyone needs a second factor" checked={s.requireSecondFactor} disabled={!isAdmin} onChange={(v) => setS({ ...s, requireSecondFactor: v })} />
-        {weak.length ? (
-          <Notice tone={s.requireSecondFactor ? 'warn' : 'info'} title="Only a password">
-            {s.requireSecondFactor ? 'While they are signed in they can set up a second factor themselves. After that their password alone is refused, and they need a new link.' : 'They could sign in with the password alone.'}
-            <ul className="mt-2 divide-y divide-line">{weak.map((v) => (
-              <li key={v.id} className="flex min-h-11 items-center justify-between gap-3"><span className="min-w-0 break-words font-medium">{v.username}</span>
-                {isAdmin ? <Button small busy={invite.isPending && invite.variables === v.id} aria-label={`New link for ${v.username}`} onClick={() => invite.mutate(v.id)}>New link</Button> : null}</li>
-            ))}</ul>
-          </Notice>
-        ) : null}
-      </FormSection>
-      <FormSection title="How long" description="Applies to new sign-ins. The time without use counts at once.">
-        <fieldset disabled={!isAdmin} className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <NumberField label="Signed in for at most" suffix="hours" min={1} max={2160} hint="720 hours are 30 days." value={s.sessionHours} onChange={(v) => setS({ ...s, sessionHours: v })} />
-          <NumberField label="Signed out after no use for" suffix="hours" min={1} max={2160} hint="168 hours are 7 days." value={s.idleHours} onChange={(v) => setS({ ...s, idleHours: v })} />
-        </fieldset>
-      </FormSection>
-      {isAdmin ? (
-        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-          <Button variant="primary" icon={Save} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save</Button>
-          <Button icon={LogOut} onClick={() => setAll(true)}>Sign everyone out now</Button>
-        </div>
-      ) : null}
-      <div className="mt-3"><SaveError error={save.error} /></div>
+    <>
+      <fieldset disabled={!isAdmin} className="min-w-0">
+        <FormSection title="Second factor" icon={KeyRound} tone="amber" description="A passkey counts as one. A password needs a two-factor code besides it.">
+          <Toggle label="Everyone needs a second factor" checked={s.requireSecondFactor} disabled={!isAdmin} onChange={(v) => setS({ ...s, requireSecondFactor: v })} />
+          {weak.length ? (
+            <div className="fs-sub"><Notice tone={s.requireSecondFactor ? 'warn' : 'info'} title={weak.length === 1 ? '1 person has only a password' : `${weak.length} people have only a password`}>
+              {s.requireSecondFactor ? 'Their password alone is refused, and they need a new link. While they are still signed in they can set up a second factor themselves.' : 'They could sign in with the password alone.'}
+              <ul className="mt-2 divide-y divide-line">{weak.map((v) => (
+                <li key={v.id} className="flex min-h-12 items-center gap-3 text-ink"><Face person={v} size="sm" /><span className="min-w-0 flex-1 font-medium break-words">{v.username}</span>
+                  {isAdmin ? <Button small busy={invite.isPending && invite.variables === v.id} aria-label={`New link for ${v.username}`} onClick={() => invite.mutate(v.id)}>New link</Button> : null}</li>
+              ))}</ul>
+            </Notice></div>
+          ) : null}
+        </FormSection>
+        <FormSection title="How long" icon={Timer} tone="blue" description="How long somebody stays signed in on a device.">
+          <NumberField label="Signed in for at most" suffix="hours" min={1} max={2160} hint={['Applies to new sign-ins.', days(s.sessionHours)].filter(Boolean).join(' ')} value={s.sessionHours} onChange={(v) => setS({ ...s, sessionHours: v })} />
+          <NumberField label="Signed out after no use for" suffix="hours" min={1} max={2160} hint={['Counts at once, for everyone.', days(s.idleHours)].filter(Boolean).join(' ')} value={s.idleHours} onChange={(v) => setS({ ...s, idleHours: v })} />
+          {isAdmin ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div className="min-w-0 flex-1 basis-60"><div className="font-[550]">Sign everyone out</div><p className="w-hint mt-0.5">For example after a device was lost. Everyone signs in again at their next visit.</p></div>
+              <Button icon={LogOut} onClick={() => setAll(true)}>Sign everyone out now</Button>
+            </div>
+          ) : null}
+        </FormSection>
+      </fieldset>
+      {isAdmin ? <SaveBar dirty={dirty} busy={save.isPending} error={save.error} label="Save" onSave={() => save.mutate()} onUndo={() => (save.reset(), setS(page.settings))} /> : null}
       <LinkDialog link={link} onClose={() => setLink(null)} />
       <ConfirmDialog open={all} onClose={() => setAll(false)} title="Sign everybody out?" confirmLabel="Sign everyone out" busy={out.isPending} error={out.error} onConfirm={() => out.mutate()}>Everyone signs in again at their next visit, at every app.</ConfirmDialog>
-    </Card>
+    </>
   )
 }

@@ -9,8 +9,7 @@ import { cls, countryName } from './lib'
 
 export type Option = { value: string; label: string; hint?: string; keywords?: string; icon?: LucideIcon; flag?: string; disabled?: boolean }
 
-const control =
-  'rounded-input border border-line bg-bg text-ink transition-[border-color,box-shadow] duration-150 hover:border-muted/50 aria-[invalid=true]:border-bad focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/25'
+const control = 'w-input'
 
 type Place = { left: number; width: number; top?: number; bottom?: number; maxHeight: number }
 
@@ -121,7 +120,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
             pop.current?.showPopover()
           }
         }}
-        className={cls(control, 'flex items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60', small ? 'h-8 pr-1.5 pl-2.5 text-[13px]' : 'h-9 pr-2 pl-2.5', className ?? 'w-full')}
+        className={cls(control, 'flex items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60', small ? 'h-8 pr-1.5 pl-2.5 text-[13px]' : 'h-(--w-ctl) pr-2.5 pl-3', className ?? 'w-full')}
         {...aria}
       >
         {selected?.flag ? <Flag code={selected.flag} /> : selected?.icon ? <selected.icon size={15} className="shrink-0 text-muted" aria-hidden /> : null}
@@ -206,7 +205,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
 /** Two to five choices side by side, for a setting people switch often (a time range, a view). */
 export function Segmented<T extends string>({ value, onChange, options, label, small }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; label: string; small?: boolean }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cls('inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border border-line bg-bg p-0.5 [scrollbar-width:none]', small ? 'h-8' : 'h-9')}>
+    <div role="radiogroup" aria-label={label} className={cls('inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border border-line bg-raised p-[3px] [scrollbar-width:none]', small ? 'h-8' : 'h-(--w-ctl)')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -214,7 +213,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cls('inline-flex h-full shrink-0 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(10_20_50/0.18),0_0_0_1px_var(--w-line)]' : 'text-muted hover:text-ink')}
+          className={cls('inline-flex h-full shrink-0 items-center gap-1.5 rounded-[calc(var(--w-r1)-3px)] px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(10_20_50/0.18),0_0_0_1px_var(--w-line)]' : 'text-muted hover:text-ink')}
         >
           {o.icon ? <o.icon size={14} aria-hidden /> : null}
           {o.label}
@@ -280,13 +279,12 @@ export function TagInput({ id, value, onChange, normalize, placeholder, mono = t
         }
       }}
       className={cls(
-        'flex min-h-9 w-full cursor-text flex-wrap items-center gap-1.5 rounded-input border border-line bg-bg px-1.5 py-1 transition-[border-color,box-shadow] duration-150 hover:border-muted/50',
-        'focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/25 has-[[aria-invalid=true]]:border-bad',
+        'w-input flex min-h-(--w-ctl) cursor-text flex-wrap items-center gap-1.5 px-1.5 py-1',
         disabled && 'opacity-60',
       )}
     >
       {done.map((v, i) => (
-        <span key={v} className={cls('inline-flex h-6 max-w-full items-center gap-1 rounded-md border border-line bg-raised pr-0.5 pl-2 text-[12.5px]', mono && 'font-mono')}>
+        <span key={v} className={cls('inline-flex h-6 max-w-full items-center gap-1 rounded-md border border-line bg-raised pr-0.5 pl-2 text-[13px]', mono && 'font-data')}>
           <span className="truncate">{render ? render(v) : v}</span>
           <button type="button" disabled={disabled} aria-label={`Remove ${v}`} onClick={() => remove(i)} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted hover:bg-bad/15 hover:text-bad">
             <X size={12} aria-hidden />
@@ -322,7 +320,7 @@ export function TagInput({ id, value, onChange, normalize, placeholder, mono = t
           else if (e.key === 'Backspace' && !text && done.length) remove(done.length - 1)
         }}
         onBlur={() => text.trim() && commit()}
-        className={cls('h-6 min-w-28 flex-1 bg-transparent px-1 text-ink placeholder:text-muted/70 focus:outline-none', mono && 'font-mono text-[13px]')}
+        className={cls('h-6 flex-1', done.length ? 'min-w-10' : 'min-w-28', ' bg-transparent px-1 text-ink placeholder:text-muted/70 focus:outline-none', mono && 'font-data')}
         {...aria}
       />
     </div>
@@ -463,7 +461,7 @@ export function CountryPicker({ id, value, onChange, ...aria }: { id?: string; v
             show()
           }
         }}
-        className="flex min-h-9 w-full cursor-text flex-wrap items-center gap-1.5 rounded-input border border-line bg-bg px-1.5 py-1 transition-[border-color,box-shadow] duration-150 hover:border-muted/50 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/25"
+        className="w-input flex min-h-(--w-ctl) cursor-text flex-wrap items-center gap-1.5 px-1.5 py-1 transition-[border-color,box-shadow] duration-150 hover:border-muted/50 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/25"
       >
         {chosen.map((c) => (
           <span key={c} className="inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-raised pr-0.5 pl-1.5 text-[12.5px]">

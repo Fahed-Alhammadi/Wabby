@@ -25,6 +25,23 @@ type wafRT struct {
 // CRSVersion is the Core Rule Set release built into this binary.
 const CRSVersion = "4.25.0"
 
+// maxArguments is how many values of one request the rules read, for the address and the body each.
+// Coraza's own 1000 is too few for a calendar sync or a bulk change through an API. Each value costs
+// time, so it is not much higher.
+const maxArguments = 3000
+
+// limitRules refuse what the Core Rule Set cannot judge. They are rules 200004, 200005, 200007 and
+// 200016 of Coraza's recommended configuration (3.9.0): the older copy that comes with the rule set
+// lacks them. Compare the two with every update of Coraza. They come first, so their message is the
+// one in the event. Values beyond the limit are dropped unread: without the first two, enough
+// filler in front hides an attack from every rule.
+const limitRules = `
+SecRule ARGUMENTS_LIMIT_REACHED "@eq 1" "id:1000005,phase:1,t:none,log,deny,status:400,msg:'Too many values in the address, so not all could be checked'"
+SecRule ARGUMENTS_LIMIT_REACHED "@eq 1" "id:1000006,phase:2,t:none,log,deny,status:400,msg:'Too many values in the request body, so not all could be checked'"
+SecRule MULTIPART_FILENAME_CHARSET "!@rx ^(?:utf-8|iso-8859-1|us-ascii)$" "id:1000007,phase:2,t:none,t:lowercase,log,deny,status:400,msg:'Upload with a file name in an unusual character set'"
+SecRule MULTIPART_PART_HEADERS "@rx (?i)\bname\s*=\s*\x22(?:[^\x22\x5c]|\x5c.)*?\x5c?\bfilename\*?\s*=" "id:1000008,phase:2,t:none,log,deny,status:400,msg:'Upload with a file name hidden in a field name'"
+`
+
 // buildWAF compiles the rule set for a profile. Compiling happens before activation, so a bad
 // exclusion can never take a running site down.
 const (
@@ -39,7 +56,9 @@ const (
 func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
 	c := &p.WAF
 	var d strings.Builder
+	d.WriteString(limitRules)
 	d.WriteString("Include @coraza.conf-recommended\n")
+	fmt.Fprintf(&d, "SecArgumentsLimit %d\n", maxArguments)
 	if c.Mode == "block" {
 		d.WriteString("SecRuleEngine On\n")
 	} else {
@@ -48,6 +67,9 @@ func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
 	d.WriteString("SecRequestBodyAccess On\nSecResponseBodyAccess Off\nSecAuditEngine Off\n")
 	fmt.Fprintf(&d, "SecRequestBodyLimit %d\nSecRequestBodyInMemoryLimit %d\nSecRequestBodyLimitAction ProcessPartial\n",
 		c.BodyLimitBytes, c.BodyLimitBytes)
+	// Coraza's own limit of 100 files refuses a folder that is uploaded as one form. The size of
+	// what is read is already limited above.
+	d.WriteString("SecUploadFileLimit 1000\n")
 	d.WriteString("Include @crs-setup.conf.example\n")
 	fmt.Fprintf(&d, "SecAction \"id:1000001,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level=%d,setvar:tx.detection_paranoia_level=%d\"\n",
 		c.ParanoiaLevel, c.ParanoiaLevel)
@@ -63,8 +85,9 @@ func buildWAF(p *config.SecurityProfile) (*wafRT, error) {
 	d.WriteString("SecRule REQUEST_HEADERS:Content-Type \"!@rx ^(?:application/x-www-form-urlencoded|multipart/|[^;]*(?:xml|json))\" " +
 		"\"id:1000004,phase:1,pass,t:none,t:lowercase,nolog,ctl:requestBodyProcessor=RAW\"\n")
 	fmt.Fprintf(&d, "SecAction \"id:1000002,phase:1,pass,t:none,nolog,setvar:tx.inbound_anomaly_score_threshold=%d\"\n", c.InboundThreshold)
+	// The address as it was sent: REQUEST_URI is decoded, and an exclusion for /my%20files would not match.
 	for i, ex := range c.Exclusions {
-		fmt.Fprintf(&d, "SecRule REQUEST_URI \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",
+		fmt.Fprintf(&d, "SecRule REQUEST_URI_RAW \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",
 			ex.PathPrefix, 1001000+i, ex.RuleID)
 	}
 	d.WriteString("Include @owasp_crs/*.conf\n")
@@ -203,6 +226,15 @@ func summarize(matched []types.MatchedRule) (ids, msg string, hit bool) {
 		id := m.Rule().ID()
 		if id == 949110 || id == 949111 {
 			hit = true
+			continue
+		}
+		// These refuse a request by themselves, without a score. Their number is left out of the
+		// event: the console offers an exclusion for every number, and none works for them.
+		if id == 200002 || id == 200003 || (id >= 1000005 && id <= 1000008) {
+			hit = true
+			if msg == "" {
+				msg = m.Message()
+			}
 			continue
 		}
 		if id >= 1000000 || id < 910000 || m.Message() == "" {

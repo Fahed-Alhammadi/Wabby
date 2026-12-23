@@ -1,18 +1,28 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CheckCheck, Mail, Pencil, Plus, Send, Trash2, Webhook } from 'lucide-react'
+import { Archive, Bell, CheckCheck, ChartNoAxesColumn, Check, Cpu, GitBranch, History, Info, ListChecks, Lock, Mail, OctagonAlert, Pencil, Plus, Send, Server, Settings2, ShieldAlert, Trash2, TriangleAlert, Webhook } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { get, post } from '../api'
 import type { Channel, Res } from '../api'
 import { useAuth, useList } from '../data'
-import { ago, fmtDate, utc } from '../lib'
+import { cls, fmtDate, utc } from '../lib'
+import type { Tone } from '../CategoryIcon'
 import { DeleteDialog, EditDialog } from '../parts'
 import { Button, Card, Choice, SearchBox, Select, DataTable, EmptyState, ListField, Load, NumberField, PageHeader, RowMenu, SecretField, SelectField, Tabs, TextField, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
+import { Day, Moment, byDay } from './Audit'
 
 type Note = { id: number; time: string; severity: string; kind: string; title: string; body: string; read: boolean }
 type Delivery = { id: number; time: string; channel: string; kind: string; title: string; severity: string; status: string; attempts: number; error: string }
 const kindsOf: Record<string, string> = { certificate: 'Certificates', upstream: 'Upstream servers', engine: 'Engine', security: 'Security', backup: 'Backups', config: 'Configuration', system: 'System', traffic: 'Traffic', deploy: 'Deployments', iplist: 'IP lists' }
+const kindLook: Record<string, [LucideIcon, Tone]> = {
+  certificate: [Lock, 'green'], upstream: [Server, 'purple'], engine: [Cpu, 'blue'], security: [ShieldAlert, 'red'], backup: [Archive, 'indigo'], config: [History, 'indigo'],
+  system: [Settings2, 'slate'], traffic: [ChartNoAxesColumn, 'blue'], deploy: [GitBranch, 'teal'], iplist: [ListChecks, 'red'],
+}
+const methods: Record<Channel['type'], { icon: LucideIcon; name: string; tone: Tone }> = { ntfy: { icon: Bell, name: 'ntfy push', tone: 'orange' }, smtp: { icon: Mail, name: 'Email', tone: 'blue' }, webhook: { icon: Webhook, name: 'Webhook', tone: 'purple' } }
+const severities: Record<string, string> = { info: 'Everything', warning: 'Warnings and critical', critical: 'Critical only' }
+const goesTo = (c: Channel) => (c.type === 'ntfy' ? c.ntfy?.topic : c.type === 'smtp' ? c.smtp?.to?.join(', ') : c.webhook?.url) ?? ''
 const blank: Channel = { name: '', type: 'ntfy', enabled: true, minSeverity: 'warning', kinds: [], ntfy: { url: 'https://ntfy.sh', topic: '', token: '' }, smtp: null, webhook: null }
 
 export default function Notifications() {
@@ -27,6 +37,7 @@ export default function Notifications() {
   const crumb = tab === 'channels' ? 'Notification channels' : tab === 'deliveries' ? 'Delivery history' : 'Notifications'
   const [filter, setFilter] = useState('')
   const [query, setQuery] = useState('')
+  const [channelQuery, setChannelQuery] = useState('')
   const inbox = useQuery({ queryKey: ['notifications', 'list'], queryFn: () => get<{ items: Note[]; unread: number }>('/notifications?limit=200') })
   const channels = useList<Channel>('channels', isAdmin)
   const deliveries = useQuery({ queryKey: ['notifications', 'deliveries'], queryFn: () => get<Delivery[]>('/deliveries?limit=200'), enabled: isAdmin && tab === 'deliveries', refetchInterval: 10000 })
@@ -38,62 +49,71 @@ export default function Notifications() {
   const test = useMutation({ mutationFn: (id: string) => post(`/channels/${id}/test`), onSuccess: () => toast('Test message sent.'), onError: (e) => toast(errText(e), 'bad') })
   return (
     <>
-      <PageHeader title="Notifications" crumbs={fromSettings ? [{ label: 'Settings', to: '/settings' }, { label: crumb }] : undefined} description="What needs your attention: certificates about to expire, servers that went down, failed backups. Channels send the same messages to you outside the console." actions={tab === 'inbox' && inbox.data?.unread ? <Button icon={CheckCheck} onClick={() => markRead.mutate()}>Mark all as read</Button> : tab === 'channels' && isAdmin ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button> : undefined} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'inbox', label: 'Inbox', count: inbox.data?.unread || undefined }, ...(isAdmin ? [{ id: 'channels' as const, label: 'Channels' }, { id: 'deliveries' as const, label: 'Delivery history' }] : [])]} />
+      <PageHeader title="Notifications" crumbs={fromSettings ? [{ label: 'Settings', to: '/settings' }, { label: crumb }] : undefined} description="What needs your attention, such as an expiring certificate, a server that is down or a failed backup. Channels send the same messages to you outside the console." actions={tab === 'inbox' && inbox.data?.unread ? <Button icon={CheckCheck} onClick={() => markRead.mutate()}>Mark all as read</Button> : tab === 'channels' && isAdmin ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button> : undefined} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'inbox', label: 'Inbox', icon: Bell, count: inbox.data?.unread || undefined }, ...(isAdmin ? [{ id: 'channels' as const, label: 'Channels', icon: Send }, { id: 'deliveries' as const, label: 'Delivery history', icon: History }] : [])]} />
       {tab === 'inbox' ? (
-        <Card pad={false}>
-          {!!inbox.data?.items.length && <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-            <SearchBox value={query} onChange={setQuery} placeholder="Search notifications" className="w-72"/>
-            <Select label="Show notifications" value={filter} onChange={setFilter} options={[
-              {value:'', label:'All notifications'}, {value:'unread', label:'Unread'}, {value:'critical', label:'Critical'}, {value:'warning',label:'Warnings'}, {value:'info',label:'Information'}
-            ]}/>
-            {(query || filter) && <Button small onClick={() => { setQuery(''); setFilter('') }}>Reset</Button>}
-            <span className="ml-auto text-[13px] text-muted">{notes.length} of {inbox.data.items.length}</span>
+        <>
+          {!!inbox.data?.items.length && <div className="mb-6 flex flex-wrap items-center gap-2.5">
+            <SearchBox value={query} onChange={setQuery} placeholder="Search notifications" className="w-full sm:w-80" />
+            <Select small label="Show notifications" value={filter} onChange={setFilter} options={[
+              { value: '', label: 'All notifications' }, { value: 'unread', label: 'Unread' }, { value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warnings' }, { value: 'info', label: 'Information' },
+            ]} />
+            {(query || filter) && <Button small variant="ghost" onClick={() => { setQuery(''); setFilter('') }}>Reset</Button>}
+            <span className="ml-auto text-[13px] text-muted tnum" role="status">{notes.length} of {inbox.data.items.length}</span>
           </div>}
           <Load q={inbox}>
-            {(d) => d.items.length === 0 ? <EmptyState icon={Bell} title="Nothing to report">Notifications appear here when something needs attention. Thresholds are under Settings, Alerts.</EmptyState> : (
-              <ul className="divide-y divide-line/60">
-                {!notes.length && <li className="p-6 text-center text-muted">No matching notifications.</li>}
-                {notes.map((n) => (
-                  <li key={n.id} className="flex items-start gap-3 px-4 py-3">
-                    <Status of={n.severity === 'critical' ? 'critical' : n.severity === 'warning' ? 'warning' : 'info'} />
-                    <div className="min-w-0 flex-1">
-                      <div className={n.read ? '' : 'font-semibold'}>{n.title}{n.read ? null : <span className="sr-only"> (unread)</span>}</div>
-                      {n.body ? <div className="mt-0.5 text-[13px] whitespace-pre-wrap text-muted">{n.body}</div> : null}
-                      <div className="mt-0.5 text-[12px] text-muted">{kindsOf[n.kind] ?? n.kind}</div>
-                    </div>
-                    <span className="shrink-0 text-[12px] text-muted" title={utc(n.time)}>{ago(n.time)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {(d) => d.items.length === 0 ? <Card><EmptyState icon={Bell} title="Nothing to report">Notifications appear here when something needs attention. Thresholds are under Settings, Alerts.</EmptyState></Card>
+              : !notes.length ? <Card><p className="p-4 text-center text-muted">No matching notifications.</p></Card>
+              : byDay(notes, (n) => n.time).map((day) => (
+                <Day key={day.key} when={day.when}>
+                  {day.rows.map((n) => {
+                    const [Icon, tone] = kindLook[n.kind] ?? [Info, 'blue']
+                    const bad = n.severity === 'critical'
+                    const loud = bad || n.severity === 'warning'
+                    return (
+                      <Moment key={n.id} time={n.time} icon={Icon} tone={bad ? 'red' : loud ? 'amber' : tone} strong={loud && !n.read} side={loud ? <Status of={bad ? 'critical' : 'warning'} /> : <span className="sr-only">Info</span>}>
+                        <div className={cls('[overflow-wrap:anywhere]', n.read ? 'text-ink/85' : 'font-semibold')}>
+                          {n.read ? null : <><span className="mr-2 mb-px inline-block size-2 rounded-full bg-primary-ink" aria-hidden /><span className="sr-only">Unread: </span></>}{n.title}
+                        </div>
+                        <div className="text-[13px] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{[kindsOf[n.kind] ?? n.kind, n.body].filter(Boolean).join(' · ')}</div>
+                      </Moment>
+                    )
+                  })}
+                </Day>
+              ))}
           </Load>
-        </Card>
+        </>
       ) : null}
       {tab === 'channels' ? (
-        <Card pad={false}>
-          <Load q={channels}>
-            {(rows) => (
-              <DataTable<Res<Channel>>
-                rows={rows}
-                searchHint="Search channels"
-                search={r => r.name}
-                filters={{ 'All methods': r => r.data.type === 'smtp' ? 'Email' : r.data.type, 'All states': r => r.data.enabled ? 'On' : 'Off' }}
-                rowKey={(r) => r.id}
-                onRowClick={setEdit}
-                empty={<EmptyState icon={Send} title="No channels" action={<Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button>}>Without a channel, notifications only show in this inbox.</EmptyState>}
-                columns={[
-                  { key: 'name', header: 'Channel', sort: r => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
-                  { key: 'type', header: 'Sends by', cell: (r) => ({ smtp: 'Email', ntfy: 'ntfy push', webhook: 'Webhook' })[r.data.type] },
-                  { key: 'sev', header: 'From severity', cell: (r) => ({ info: 'Everything', warning: 'Warnings and critical', critical: 'Critical only' } as Record<string, string>)[r.data.minSeverity], hideBelow: 'md' },
-                  { key: 'kinds', header: 'About', cell: (r) => (r.data.kinds?.length ? r.data.kinds.map((k) => kindsOf[k] ?? k).join(', ') : 'Everything'), hideBelow: 'md' },
-                  { key: 'state', header: 'State', cell: (r) => <Status of={r.data.enabled ? 'on' : 'off'} /> },
-                  { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => <RowMenu items={[{ label: 'Send a test message', icon: Send, onClick: () => test.mutate(r.id) }, { label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> },
-                ]}
-              />
-            )}
-          </Load>
-        </Card>
+        <Load q={channels}>
+          {(rows) => rows.length === 0 ? <Card><EmptyState icon={Send} title="No channels" action={<Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>Add channel</Button>}>Without a channel, notifications only show in this inbox.</EmptyState></Card> : (
+            <>
+              {rows.length > 5 ? <SearchBox value={channelQuery} onChange={setChannelQuery} placeholder="Search channels" className="mb-4 w-full sm:w-80" /> : null}
+              <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface shadow-card">
+                {rows.filter((r) => [r.name, methods[r.data.type].name, goesTo(r.data)].join(' ').toLowerCase().includes(rows.length > 5 ? channelQuery.trim().toLowerCase() : '')).map((r) => {
+                  const m = methods[r.data.type]
+                  return (
+                    <li key={r.id} className="cursor-pointer flex-wrap transition-colors hover:bg-raised/40" onClick={(e) => !(e.target as HTMLElement).closest('button,a,[role=menu]') && setEdit(r)}>
+                      <span className={cls('grid size-10 shrink-0 place-items-center rounded-[11px]', r.data.enabled ? 'text-white' : 'bg-raised text-muted')} style={r.data.enabled ? { background: `var(--tone-${m.tone})` } : undefined} aria-hidden><m.icon size={18} /></span>
+                      <div className="min-w-0 flex-1 md:flex md:items-center md:gap-6">
+                        <div className="min-w-0 md:w-2/5">
+                          <button type="button" className="block max-w-full truncate text-[15px] font-semibold hover:underline" onClick={() => setEdit(r)}>{r.name}</button>
+                          <div className="w-hint truncate">{[m.name, goesTo(r.data)].filter(Boolean).join(' · ')}</div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium">{severities[r.data.minSeverity]}</div>
+                          <div className="w-hint">{r.data.kinds?.length ? 'About ' + r.data.kinds.map((k) => kindsOf[k] ?? k).join(', ') : 'About every subject'}</div>
+                        </div>
+                      </div>
+                      <Status of={r.data.enabled ? 'on' : 'off'} />
+                      <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Send a test message', icon: Send, onClick: () => test.mutate(r.id) }, { label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} />
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </Load>
       ) : null}
       {tab === 'deliveries' ? (
         <Card pad={false}>
@@ -105,20 +125,18 @@ export default function Notifications() {
                 search={r => [r.channel,r.title,r.error].join(' ')}
                 filters={{ 'All results': r => r.status, 'All channels': r => r.channel }}
                 rowKey={(r) => r.id}
-                empty={<p className="p-8 text-center text-muted">Nothing has been sent yet.</p>}
+                empty={<EmptyState icon={Send} title="Nothing has been sent yet">Every message a channel sends is listed here, with its result.</EmptyState>}
                 columns={[
-                  { key: 't', header: 'Time', sort: r => r.time, cell: (r) => <span title={utc(r.time)}>{fmtDate(r.time)}</span> },
-                  { key: 'c', header: 'Channel', cell: (r) => r.channel },
-                  { key: 'm', header: 'Message', cell: (r) => r.title },
-                  { key: 's', header: 'State', cell: (r) => (r.status === 'sent' ? <Status of="done">Sent</Status> : r.status === 'failed' ? <Status of="failed" title={r.error} /> : <Status of="running" title={r.error}>Retrying ({r.attempts})</Status>) },
-                  { key: 'e', header: 'Problem', cell: (r) => (r.error ? <span className="text-[13px] text-muted">{r.error}</span> : '—'), hideBelow: 'md' },
+                  { key: 'm', header: 'Message', cell: (r) => { const [Icon] = kindLook[r.kind] ?? [Info]; return <span className="flex items-center gap-3"><span className="w-tile-icon"><Icon size={17} aria-hidden /></span><span className="min-w-0"><span className="block font-semibold">{r.title}</span><span className="w-hint block">To {r.channel}</span></span></span> } },
+                  { key: 's', header: 'State', cell: (r) => <>{r.status === 'sent' ? <Status of="done">Sent</Status> : r.status === 'failed' ? <Status of="failed" title={r.error} /> : <Status of="running" title={r.error}>Retrying ({r.attempts})</Status>}{r.error ? <span className="mt-1 block max-w-[44ch] text-[13px] text-muted [overflow-wrap:anywhere]">{r.error}</span> : null}</> },
+                  { key: 't', header: 'Time', sort: r => r.time, cell: (r) => <span className="whitespace-nowrap" title={utc(r.time)}>{fmtDate(r.time)}</span>, hideBelow: 'md' },
                 ]}
               />
             )}
           </Load>
         </Card>
       ) : null}
-      <EditDialog kind="channels" item={edit} blank={blank} noun="notification channel" onClose={() => setEdit(null)} width={680}>
+      <EditDialog kind="channels" item={edit} blank={blank} noun="notification channel" icon={Send} onClose={() => setEdit(null)} width={680}>
         {(v, set) => (
           <>
             <TextField label="Name" name="name" value={v.name} onChange={(x) => set({ name: x })} autoFocus />
@@ -155,16 +173,24 @@ export default function Notifications() {
                 <SecretField label="Signing secret (optional)" hint={v.webhook.secretSet ? undefined : 'With a secret, each message carries an X-Wabby-Signature header (HMAC-SHA256 of the body) so the receiver can check it came from Wabby.'} isSet={v.webhook.secretSet} value={v.webhook.secret} onChange={(x) => set({ webhook: { ...v.webhook!, secret: x } })} />
               </>
             ) : null}
-            <SelectField label="Send from severity" value={v.minSeverity} onChange={(x) => set({ minSeverity: x })} options={[{ value: 'info', label: 'Everything, including information' }, { value: 'warning', label: 'Warnings and critical' }, { value: 'critical', label: 'Critical only' }]} />
+            <Choice label="Send from severity" columns={3} value={v.minSeverity} onChange={(x) => set({ minSeverity: x })} options={[
+              { value: 'info', icon: Info, title: 'Everything', text: 'Information too.' }, { value: 'warning', icon: TriangleAlert, title: 'Warnings and critical', text: 'What may need you.' }, { value: 'critical', icon: OctagonAlert, title: 'Critical only', text: 'What cannot wait.' },
+            ]} />
             <fieldset>
-              <legend className="mb-1.5 text-[12px] font-medium text-muted">About (none ticked means everything)</legend>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
-                {Object.entries(kindsOf).map(([k, label]) => (
-                  <label key={k} className="flex items-center gap-2">
-                    <input type="checkbox" checked={v.kinds?.includes(k) ?? false} onChange={(e) => set({ kinds: e.target.checked ? [...(v.kinds ?? []), k] : (v.kinds ?? []).filter((x) => x !== k) })} />
-                    {label}
-                  </label>
-                ))}
+              <legend className="text-[13.5px] font-medium">About</legend>
+              <p className="w-hint mb-2.5">Choose none to be told about everything.</p>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(kindsOf).map(([k, label]) => {
+                  const [Icon] = kindLook[k]
+                  const on = v.kinds?.includes(k) ?? false
+                  return (
+                    <label key={k} className="w-tile !items-center !gap-2 !rounded-full !px-3.5 !py-1.5 text-[13px] font-medium" data-on={on || undefined}>
+                      <input type="checkbox" className="sr-only" checked={on} onChange={(e) => set({ kinds: e.target.checked ? [...(v.kinds ?? []), k] : (v.kinds ?? []).filter((x) => x !== k) })} />
+                      {on ? <Check size={15} className="text-primary-ink" aria-hidden /> : <Icon size={15} className="text-muted" aria-hidden />}
+                      {label}
+                    </label>
+                  )
+                })}
               </div>
             </fieldset>
             <Toggle label="Enabled" checked={v.enabled} onChange={(x) => set({ enabled: x })} />

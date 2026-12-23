@@ -14,6 +14,40 @@ Sections marked **Before you update** need an action from you. Each version also
 
 Nothing yet.
 
+## 1.5.0 (2026-12-23)
+
+**A new design for the whole console, and security fixes in the firewall engine.**
+
+**Before you update:** nothing to do. Settings, websites and accounts stay as they are.
+
+**Security**
+- The firewall reads a limited number of values in a request. Values beyond it were passed on unchecked, so an attack behind
+  1,000 filler values got past the rules for cross-site scripting and SQL injection. Such requests are now refused, or recorded
+  in monitor mode. All earlier versions are affected. The limit is now 3,000 values, so long forms and calendar syncs still work.
+- The firewall engine, Coraza, is updated to 3.9.0. It fixes 18 published weaknesses, one of them rated high: a request with a
+  prepared XML body could use up the memory.
+- Uploads that hide a file name from the firewall in a field name or an unusual character set are refused.
+- Update soon if one of your websites uses a security profile with the firewall on.
+
+**New**
+- Automatic bans show the flag and the country of every address, and you can filter them by country. So do the addresses on
+  the Shield overview, the clients on Insights and the latest requests of a website.
+- A new website is built from tiles, with a picture of the way a request takes through Wabby that fills in as you go.
+- A website shows the same picture on its overview. Click a stop to change it.
+
+**Changed**
+- Every page and form has a new look: grouped settings, shorter texts with the rest behind "More", tiles that say what a
+  choice does, and new fonts. The left menu and the dashboard keep their layout.
+- A website has one menu for its parts, Overview, Routes, HTTPS, Protection, Files, Logs and Configuration, instead of tabs
+  inside tabs. What was under Security is now under HTTPS and Protection.
+- Security profiles are edited in eight parts, and rate limits, bots, countries and custom rules one profile at a time.
+- "Save" appears only when something has changed.
+- A new website starts with HTTPS when you already have a certificate that covers its domains. Before, it started without.
+- The firewall refuses more forms that are built wrongly on purpose, and forms with more than 1,000 files. The security event
+  says why a request could not be checked.
+- An exclusion made from a security event also works for addresses with spaces or accents.
+- HTTP/3 is updated to quic-go 0.67.0.
+
 ## 1.4.0 (2026-12-22)
 
 **The sign-in for your websites is set up on one page.**

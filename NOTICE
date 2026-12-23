@@ -37,8 +37,8 @@ Web interface (built into wabby-console)
   Apache ECharts                 Apache-2.0     https://echarts.apache.org
   Lucide icons                   ISC            https://lucide.dev
   Tailwind CSS                   MIT            https://tailwindcss.com
-  Inter (Fontsource)             OFL-1.1        https://github.com/rsms/inter
-  JetBrains Mono (Fontsource)    OFL-1.1        https://www.jetbrains.com/lp/mono
+  Plus Jakarta Sans (Fontsource) OFL-1.1        https://github.com/tokotype/PlusJakartaSans
+  Geist Mono (Fontsource)        OFL-1.1        https://github.com/vercel/geist-font
   qrcode-generator               MIT            https://github.com/kazuhikoarase/qrcode-generator
   country-flag-icons             MIT            https://gitlab.com/catamphetamine/country-flag-icons
 

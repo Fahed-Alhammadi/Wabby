@@ -338,3 +338,42 @@ func TestAllowedAddressCollectsNoBan(t *testing.T) {
 		t.Errorf("%d hidden bans", n)
 	}
 }
+
+// The console shows a flag next to each ban, so the list names the country when it is known.
+func TestBansNameTheirCountry(t *testing.T) {
+	te := newTestEngine(t)
+	path := filepath.Join(te.geo.dir, "countries.mmdb")
+	writeCountryDB(t, path, map[string]string{"198.51.100.0/24": "NL", "2001:db8::/32": "AE"})
+	cfg := &config.AutoBan{Threshold: 1, WindowSec: 60, BanSec: 600}
+	for _, ip := range []string{"198.51.100.9", "2001:db8:1:2::5", "192.0.2.1"} {
+		te.bans.offence(netip.MustParseAddr(ip), cfg)
+	}
+	client := control.NewClient(te.opt.ControlSocket)
+	countries := func() map[string]string {
+		t.Helper()
+		bans, err := client.Bans(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, b := range bans {
+			out[b.IP] = b.Country
+		}
+		return out
+	}
+	want := func(nl, ae string) {
+		t.Helper()
+		got := countries()
+		if len(got) != 3 || got["198.51.100.9"] != nl || got["2001:db8:1:2::/64"] != ae || got["192.0.2.1"] != "" {
+			t.Errorf("countries %v", got)
+		}
+	}
+	want("", "") // country lookup is off
+	te.geo.load(path, te.log)
+	want("NL", "AE")
+	// The same lookup for a list of addresses, as Insights needs it.
+	got, err := client.Countries(context.Background(), []string{"198.51.100.7", "192.0.2.1", "not an address"})
+	if err != nil || len(got) != 1 || got["198.51.100.7"] != "NL" {
+		t.Errorf("countries of a list: %v %v", got, err)
+	}
+}

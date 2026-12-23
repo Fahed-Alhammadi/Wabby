@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { BarChart3, ScrollText, Waypoints, Globe, Pencil, Plus, Power, Trash2 } from 'lucide-react'
+import { AppWindow, BarChart3, CodeXml, FolderOpen, Globe, Pencil, Plus, Power, ScrollText, Settings2, Trash2, UserRoundCheck, Waypoints } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { get } from '../api'
 import type { DiffEntry, Profile, Res, Site } from '../api'
 import { useAuth, useConfigStatus, useList, useSave } from '../data'
@@ -10,8 +11,31 @@ import { DeleteDialog } from '../parts'
 import { Dropdown } from '../pick'
 import { Badge, Card, DataTable, EmptyState, LinkButton, Load, PageHeader, RowMenu, Select, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
+import type { Tone } from '../CategoryIcon'
 
 export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reverse proxy', php: 'PHP', mixed: 'Mixed', console: 'Wabby console', signin: 'Sign-in page' }
+
+/** A quiet coloured tile that leads a row. The colour is the kind of thing, never its state. */
+export function SoftTile({ icon: Icon, tone, small, title }: { icon: LucideIcon; tone: Tone; small?: boolean; title?: string }) {
+  return (
+    <span aria-hidden title={title} className={small ? 'grid size-7 shrink-0 place-items-center rounded-[8px]' : 'grid size-9 shrink-0 place-items-center rounded-[10px]'} style={{ color: `var(--tone-${tone}-ink)`, backgroundColor: `color-mix(in srgb, var(--tone-${tone}-ink) 14%, transparent)` }}>
+      <Icon size={small ? 15 : 18} />
+    </span>
+  )
+}
+
+// The same icons and colours as the routes on a website's own page.
+const siteLook: Record<string, [LucideIcon, Tone]> = { proxy: [AppWindow, 'purple'], static: [FolderOpen, 'teal'], php: [CodeXml, 'indigo'], mixed: [Waypoints, 'cyan'], console: [Settings2, 'blue'], signin: [UserRoundCheck, 'indigo'] }
+
+export function SiteTile({ type, small }: { type?: string; small?: boolean }) {
+  const [icon, tone] = siteLook[type ?? ''] ?? [Globe, 'slate' as Tone]
+  return <SoftTile icon={icon} tone={tone} small={small} title={siteTypes[type ?? '']} />
+}
+
+/** Domains of a website: the first one, and how many more. */
+export function Domains({ of }: { of: string[] }) {
+  return <span className="font-data" title={of.join(', ')}>{of[0]}{of.length > 1 ? <span className="text-muted"> +{of.length - 1}</span> : null}</span>
+}
 
 export default function Sites() {
   const { canWrite } = useAuth()
@@ -43,17 +67,17 @@ export default function Sites() {
               toolbar={rows.length > 0 && <>
                 <Select label="Website type" small value={type} onChange={setType} options={[{value:'',label:'All types'}, ...Object.entries(siteTypes).map(([value,label]) => ({value,label}))]}/>
                 <Select label="Website state" small value={status} onChange={setStatus} options={[{value:'',label:'All states'}, ...['Enabled','Disabled','Maintenance'].map(label => ({value:label,label}))]}/>
-                {(type || status) && <button className="text-[13px] text-primary-ink" onClick={() => { setType(''); setStatus('') }}>Clear filters</button>}
+                {(type || status) && <button className="text-[13px] font-medium text-primary-ink hover:underline" onClick={() => { setType(''); setStatus('') }}>Clear filters</button>}
               </>}
               rowKey={(r) => r.id}
-              searchHint="Search websites, domains or profiles"
+              searchHint="Search name, domain, profile"
               search={(r) => `${r.name} ${r.data.domains.join(' ')} ${profileName(r.data.profileId)}`}
               onRowClick={(r) => navigate(`/sites/${r.id}`)}
               initialSort={{ key: 'name', dir: 1 }}
               empty={type || status ? <p className="p-8 text-center text-muted">No websites match these filters.</p> : <EmptyState icon={Globe} title="No websites yet" action={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton> : undefined}>Create one to serve a folder of files or to put an app behind Wabby.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <div className="flex flex-wrap items-center gap-2"><Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link>{drafts.has(r.id) && <Badge tone="warn" icon={false}>Draft</Badge>}</div> },
-                { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span> },
+                { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <div className="flex items-center gap-3"><SiteTile type={r.data.type} /><Link to={`/sites/${r.id}`} className="font-semibold hover:underline">{r.name}<span className="block text-[13px] font-normal text-muted md:hidden"><Domains of={r.data.domains} /></span></Link>{drafts.has(r.id) && <Badge tone="warn" icon={false}>Draft</Badge>}</div> },
+                { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 'md' },
                 { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 'md' },
                 { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Status of={({ auto: 'letsEncrypt', internal: 'internalCA', manual: 'ownCert' } as const)[r.data.certMode as 'auto'] ?? 'https'} /> : <Status of="httpOnly" />), hideBelow: 'md' },
                 {
@@ -89,7 +113,7 @@ export default function Sites() {
       <DeleteDialog kind="sites" item={remove} noun="website" onClose={() => setRemove(null)} query={withFiles ? '?deleteFiles=1' : ''}>
         <div className="space-y-3">
           <p>The website stops answering for {remove?.data.domains.join(', ')} once you publish. Its certificates stay under Certificates until you delete them there.</p>
-          <Toggle label="Also delete its files and versions" hint="Its folder in the sites folder is removed when you publish the deletion, with every version in it. It cannot be brought back. Off: the folder stays." checked={withFiles} onChange={setWithFiles} />
+          <Toggle label="Also delete its files and versions" hint="They cannot be brought back. The website's folder is removed with every version in it when you publish the deletion. Off: the folder stays." checked={withFiles} onChange={setWithFiles} />
         </div>
       </DeleteDialog>
     </>

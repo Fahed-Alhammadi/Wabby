@@ -1,16 +1,16 @@
-@font-face { font-family: "Inter"; src: url("inter-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("jetbrains-mono-latin.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: "Plus Jakarta Sans"; src: url("plus-jakarta-sans-latin.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("geist-mono-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  /* The console's own colours: Graphite and Light, one blue, and one colour per part of the job. */
-  --dark: #101216; --dark-2: #191c22; --dark-line: #30343d; --on-dark: #f4f5f7; --on-dark-muted: #adb4bf; --on-dark-soft: #d0d4da;
-  --paper: #f5f6f8; --white: #fff; --ink: #191c22; --muted: #535d6c; --line: #dfe2e7;
-  --blue: #245bd6; --blue-dark: #194fbd;
+  /* The console's own colours: navy and light, one blue, and one colour per part of the job. */
+  --dark: #0b111e; --dark-2: #131c2e; --dark-line: #22304a; --on-dark: #f2f5fc; --on-dark-muted: #a5b2ca; --on-dark-soft: #ccd5e6;
+  --paper: #eef2f9; --white: #fff; --ink: #111a2e; --muted: #52607a; --line: #dce3ef;
+  --blue: #2459e0; --blue-dark: #194fbd;
   --serve: #2563eb; --route: #7c3aed; --protect: #0d9f6e;
   --serve-lit: #6ea8ff; --route-lit: #b49bff; --protect-lit: #4ade80;
   --wrap: 1200px;
-  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -43,8 +43,8 @@ ul, ol { padding: 0; list-style: none; }
 .hero .intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 56px; align-items: end; padding: 44px 0 0; }
 .hero .intro p { font-size: clamp(18px, 1.7vw, 21px); line-height: 1.55; color: var(--on-dark-soft); max-width: 56ch; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; }
-.btn { display: inline-flex; align-items: center; height: 50px; padding: 0 24px; border-radius: 10px; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--on-dark); border: 1px solid #3a3f49; }
-.btn:hover { border-color: #5d6470; }
+.btn { display: inline-flex; align-items: center; height: 50px; padding: 0 24px; border-radius: 10px; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--on-dark); border: 1px solid #2b3a57; }
+.btn:hover { border-color: #45587c; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.primary:hover { background: var(--blue-dark); border-color: var(--blue-dark); }
 .hero .shot { margin: 60px 0 -170px; position: relative; }
@@ -59,7 +59,7 @@ ul, ol { padding: 0; list-style: none; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 /* Screenshots */
-.shot { border-radius: 14px; overflow: hidden; background: var(--dark); border: 1px solid #2a2e36; box-shadow: 0 36px 70px -34px rgba(0, 0, 0, .5), 0 6px 18px -8px rgba(0, 0, 0, .25); }
+.shot { border-radius: 14px; overflow: hidden; background: var(--dark); border: 1px solid #1e2a42; box-shadow: 0 36px 70px -34px rgba(0, 0, 0, .5), 0 6px 18px -8px rgba(0, 0, 0, .25); }
 a.shot { display: block; }
 figcaption { margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--muted); max-width: 62ch; }
 
@@ -115,8 +115,8 @@ figcaption { margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--m
 .steps b { font-size: 19px; letter-spacing: -.01em; align-self: end; }
 .steps p { color: var(--muted); font-size: 16px; }
 .steps pre { grid-column: 2; margin-top: 8px; }
-pre { margin: 0; padding: 18px 20px; background: var(--dark); border-radius: 12px; overflow-x: auto; font: 14px/1.7 var(--mono); color: #dfe2e7; }
-code { font: .9em var(--mono); background: #e9ebef; padding: 2px 6px; border-radius: 5px; }
+pre { margin: 0; padding: 18px 20px; background: var(--dark); border-radius: 12px; overflow-x: auto; font: 14px/1.7 var(--mono); color: #dce3ef; }
+code { font: .9em var(--mono); background: #eaeff8; padding: 2px 6px; border-radius: 5px; }
 pre code { font-size: inherit; background: none; padding: 0; }
 
 /* Looks */

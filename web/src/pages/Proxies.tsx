@@ -1,7 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Waypoints } from 'lucide-react'
+import { ArrowRight, Lock, LockOpen, Plus, Waypoints } from 'lucide-react'
 import type { Pool, Site } from '../api'
-import { useAuth, useEngine, useList } from '../data'
+import { useAuth, useList } from '../data'
+import { PoolStatus } from '../parts'
 import { Card, Code, DataTable, EmptyState, LinkButton, Load, PageHeader } from '../ui'
 import { Status } from '../status'
 
@@ -10,20 +11,12 @@ export default function Proxies() {
   const navigate = useNavigate()
   const sites = useList<Site>('sites')
   const pools = useList<Pool>('pools')
-  const engine = useEngine()
   const rows = (sites.data ?? []).flatMap((s) => s.data.routes.map((r, i) => ({ s, r, i })).filter((x) => x.r.action.type === 'proxy'))
   const poolById = new Map(pools.data?.map(p => [p.id,p]))
-  const health = (poolId: string) => {
-    const ups = engine.data?.status?.upstreams.filter((u) => u.poolId === poolId) ?? []
-    if (!engine.data?.online) return <Status of="unknown" />
-    if (ups.length === 0) return <Status of="notPublished" />
-    if (ups.every((u) => !u.checked)) return <Status of="notChecked" title="Wabby has not checked this app (yet), so it does not know." />
-    const up = ups.filter((u) => u.healthy).length
-    return up === ups.length ? <Status of="up">{ups.length > 1 ? `${up} of ${ups.length} up` : 'Reachable'}</Status> : up === 0 ? <Status of="down" title={ups[0]?.lastError} /> : <Status of="partly">{up} of {ups.length} up</Status>
-  }
+  const add = canWrite ? <LinkButton to="/routes/new" icon={Plus} variant="primary">New reverse proxy</LinkButton> : undefined
   return (
     <>
-      <PageHeader title="Reverse proxies" description="Open a row to edit the route. Select the upstream status to inspect its servers." actions={canWrite ? <LinkButton to="/routes/new" icon={Plus} variant="primary">New reverse proxy</LinkButton> : undefined} />
+      <PageHeader title="Reverse proxies" description="Which address leads to which app." actions={add} />
       <Card pad={false}>
         <Load q={sites}>
           {() => (
@@ -34,13 +27,40 @@ export default function Proxies() {
               rowKey={(x) => x.s.id + x.i}
               search={(x) => `${x.s.name} ${x.s.data.domains.join(' ')} ${x.r.match.path} ${poolById.get(x.r.action.proxy?.poolId ?? '')?.name ?? ''}`}
               onRowClick={(x) => navigate(`/sites/${x.s.id}#routes`)}
-              empty={<EmptyState icon={Waypoints} title="No reverse proxies yet" action={canWrite ? <LinkButton to="/routes/new" icon={Plus} variant="primary">New reverse proxy</LinkButton> : undefined}>Put an app that runs on this server or elsewhere behind a domain, with HTTPS and protection in front.</EmptyState>}
+              empty={<EmptyState icon={Waypoints} title="No reverse proxies yet" action={add}>Put an app that runs on this server or elsewhere behind a domain, with HTTPS and protection in front.</EmptyState>}
               columns={[
-                { key: 'from', header: 'Incoming requests', sort: (x) => x.s.data.domains[0] ?? '', cell: (x) => <span className="font-mono text-[13px]">{x.s.data.tls.enabled ? 'https' : 'http'}://{x.s.data.domains[0]}{x.r.match.path}</span> },
-                { key: 'to', header: 'Destination pool', cell: (x) => { const p = poolById.get(x.r.action.proxy?.poolId ?? ''); return p ? <span>{p.name} <span className="block font-mono text-[12px] text-muted">{p.data.upstreams.map((u) => u.url).join(', ')}</span></span> : <Code>{x.r.action.proxy?.poolId}</Code> } },
-                { key: 'site', header: 'Website', sort: (x) => x.s.name, cell: (x) => <Link to={`/sites/${x.s.id}`} className="hover:underline">{x.s.name}</Link>, hideBelow: 'md' },
-                { key: 'health', header: 'Upstream', cell: x => <Link title="View server checks" to={'/health?pool=' + encodeURIComponent(x.r.action.proxy?.poolId ?? '')}>{health(x.r.action.proxy?.poolId ?? '')}</Link> },
-                { key: 'state', header: 'State', cell: (x) => <Status of={x.s.data.enabled && x.s.data.maintenance?.enabled ? 'maintenance' : x.s.data.enabled ? 'enabled' : 'disabled'} />, hideBelow: 'md' },
+                {
+                  key: 'from', header: 'Incoming requests', sort: (x) => x.s.data.domains[0] ?? '',
+                  cell: (x) => {
+                    const https = x.s.data.tls.enabled, ink = `var(--tone-${https ? 'green' : 'slate'}-ink)`
+                    const more = x.s.data.domains.length - 1
+                    return (
+                      <span className="flex items-center gap-3">
+                        <span className="w-tile-icon" title={https ? 'HTTPS' : 'HTTP only'} style={{ color: ink, background: `color-mix(in srgb, ${ink} 13%, transparent)` }}>{https ? <Lock size={17} aria-hidden /> : <LockOpen size={17} aria-hidden />}</span>
+                        <span className="min-w-0">
+                          <span className="font-data block font-semibold break-all">{x.s.data.domains[0]}{x.r.match.path === '/' ? '' : x.r.match.path}{more > 0 ? <span className="font-normal text-muted" title={x.s.data.domains.slice(1).join(', ')}> +{more}</span> : null}</span>
+                          <span className="w-hint block">{https ? 'HTTPS' : 'HTTP'} · <Link to={`/sites/${x.s.id}`} className="hover:text-ink hover:underline">{x.s.name}</Link></span>
+                          <span className="w-hint block md:hidden">to {poolById.get(x.r.action.proxy?.poolId ?? '')?.name ?? x.r.action.proxy?.poolId}</span>
+                        </span>
+                      </span>
+                    )
+                  },
+                },
+                {
+                  key: 'to', header: 'Goes to', hideBelow: 'md',
+                  cell: (x) => {
+                    const p = poolById.get(x.r.action.proxy?.poolId ?? '')
+                    const urls = p?.data.upstreams.map((u) => u.url) ?? []
+                    return (
+                      <span className="flex items-center gap-4">
+                        <ArrowRight size={16} className="shrink-0 text-muted" aria-hidden />
+                        {p ? <span className="min-w-0"><span className="block font-medium">{p.name}</span><span className="w-hint block" title={urls.join(', ')}>{urls[0]?.replace(/^http:\/\//, '')}{urls.length > 1 ? ` +${urls.length - 1}` : ''}</span></span> : <Code>{x.r.action.proxy?.poolId}</Code>}
+                      </span>
+                    )
+                  },
+                },
+                { key: 'health', header: 'App', cell: x => <Link title="View server checks" to={'/health?pool=' + encodeURIComponent(x.r.action.proxy?.poolId ?? '')}><PoolStatus pool={poolById.get(x.r.action.proxy?.poolId ?? '')} one="Reachable" /></Link> },
+                { key: 'state', header: 'Website', cell: (x) => <Status of={x.s.data.enabled && x.s.data.maintenance?.enabled ? 'maintenance' : x.s.data.enabled ? 'enabled' : 'disabled'} />, hideBelow: 'md' },
               ]}
             />
           )}

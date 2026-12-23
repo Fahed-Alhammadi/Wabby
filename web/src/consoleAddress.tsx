@@ -1,14 +1,18 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Globe, Send } from 'lucide-react'
+import { ExternalLink, FileBadge, Globe, LayoutDashboard, Lock, LogIn, Send, UserRound } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { Tone } from './CategoryIcon'
 import { get, post } from './api'
 import type { Certificate, Res, Site } from './api'
-import { CertFields } from './certs'
+import { CertFields, Tile } from './certs'
+import { RequestPath } from './flow'
 import { invalidateConfig, useConfigStatus, useList } from './data'
 import { blankSite, coveredBy } from './parts'
 import { PublishDialog } from './shell'
 import { Status } from './status'
-import { Button, DefList, Dialog, FormErrors, Notice, SaveError, TextField } from './ui'
+import { Button, Dialog, FormErrors, Notice, SaveError, TextField } from './ui'
 import { clone, siteAddress } from './lib'
 
 // A website that opens the console itself, so it has a name and HTTPS. Passkeys need both, and
@@ -27,14 +31,19 @@ export function useConsoleSite() {
 
 export function ConsoleAddressDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { site } = useConsoleSite()
+  if (!open) return null
+  return site ? <Live site={site} onClose={onClose} /> : <Create onClose={onClose} />
+}
+
+function Frame({ onClose, footer, children }: { onClose: () => void; footer: ReactNode; children: ReactNode }) {
   return (
-    <Dialog open={open} onClose={onClose} title="A secure address for the console" width={620}>
-      {site ? <Live site={site} onClose={onClose} /> : <Create />}
+    <Dialog open onClose={onClose} title="A secure address for the console" description="Passkeys work only at an address with a name and HTTPS." icon={Lock} tone="green" width={820} footer={footer}>
+      <div className="space-y-5">{children}</div>
     </Dialog>
   )
 }
 
-function Create() {
+function Create({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
   const [name, setName] = useState('')
   const [cert, setCert] = useState({ certMode: 'auto' as Site['certMode'], acmeChallenge: 'http-01', dnsProviderId: '', keyType: 'ec256' })
@@ -62,19 +71,39 @@ function Create() {
   }
   return (
     <FormErrors error={error}>
-      <div className="space-y-4">
-        <p>Passkeys work only at an address with a name and HTTPS. Wabby can serve this console at such an address itself, with its own certificate, like any other website.</p>
-        <TextField label="Name" name="domains" mono placeholder="wabby.example.com" value={name} onChange={setName}
-          hint="Point this name at this server first, with an A or AAAA record at your DNS provider." error={problem ?? undefined} />
-        {domain && !problem ? <CertFields {...cert} domains={[domain]} suggest onChange={(p) => setCert((c) => ({ ...c, ...p }))} /> : null}
-        <Notice tone="warn" title="The sign-in page will be reachable at this name">Anyone who can reach the name sees the sign-in page. Wabby locks out repeated wrong passwords. Use long passwords, or add a security profile or IP rules to this website afterwards.</Notice>
-        <div className="flex items-center gap-3 border-t border-line pt-4">
+      <Frame onClose={onClose} footer={
+        <>
+          <span className="mr-auto self-center text-[13px] text-muted">It goes to the draft. You publish it next.</span>
           <Button variant="primary" icon={Globe} busy={busy} disabled={!domain || !!problem} onClick={create}>Create the website</Button>
-          <span className="text-[13px] text-muted">It goes to the draft. You publish it in the next step.</span>
-        </div>
+        </>
+      }>
+        <div className="max-sm:hidden"><RequestPath label="How the console is reached" stops={[
+          { key: 'you', icon: UserRound, tone: 'slate', label: 'From', value: 'You', on: true },
+          { key: 'address', icon: Globe, tone: 'cyan', label: 'Address', value: domain && !problem ? domain : 'No address yet', on: !!domain && !problem },
+          { key: 'https', icon: Lock, tone: 'green', label: 'HTTPS', value: ({ auto: "Let's Encrypt", internal: 'Internal CA', manual: 'Existing' } as Record<string, string>)[cert.certMode] ?? 'On', on: !!domain && !problem },
+          { key: 'signin', icon: LogIn, tone: 'indigo', label: 'Then', value: 'Sign-in page', on: true },
+          { key: 'console', icon: LayoutDashboard, tone: 'blue', label: 'Opens', value: 'This console', on: true },
+        ]} /></div>
+        <TextField label="Name" name="domains" mono placeholder="wabby.example.com" value={name} onChange={setName}
+          hint="Point it at this server first, with an A or AAAA record at your DNS provider." error={problem ?? undefined} />
+        {domain && !problem ? <CertFields {...cert} domains={[domain]} suggest onChange={(p) => setCert((c) => ({ ...c, ...p }))} /> : null}
+        <Notice tone="warn" title="Anyone who can reach this address sees the sign-in page">Wabby locks out repeated wrong passwords. Use long passwords, or add a security profile or IP rules to this website afterwards.</Notice>
         <SaveError error={error} />
-      </div>
+      </Frame>
     </FormErrors>
+  )
+}
+
+function Row({ icon, tone, label, children, state }: { icon: LucideIcon; tone: Tone; label: string; children: ReactNode; state?: ReactNode }) {
+  return (
+    <li className="flex-wrap">
+      <Tile icon={icon} tone={tone} />
+      <div className="min-w-0 flex-1 basis-40">
+        <div className="text-[13px] text-muted">{label}</div>
+        <div className="font-data font-semibold break-all">{children}</div>
+      </div>
+      {state}
+    </li>
   )
 }
 
@@ -88,32 +117,33 @@ function Live({ site, onClose }: { site: Res<Site>; onClose: () => void }) {
   const live = status.data?.active && !status.data.pending
   const url = `${base}/settings/account`
   const certState = !cert ? 'certPending' : cert.status === 'valid' ? 'certValid' : cert.status === 'failed' ? 'failed' : 'certPending'
-  const certText = !cert ? 'Requested once published' : cert.status === 'valid' ? 'Ready' : cert.status === 'failed' ? `Failed: ${cert.lastError || 'see Certificates'}` : 'Being issued'
+  const certText = !cert ? (live ? 'Being requested' : 'Requested once published') : cert.status === 'valid' ? 'Ready' : cert.status === 'failed' ? `Failed: ${cert.lastError || 'see Certificates'}` : 'Being issued'
   return (
-    <div className="space-y-4">
-      <DefList items={[
-        ['Address', <span className="font-mono">{base}</span>],
-        ['Website', live ? <Status of="enabled">Published</Status> : <Status of="notPublished">In the draft, not published yet</Status>],
-        ['Certificate', <Status of={certState}>{certText}</Status>],
-      ]} />
-      {!live ? (
+    <>
+      <Frame onClose={onClose} footer={live ? (
         <>
-          <p>Publish the draft to make the address live. The certificate is requested right after.</p>
-          {status.data && status.data.changes > 1 ? <Notice tone="info">The draft has other changes too. Publishing makes all of them live; the review shows each one.</Notice> : null}
-          <Button variant="primary" icon={Send} onClick={() => setPublishing(true)}>Review & publish</Button>
+          <Button onClick={onClose}>Close</Button>
+          <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-(--w-ctl) min-w-0 items-center gap-2 rounded-input bg-btn px-4 font-medium text-btn-ink hover:brightness-110"><span className="truncate">Open {base}</span> <ExternalLink size={14} className="shrink-0" aria-hidden /></a>
         </>
-      ) : (
-        <>
-          <p>Open the console at its new address, sign in there and add the passkey on the Account page. A passkey works only at the address where it was made.</p>
-          {cert?.status !== 'valid' ? <Notice tone="info">Until the certificate is ready, the browser warns about the address.</Notice> : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <a href={url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-input bg-primary px-3.5 font-medium text-white hover:brightness-110">Open {base} <ExternalLink size={14} aria-hidden /></a>
-            <Button onClick={onClose}>Close</Button>
-          </div>
-          <p className="text-[13px] text-muted">If it does not open, check that the name points to this server and that ports 80 and 443 reach Wabby. The website is listed under Websites as “{site.name}”.</p>
-        </>
-      )}
+      ) : <Button variant="primary" icon={Send} onClick={() => setPublishing(true)}>Review & publish</Button>}>
+        <ul className="w-rows rounded-card border border-line">
+          <Row icon={Globe} tone="cyan" label="Address" state={live ? <Status of="enabled">Published</Status> : <Status of="notPublished">In the draft, not published yet</Status>}>{base}</Row>
+          <Row icon={FileBadge} tone="green" label="Certificate" state={<Status of={certState}>{certText}</Status>}>{cert ? cert.domains[0] : domain}</Row>
+        </ul>
+        {!live ? (
+          <>
+            <p className="text-muted">Publish the draft to make the address live. The certificate is requested right after.</p>
+            {status.data && status.data.changes > 1 ? <Notice tone="info">The draft has other changes too. Publishing makes all of them live; the review shows each one.</Notice> : null}
+          </>
+        ) : (
+          <>
+            <p>Open the console there, sign in, and add the passkey on the Account page. A passkey works only at the address where it was made.</p>
+            {cert?.status !== 'valid' ? <Notice tone="info">Until the certificate is ready, the browser warns about the address.</Notice> : null}
+            <p className="w-hint">If it does not open, check that the name points to this server and that ports 80 and 443 reach Wabby. The website is listed under Websites as “{site.name}”.</p>
+          </>
+        )}
+      </Frame>
       <PublishDialog open={publishing} onClose={() => setPublishing(false)} />
-    </div>
+    </>
   )
 }

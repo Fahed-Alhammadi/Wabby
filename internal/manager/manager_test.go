@@ -730,12 +730,18 @@ func TestIPRulesAndSecurityEvents(t *testing.T) {
 		t.Errorf("the event stores the query string: %q", p)
 	}
 	var sec struct {
-		Total int
-		Types []map[string]any
+		Total   int
+		Types   []map[string]any
+		Clients []map[string]any
 	}
 	r.call("GET", "/insights/security?hours=1", nil, &sec)
 	if sec.Total == 0 || len(sec.Types) == 0 {
 		t.Errorf("security summary: %+v", sec)
+	}
+	if len(sec.Clients) == 0 || sec.Clients[0]["key"] == "" || sec.Clients[0]["count"].(float64) < 1 {
+		t.Errorf("blocked addresses: %v", sec.Clients)
+	} else if _, named := sec.Clients[0]["country"]; !named {
+		t.Errorf("an address without its country field: %v", sec.Clients[0])
 	}
 	var ov struct {
 		Total map[string]any

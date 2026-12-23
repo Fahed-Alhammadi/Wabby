@@ -124,6 +124,19 @@ func (m *Manager) topRoutes() {
 			rows.Close()
 			out[names[kind]] = list
 		}
+		// The country of each visitor address, for the flag beside it. Without the engine there is none.
+		clients := out["clients"].([]map[string]any)
+		ips := make([]string, len(clients))
+		for i, x := range clients {
+			ips[i], x["country"] = x["key"].(string), ""
+		}
+		ectx, cancel := context.WithTimeout(c.r.Context(), 3*time.Second)
+		defer cancel()
+		if found, err := m.engine.Countries(ectx, ips); err == nil {
+			for i, x := range clients {
+				x["country"] = found[ips[i]]
+			}
+		}
 		// Every request has a status code, so their sum is the number of requests counted.
 		var total int64
 		m.insights.QueryRowContext(c.r.Context(), "SELECT COALESCE(SUM(count), 0) FROM top_hour WHERE "+where, args("status")...).Scan(&total)

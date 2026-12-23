@@ -1,12 +1,15 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/plus-jakarta-sans';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme {
   --font-sans: var(--w-font);
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-mono: var(--w-mono);
+  --color-field: var(--w-field);
+  --color-btn: var(--w-btn);
+  --color-btn-ink: var(--w-btn-ink);
   --color-bg: var(--w-bg);
   --color-side: var(--w-side);
   --color-surface: var(--w-surface);
@@ -30,43 +33,23 @@
 
 /* Shared surface, interaction and status colors. */
 :root {
-  --w-font: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --w-r1: 7px;
-  --w-r2: 10px;
-  --w-r3: 14px;
-  --w-bg: #f5f6f8;
-  --w-side: #fafbfc;
-  --w-surface: #ffffff;
-  --w-raised: #eff0f3;
-  --w-line: #dfe2e7;
-  --w-ink: #191c22;
-  --w-muted: #535d6c;
   --w-primary: #245bd6;
   --w-primary-ink: #194fbd;
   --w-accent: #245bd6;
   --w-ok: #06734b;
   --w-warn: #8a5204;
   --w-bad: #b62232;
-  --w-selected: #e5eeff;
   --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
   --w-shadow-pop: 0 18px 48px -12px rgb(12 21 48 / 0.28), 0 4px 12px rgb(12 21 48 / 0.08);
   color-scheme: light;
 }
 [data-theme='dark'] {
-  --w-bg: #101216;
-  --w-side: #14161b;
-  --w-surface: #191c22;
-  --w-raised: #242831;
-  --w-line: #30343d;
-  --w-ink: #f4f5f7;
-  --w-muted: #adb4bf;
   --w-primary: #245bd6;
   --w-primary-ink: #90b7ff;
   --w-accent: #90b7ff;
   --w-ok: #67d8a4;
   --w-warn: #f8c66c;
   --w-bad: #ff8888;
-  --w-selected: #203352;
   --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
   --w-shadow-pop: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
   color-scheme: dark;
@@ -88,6 +71,12 @@ h3 {
 /* Page titles and large figures sit a little tighter. */
 .display {
   letter-spacing: -0.02em;
+}
+h1.display {
+  font-size: var(--w-h1);
+  font-weight: var(--w-h1-weight);
+  letter-spacing: var(--w-h1-track);
+  line-height: 1.2;
 }
 code,
 pre,
@@ -125,7 +114,7 @@ dialog {
   animation: w-in 0.12s ease-out;
 }
 dialog::backdrop {
-  background: rgb(4 8 18 / 0.62);
+  background: rgb(0 0 0 / 0.6);
   backdrop-filter: blur(2px);
 }
 dialog[open] {
@@ -134,11 +123,13 @@ dialog[open] {
 dialog[open]::backdrop {
   animation: w-fade 0.18s ease-out;
 }
-input,
-select,
-textarea,
-button {
-  font-family: inherit;
+@layer base {
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
 }
 ::selection {
   background: color-mix(in srgb, var(--w-primary) 35%, transparent);
@@ -228,12 +219,8 @@ button {
 }
 .w-pop [role=option][data-active=true] { box-shadow: inset 3px 0 var(--w-primary-ink); }
 .w-pop [role=option] { min-height: 36px; overflow-wrap: anywhere; }
-main table th { color: var(--w-muted); letter-spacing: .015em; }
-main table tbody td { padding-block: 12px; }
-main details > summary { cursor: pointer; color: var(--w-primary-ink); font-weight: 600; }
-main details[open] > summary { margin-bottom: 12px; }
-main [role=combobox], main input:not([type=radio],[type=checkbox]), main textarea { border-color: color-mix(in srgb,var(--w-muted) 45%,var(--w-line)); }
-main [aria-invalid=true] { border-color: var(--w-bad) !important; }
+main table th { color: var(--w-muted); }
+main table tbody td { padding-block: 13px; }
 .w-hero { background: #191b1f; color: white; }
 .w-grid { background-image: radial-gradient(#ffffff28 1px,transparent 1px); background-size: 17px 17px; }
 
@@ -247,7 +234,7 @@ main [aria-invalid=true] { border-color: var(--w-bad) !important; }
   }
   dialog[data-drawer][open] { animation: slide-editor .18s ease-out; }
   dialog[data-drawer] > div { height: 100%; max-height: 100%; }
-  dialog[data-drawer]::backdrop { background: rgb(4 8 18 / .38); backdrop-filter: none; }
+  dialog[data-drawer]::backdrop { background: rgb(0 0 0 / .45); backdrop-filter: none; }
 }
 @keyframes slide-editor { from { transform: translateX(24px); opacity: .5; } }
 
@@ -255,10 +242,8 @@ main tbody tr[tabindex]:focus-visible { outline-offset: -2px; background: var(--
 main table td { overflow-wrap: break-word; }
 main table td .font-mono { word-break: normal; }
 main table th button:hover { color: var(--w-primary-ink); }
-main table th button:not(:has(svg))::after { content: '↕'; opacity: .5; font-size: 11px; }
-main table thead { background-color: color-mix(in srgb, var(--w-raised) 60%,var(--w-surface)); }
+main table th button:not(:has(svg))::after { content: '↕'; opacity: .35; font-size: 11px; }
 
-.settings-list .no-settings:not(:only-child) { display: none; }
 
 progress { appearance: none; border-radius: 999px; background: #ffffff29; overflow: hidden; }
 progress::-webkit-progress-bar { background: transparent; }
@@ -271,10 +256,6 @@ aside a[aria-current="page"] {
   box-shadow: inset 3px 0 var(--w-primary-ink);
 }
 main tbody tr:not([aria-selected=true]):hover { background-color: color-mix(in srgb, var(--w-raised) 65%, transparent); }
-:where(main, dialog) :is(input, textarea, select, [role=combobox]):focus-visible {
-  outline: 2px solid var(--w-accent);
-  outline-offset: 2px;
-}
 
 .nav-icon {
   display: inline-grid;

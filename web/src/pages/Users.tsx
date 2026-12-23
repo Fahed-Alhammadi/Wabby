@@ -1,19 +1,20 @@
 import { useSearchParams } from 'react-router-dom'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ImageOff, Pencil, Plus, Trash2, Users as UsersIcon } from 'lucide-react'
+import { Crown, Eye, ImageOff, Pencil, Plus, Trash2, UserPlus, UserRound, Users as UsersIcon, Wrench } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { Avatar, displayName } from '../avatar'
 import { del, get, post, put } from '../api'
 import type { User } from '../api'
 import { useAuth } from '../data'
-import { ago, fmtDate, utc } from '../lib'
-import { Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, SelectField, TextField, Toggle, errText, useToast } from '../ui'
+import { ago, cls, fmtDate, utc } from '../lib'
+import { Badge, Button, Card, Choice, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, PageHeader, RowMenu, SaveError, TextField, Toggle, errText, useFieldError, useToast } from '../ui'
 import { Status } from '../status'
 
-const roles = [
-  {value: 'viewer', label: 'Viewer', hint: 'View the console without making changes.'},
-  {value: 'operator', label: 'Operator', hint: 'Manage websites and protection.'},
-  {value: 'admin', label: 'Administrator', hint: 'Manage the console, including users and roles.'},
+const roles: { value: User['role']; title: string; icon: LucideIcon; tone: string; text: string }[] = [
+  { value: 'viewer', title: 'Viewer', icon: Eye, tone: 'slate', text: 'Looks, changes nothing.' },
+  { value: 'operator', title: 'Operator', icon: Wrench, tone: 'blue', text: 'Manages websites and protection.' },
+  { value: 'admin', title: 'Administrator', icon: Crown, tone: 'purple', text: 'Everything, also users and roles.' },
 ]
 export const roleLabel: Record<string, string> = { viewer: 'Viewer', operator: 'Operator', admin: 'Administrator' }
 type Form = { id?: string; username: string; firstName: string; lastName: string; avatar?: string; email: string; role: string; password: string; disabled: boolean; canExportCerts: boolean; canManageFiles: boolean; resetTOTP: boolean; totpEnabled?: boolean; sso?: boolean }
@@ -47,10 +48,20 @@ export default function Users() {
               onRowClick={(u) => (save.reset(), setForm({ ...blank, ...u, password: '', resetTOTP: false }))}
               empty={<EmptyState icon={UsersIcon} title="No users" />}
               columns={[
-                { key: 'user', header: 'User', sort: (u) => u.username, cell: (u) => <span className="flex items-center gap-3"><Avatar user={u} size="md" /><span className="min-w-0"><span className="font-medium">{displayName(u)}</span>{u.id === me.id ? <span className="text-muted"> (you)</span> : null}<span className="block text-[12px] text-muted">{u.username}{u.email ? ` · ${u.email}` : ''}</span></span></span> },
-                { key: 'role', header: 'Role', sort: u => u.role, cell: (u) => roleLabel[u.role] ?? u.role },
-                { key: '2fa', header: 'Two-factor', cell: (u) => <Status of={u.totpEnabled ? 'on' : 'off'} />, hideBelow: 'md' },
-                { key: 'sso', header: 'Signs in with', cell: (u) => (u.sso ? 'Single sign-on' : 'Password'), hideBelow: 'lg' },
+                { key: 'user', header: 'User', sort: (u) => u.username, cell: (u) => (
+                  <span className={cls('flex items-center gap-3.5', u.disabled && 'opacity-60')}>
+                    <Avatar user={u} size="md" className="!size-11 !text-[15px]" />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 text-[15px] font-semibold">{displayName(u)}{u.id === me.id ? <Badge icon={false} tone="info">You</Badge> : null}</span>
+                      <span className="w-hint block [overflow-wrap:anywhere]">{u.username}{u.email ? ` · ${u.email}` : ''}</span>
+                    </span>
+                  </span>
+                ) },
+                { key: 'role', header: 'Role', sort: u => u.role, cell: (u) => {
+                  const r = roles.find((x) => x.value === u.role)
+                  return r ? <span className="flex items-center gap-2.5"><r.icon size={17} aria-hidden style={{ color: `var(--tone-${r.tone}-ink)` }} /><span><span className="block font-medium">{r.title}</span><span className="w-hint hidden xl:block">{r.text}</span></span></span> : u.role
+                } },
+                { key: '2fa', header: 'Sign-in', cell: (u) => <span><span className="block font-medium">{u.sso ? 'Single sign-on' : 'Password'}</span><span className={cls('block text-[13px]', u.totpEnabled ? 'text-ok' : 'text-muted')}>{u.totpEnabled ? 'Two-factor on' : 'Two-factor off'}</span></span>, hideBelow: 'md' },
                 { key: 'last', header: 'Last sign-in', sort: u => u.lastLoginAt ?? '', cell: (u) => (u.lastLoginAt ? <span title={utc(u.lastLoginAt)}>{ago(u.lastLoginAt)}</span> : 'Never'), hideBelow: 'md' },
                 { key: 'state', header: 'State', cell: (u) => <Status of={u.disabled ? 'userDisabled' : 'userActive'} /> },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (u) => <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => (save.reset(), setForm({ ...blank, ...u, password: '', resetTOTP: false })) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => (doRemove.reset(), setRemove(u)), hidden: u.id === me.id }]} /> },
@@ -59,29 +70,40 @@ export default function Users() {
           )}
         </Load>
       </Card>
-      <Dialog drawer open={!!form} onClose={() => setForm(null)} title={form?.id ? `Edit ${form.username}` : 'Add user'} footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" busy={save.isPending} onClick={() => form && save.mutate(form)}>{form?.id ? 'Save' : 'Create user'}</Button></>}>
+      <Dialog drawer width={600} icon={form?.id ? UserRound : UserPlus} tone="purple" description={form?.id ? `Created ${fmtDate((form as any).createdAt)}` : undefined} open={!!form} onClose={() => setForm(null)} title={form?.id ? `Edit ${form.username}` : 'Add user'} footer={<><Button onClick={() => setForm(null)}>Cancel</Button><Button variant="primary" busy={save.isPending} onClick={() => form && save.mutate(form)}>{form?.id ? 'Save' : 'Create user'}</Button></>}>
         {form ? (
           <FormErrors error={save.error}>
-            <div className="space-y-4">
-              {form.id ? null : <TextField label="Username" name="username" hint="Used to sign in. Cannot be changed later." value={form.username} onChange={(v) => set({ username: v })} autoComplete="off" autoFocus />}
+            <div className="space-y-5">
               {form.id && form.avatar ? (
-                <div className="flex items-center gap-3">
-                  <Avatar user={{ ...form, name: '', avatar: form.avatar }} size="lg" />
+                <div className="flex items-center gap-4">
+                  <Avatar user={{ ...form, name: '', avatar: form.avatar }} size="xl" />
                   <Button small icon={ImageOff} busy={dropPicture.isPending} onClick={() => dropPicture.mutate(form.id!)}>Remove picture</Button>
                 </div>
               ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+                {form.id ? null : <TextField className="sm:col-span-2" label="Username" name="username" hint="Used to sign in. Cannot be changed later." value={form.username} onChange={(v) => set({ username: v })} autoComplete="off" autoFocus />}
                 <TextField label="First name" name="firstName" value={form.firstName} onChange={(v) => set({ firstName: v })} autoComplete="off" maxLength={60} />
                 <TextField label="Last name" name="lastName" value={form.lastName} onChange={(v) => set({ lastName: v })} autoComplete="off" maxLength={60} />
+                <TextField className="sm:col-span-2" label="Email" name="email" type="email" hint="Also links a single sign-on account to this user." value={form.email} onChange={(v) => set({ email: v })} />
+                <TextField className="sm:col-span-2" label={form.id ? 'New password (empty keeps the current one)' : 'Password'} name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Tell it to the user in person; they can change it under their account." value={form.password} onChange={(v) => set({ password: v })} />
               </div>
-              <TextField label="Email" name="email" type="email" hint="Also links a single sign-on account to this user." value={form.email} onChange={(v) => set({ email: v })} />
-              <SelectField label="Role" name="role" value={form.role} onChange={(v) => set({ role: v })} options={roles} hint={roles.find(r => r.value === form.role)?.hint} />
-              <TextField label={form.id ? 'New password (empty keeps the current one)' : 'Password'} name="password" type="password" autoComplete="new-password" hint="At least 12 characters. Tell it to the user in person; they can change it under their account." value={form.password} onChange={(v) => set({ password: v })} />
-              <Toggle label="May upload and change website files" checked={form.canManageFiles} onChange={(v) => set({ canManageFiles: v })} disabled={form.role === 'viewer'} />
-              <Toggle label="May download certificates with their private keys" hint="Administrators only. Whoever has a private key can impersonate the website." checked={form.canExportCerts} onChange={(v) => set({ canExportCerts: v })} disabled={form.role !== 'admin'} />
-              {form.id && form.totpEnabled && !(twoFactorRequired && form.id === me.id) ? <Toggle label="Turn their two-factor sign-in off" hint="For a user who lost their phone. They can set it up again afterwards." checked={form.resetTOTP} onChange={(v) => set({ resetTOTP: v })} /> : null}
-              {form.id ? <Toggle label="Disabled" hint="Cannot sign in; API tokens stop working. Nothing is deleted." checked={form.disabled} onChange={(v) => set({ disabled: v })} disabled={form.id === me.id} /> : null}
-              {form.id ? <p className="text-[12px] text-muted">Created {fmtDate((form as any).createdAt)}.</p> : null}
+              <RoleField value={form.role} onChange={(v) => set({ role: v })} />
+              <div>
+                <h3 className="mb-2 text-[13.5px] font-medium">Permissions</h3>
+                <div className="divide-y divide-line rounded-card border border-line">
+                  <Toggle className="px-4 py-3.5" label="May upload and change website files" hint={form.role === 'viewer' ? 'Not for viewers.' : undefined} checked={form.canManageFiles} onChange={(v) => set({ canManageFiles: v })} disabled={form.role === 'viewer'} />
+                  <Toggle className="px-4 py-3.5" label="May download certificates with their private keys" hint="Whoever has a private key can impersonate the website. Only for administrators." checked={form.canExportCerts} onChange={(v) => set({ canExportCerts: v })} disabled={form.role !== 'admin'} />
+                </div>
+              </div>
+              {form.id ? (
+                <div>
+                  <h3 className="mb-2 text-[13.5px] font-medium">Access</h3>
+                  <div className="divide-y divide-line rounded-card border border-line">
+                    {form.totpEnabled && !(twoFactorRequired && form.id === me.id) ? <Toggle className="px-4 py-3.5" label="Turn their two-factor sign-in off" hint="For a user who lost their phone. They can set it up again afterwards." checked={form.resetTOTP} onChange={(v) => set({ resetTOTP: v })} /> : null}
+                    <Toggle className="px-4 py-3.5" label="Disabled" hint="Cannot sign in; API tokens stop working. Nothing is deleted." checked={form.disabled} onChange={(v) => set({ disabled: v })} disabled={form.id === me.id} />
+                  </div>
+                </div>
+              ) : null}
               <SaveError error={save.error} />
             </div>
           </FormErrors>
@@ -89,5 +111,16 @@ export default function Users() {
       </Dialog>
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete user?" name={remove?.username} busy={doRemove.isPending} error={doRemove.error} onConfirm={() => remove && doRemove.mutate(remove.id)}>Their sessions and API tokens end at once. Their entries in the audit log stay.</ConfirmDialog>
     </>
+  )
+}
+
+/** The three roles as tiles. An error of the server about the role shows below them. */
+function RoleField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const error = useFieldError('role')
+  return (
+    <div>
+      <Choice label="Role" columns={3} value={value} onChange={onChange} options={roles} />
+      {error ? <p role="alert" className="mt-1.5 text-[13px] text-bad">{error}</p> : null}
+    </div>
   )
 }

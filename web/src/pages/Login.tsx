@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Fingerprint, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
+import { Fingerprint, KeyRound, LogIn } from 'lucide-react'
 import { ApiError, get, post, setCsrf } from '../api'
 import { getPasskey, passkeyError, passkeyProblem } from '../passkey'
 import { Button, Code, Logo, Notice, TextField } from '../ui'
@@ -62,9 +62,9 @@ export default function Login() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: '#191b1f' }}>
+      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: 'linear-gradient(160deg, #0B1220 0%, #12264F 55%, #2563EB 130%)' }}>
         {/* The brand motif: one request coming in, the routes of a proxy fanning out. */}
-        <svg aria-hidden viewBox="0 0 600 800" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-[0.16]">
+        <svg aria-hidden viewBox="0 0 600 800" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-40 [mask-image:linear-gradient(to_right,transparent_45%,#000)]">
           {[120, 250, 380, 510, 640].map((y) => <path key={y} d={`M0 400 C 200 400, 280 ${y}, 600 ${y}`} fill="none" stroke="#90b7ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
         </svg>
         <div className="relative flex items-center gap-3">
@@ -73,9 +73,9 @@ export default function Login() {
         </div>
         <div className="relative">
           <p className="display text-[52px] leading-[1.04] font-semibold">Serve.<br />Route.<br />Protect.</p>
-          <p className="mt-5 max-w-[34ch] text-[15px] leading-6 text-white/70">Your websites, the apps behind them and the rules that guard them, in one place.</p>
+          <p className="mt-5 max-w-[36ch] text-[16px] leading-7 text-white/75">Your websites, the apps behind them and the rules that guard them, in one place.</p>
         </div>
-        <div className="relative text-[12px] text-white/55 tnum">{state.data?.version ? `Version ${state.data.version}` : '\u00a0'}</div>
+        <div className="relative text-[13px] text-white/65 tnum">{state.data?.version ? `Version ${state.data.version}` : '\u00a0'}</div>
       </div>
       <div className="flex items-center justify-center p-5 sm:p-8">
       <div className="w-full max-w-[380px]">
@@ -88,16 +88,19 @@ export default function Login() {
         </div>
         <div>
           {state.data?.setup ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <Notice tone="warn" title="Wabby is not set up yet">{state.data.setup}</Notice>
-              <p className="text-[13px] text-muted">Open the <Code>.env</Code> file next to <Code>docker-compose.yaml</Code>, set these two lines, then start Wabby again:</p>
+              <p className="text-muted">Open the <Code>.env</Code> file next to <Code>docker-compose.yaml</Code>, set these two lines, then start Wabby again:</p>
               <Code block>{'WABBY_ADMIN_USERNAME=admin\nWABBY_ADMIN_PASSWORD=a-long-password-of-your-own'}</Code>
-              <p className="text-[13px] text-muted">The password needs at least 12 characters. There is no default password.</p>
+              <p className="text-muted">The password needs at least 12 characters. There is no default password.</p>
               <Button onClick={() => state.refetch()}>Check again</Button>
             </div>
           ) : (
-            <form onSubmit={submit} className="space-y-4">
-              <h1 className="display text-[28px] leading-9 font-semibold">{step === 'password' ? 'Sign in' : 'Two-factor code'}</h1>
+            <form onSubmit={submit} className="space-y-5">
+              <div>
+                <h1 className="display">{step === 'password' ? 'Sign in' : 'Two-factor code'}</h1>
+                <p className="mt-1.5 text-muted">{step === 'password' ? 'To the console of this Wabby.' : 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.'}</p>
+              </div>
               {error ? <Notice tone="bad">{error}</Notice> : null}
               {step === 'password' ? (
                 <>
@@ -106,19 +109,18 @@ export default function Login() {
                 </>
               ) : (
                 <>
-                  <p className="flex items-start gap-2 text-[13px] text-muted"><ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden />Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
                   <TextField label="Code" value={code} onChange={setCode} autoComplete="one-time-code" inputMode="text" autoFocus required mono />
                 </>
               )}
-              <Button type="submit" variant="primary" icon={step === 'password' ? LogIn : KeyRound} busy={busy} className="h-10 w-full">
+              <Button type="submit" variant="primary" icon={step === 'password' ? LogIn : KeyRound} busy={busy} className="!h-11 w-full">
                 {step === 'password' ? 'Sign in' : 'Verify'}
               </Button>
               {step === 'mfa' ? <Button variant="ghost" className="w-full" onClick={() => (setStep('password'), setError(null), setCode(''))}>Back</Button> : null}
-              {step === 'password' && (offerPasskey || state.data?.oidc) ? <div className="flex items-center gap-3 text-[12px] text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div> : null}
-              {step === 'password' && offerPasskey ? <Button icon={Fingerprint} busy={pkBusy} className="h-10 w-full" onClick={withPasskey}>Sign in with a passkey</Button> : null}
+              {step === 'password' && (offerPasskey || state.data?.oidc) ? <div className="flex items-center gap-3 text-[13px] text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div> : null}
+              {step === 'password' && offerPasskey ? <Button icon={Fingerprint} busy={pkBusy} className="!h-11 w-full" onClick={withPasskey}>Sign in with a passkey</Button> : null}
               {step === 'password' && state.data?.oidc ? (
                 <>
-                  <a href="/api/v1/auth/oidc/start" className="flex h-9 w-full items-center justify-center rounded-input border border-line font-medium hover:bg-raised">{state.data.oidcName || 'Single sign-on'}</a>
+                  <a href="/api/v1/auth/oidc/start" className="flex h-11 w-full items-center justify-center gap-2 rounded-input border border-line bg-surface font-medium shadow-card transition-colors hover:bg-raised"><KeyRound size={16} aria-hidden />{state.data.oidcName || 'Single sign-on'}</a>
                 </>
               ) : null}
             </form>

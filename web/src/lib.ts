@@ -67,7 +67,8 @@ export function ago(t: string | number | Date | undefined | null): string {
   if (s < 45) return 'just now'
   if (s < 3600) return `${Math.round(s / 60)} min ago`
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
-  if (s < 86400 * 60) return `${Math.round(s / 86400)} days ago`
+  const days = Math.round(s / 86400)
+  if (s < 86400 * 60) return days === 1 ? '1 day ago' : `${days} days ago`
   return fmtDay(d)
 }
 

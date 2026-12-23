@@ -6,13 +6,15 @@ import type { LucideIcon } from 'lucide-react'
 import { Activity, AlertTriangle, ArrowRight, BarChart3, ChevronRight, Cpu, Globe, Globe2, Lock, Plus, Send, Server, ShieldCheck, ShieldX, Waypoints } from 'lucide-react'
 import { get } from '../api'
 import type { Certificate, SecEvent, Site, Summary } from '../api'
-import { Donut, Sparkline, TrafficChart } from '../charts'
+import { Donut, Ranking, Sparkline, TrafficChart } from '../charts'
 import type { Hue } from '../charts'
 import { useAuth, useConfigStatus, useEngine, useList } from '../data'
-import { ago, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
+import { ago, countryName, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
 import { cls } from '../lib'
-import { Badge, Card, Country, DataTable, DefList, EmptyState, Flag, LinkButton, Load, PageHeader, TopList, Trend } from '../ui'
+import { Badge, Card, DataTable, DefList, EmptyState, Flag, LinkButton, Load, PageHeader, Trend } from '../ui'
 import { Status } from '../status'
+import { EventTile } from './SecurityEvents'
+import { Domains, SiteTile } from './Sites'
 
 type Overview = { step: number; total: Summary; previous: { requests: number; blocked: number; bytesOut: number }; series: any[]; sites: (Summary & { id: string; name: string })[] }
 
@@ -51,7 +53,7 @@ function Figures({ stages }: { stages: Stage[] }) {
             {s.hint ? <span className={cls("mt-1 block text-[12px]", valueTone(s) || "text-muted")}>{s.hint}</span> : null}
             {/* The small graph is a row of its own at the foot of the tile, below the text and
                 never on top of it. */}
-            {s.spark ? <span className="pointer-events-none -mx-4 mt-auto -mb-4 block pt-2 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
+            {s.spark ? <span className="pointer-events-none -mx-1 mt-auto block pt-2 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
           </Link>
         </li>
       ))}
@@ -69,7 +71,7 @@ function Attention({ items }: { items: Todo[] }) {
       <h2 className="flex items-center gap-2 border-b border-line/70 px-5 py-2.5 text-[13px] font-semibold">
         <AlertTriangle size={15} className="text-warn" aria-hidden />
         Needs your attention
-        <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] font-medium text-muted tnum">{items.length}</span>
+        <span className="rounded-full bg-raised px-1.5 py-0.5 text-[12px] font-medium text-muted tnum">{items.length}</span>
       </h2>
       <ul className="divide-y divide-line/60">
         {items.map((it) => (
@@ -202,8 +204,8 @@ export default function Dashboard() {
                 rowKey={(r) => r.id}
                 empty={<p className="p-6 text-center text-muted">No websites yet.</p>}
                 columns={[
-                  { key: 'name', header: 'Website', sort: r => r.name, cell: (r) => <Link to={`/sites/${r.id}`} className="font-medium hover:underline">{r.name}</Link> },
-                  { key: 'domain', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="text-muted"> +{r.data.domains.length - 1}</span> : null}</span>, hideBelow: 'md' },
+                  { key: 'name', header: 'Website', sort: r => r.name, cell: (r) => <span className="flex items-center gap-3"><span className="max-sm:hidden"><SiteTile type={r.data.type} small /></span><Link to={`/sites/${r.id}`} className="font-semibold hover:underline">{r.name}</Link></span> },
+                  { key: 'domain', header: 'Domain', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 'md' },
                   { key: 'req', header: 'Requests (24 h)', align: 'right', sort: r => perSite.get(r.id)?.requests ?? 0, cell: r => <Link className="text-primary-ink hover:underline" to={'/analytics?site=' + encodeURIComponent(r.id)}>{fmtNum(perSite.get(r.id)?.requests ?? 0)}</Link> },
                   { key: 'status', header: 'State', cell: (r) => <Status of={r.data.enabled && r.data.maintenance?.enabled ? 'maintenance' : r.data.enabled ? 'enabled' : 'disabled'} /> },
                 ]}
@@ -262,7 +264,7 @@ export default function Dashboard() {
             <Load q={recent} rows={5}>
               {(r) => (
                 <>
-                  <TopList items={r.countries.slice(0, 7)} total={r.sample} format={fmtNum} label={(k) => <Country code={k} />} empty="No countries yet. They show once visitors arrive and country lookup is on." />
+                  <Ranking items={r.countries.slice(0, 7).map((c) => ({ ...c, label: countryName(c.key), lead: <Flag code={c.key} size={20} /> }))} shown={7} total={r.sample} empty="No countries yet. They show once visitors arrive and country lookup is on." />
                   {r.countries.length ? <p className="mt-3 text-[12px] text-muted">Of {fmtNum(r.sample)} requests in the last 24 hours. The country is looked up from the IP address.</p> : null}
                 </>
               )}
@@ -277,8 +279,8 @@ export default function Dashboard() {
                 rowKey={(r) => r.id}
                 empty={<p className="p-6 text-center text-muted">No certificates yet. They appear when a website uses HTTPS.</p>}
                 columns={[
-                  { key: 'd', header: 'Domain', cell: (r) => <span className="font-mono text-[13px]">{r.domains[0]}{r.domains.length > 1 ? <span className="text-muted"> +{r.domains.length - 1}</span> : null}</span> },
-                                    { key: 'e', header: 'Expires', cell: (r) => (r.notAfter ? <span title={utc(r.notAfter)}>{r.daysLeft} days</span> : '—') },
+                  { key: 'd', header: 'Domain', cell: (r) => <span className="font-medium"><Domains of={r.domains} /></span> },
+                  { key: 'e', header: 'Expires', cell: (r) => (r.notAfter ? <span title={utc(r.notAfter)}>{r.daysLeft} days</span> : '—') },
                   { key: 'st', header: 'State', cell: (r) => <Status of={certKey(r)} title={r.lastError}>{certLabel(r)}</Status> },
                 ]}
               />
@@ -290,13 +292,16 @@ export default function Dashboard() {
             {(rows) => rows.length === 0 ? <p className="p-6 text-center text-muted">No events recorded.</p> : (
               <ul className="divide-y divide-line/60">
                 {rows.map((e) => (
-                  <li key={e.id} className="flex items-start gap-3 px-4 py-2.5">
-                    <Status of={e.action === 'block' ? 'blocked' : e.action === 'detect' ? 'detected' : 'info'} />
+                  <li key={e.id} className="flex items-center gap-3 px-5 py-2.5">
+                    <EventTile type={e.type} />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate">{e.message}</div>
-                      <div className="truncate text-[12px] text-muted"><span className="inline-flex items-center gap-1.5">{eventTypeLabel[e.type] ?? e.type}{e.siteName ? ` · ${e.siteName}` : ''}{e.clientIp ? <> · {e.country ? <Flag code={e.country} size={15} /> : null}<span className="font-mono">{e.clientIp}</span></> : null}</span></div>
+                      <div className="truncate font-medium" title={e.message}>{e.message}</div>
+                      <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+                        {e.clientIp ? <><Flag code={e.country} size={16} /><span className="font-data shrink-0">{e.clientIp}</span></> : null}
+                        <span className="truncate">{e.clientIp ? '· ' : ''}{e.siteName || eventTypeLabel[e.type] || e.type}</span>
+                      </div>
                     </div>
-                    <span className="shrink-0 text-[12px] text-muted" title={fmtDate(e.time)}>{ago(e.time)}</span>
+                    <span className="shrink-0 text-right text-[12.5px]"><span className={cls('block font-medium', e.action === 'block' ? 'text-bad' : e.action === 'detect' ? 'text-warn' : 'text-muted')}>{e.action === 'block' ? 'Blocked' : e.action === 'detect' ? 'Detected' : 'Info'}</span><span className="block text-muted" title={fmtDate(e.time)}>{ago(e.time)}</span></span>
                   </li>
                 ))}
               </ul>

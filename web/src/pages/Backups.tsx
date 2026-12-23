@@ -1,16 +1,19 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { Archive, Download, Plus, RotateCcw, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Archive, CalendarClock, CloudUpload, Download, FileQuestion, FolderSearch, HardDrive, History, Plus, RotateCcw, ShieldCheck, Trash2, Upload, UserRound } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { CategoryIcon } from '../CategoryIcon'
 import { del, get, post, upload } from '../api'
 import type { Job } from '../api'
-import { fmtBytes, fmtDate, utc } from '../lib'
+import { ago, fmtBytes, fmtDate, utc } from '../lib'
 import { JobDialog } from '../parts'
-import { Badge, Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, Load, Notice, PageHeader, RowMenu, SaveError, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, ConfirmDialog, DataTable, Dialog, EmptyState, FormErrors, LinkButton, Load, Metric, Notice, PageHeader, RowMenu, SaveError, TextField, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
 
 type Backup = { id: string; createdAt: string; file: string; size: number; checksum: string; kind: string; note: string; includes: string; version: string; verifiedAt: string; missing: boolean }
 const kindLabel: Record<string, string> = { manual: 'By hand', scheduled: 'Scheduled', uploaded: 'Uploaded', found: 'Found in the folder' }
+const kindIcon: Record<string, LucideIcon> = { manual: UserRound, scheduled: CalendarClock, uploaded: Upload, found: FolderSearch }
+const checked = (b: Backup, not = 'Not yet') => (b.missing ? <Status of="fileMissing" /> : b.verifiedAt ? <Status of="verified" title={utc(b.verifiedAt)} /> : <Status of="notVerified">{not}</Status>)
 
 type Copies = { configured: boolean; place: string; lastSuccess: string; lastError: string; copies: { backupId: string; status: string; attempts: number; error: string; uploadedAt: string }[] }
 
@@ -50,38 +53,54 @@ export default function Backups() {
       if (file.current) file.current.value = ''
     }
   }
+  const here = list.data?.filter((b) => !b.missing) ?? []
+  const gone = (list.data?.length ?? 0) - here.length
+  const newest = here.reduce<Backup | undefined>((a, b) => (!a || b.createdAt > a.createdAt ? b : a), undefined)
+  const schedule = settings.data?.backup
+  const to = copies.data
   const busy = doVerify.isPending || doRestore.isPending
   const error = doVerify.error ?? doRestore.error
   return (
     <>
       <PageHeader
         title="Backups"
-        description="A backup holds the configuration, users, certificates with their keys, the internal CA and, if you choose, the website files. Every backup is encrypted with a passphrase."
+        description="Everything needed to bring Wabby back, encrypted with a passphrase. A backup holds the configuration, users, certificates with their keys, the internal CA and, if you choose, the website files."
         actions={<>
           <input ref={file} type="file" accept=".wbk" hidden onChange={(e) => e.target.files?.[0] && send(e.target.files[0])} />
           <Button icon={Upload} busy={pct !== null} onClick={() => file.current?.click()}>{pct !== null ? `${pct}%` : 'Upload a backup'}</Button>
           <Button variant="primary" icon={Plus} onClick={() => (doCreate.reset(), setCreate(true))}>Back up now</Button>
         </>}
       />
-      {!!list.data?.length && (
-        <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-card border border-line bg-surface px-5 py-4">
-          <div><div className="text-[12px] text-muted">Available backups</div><b>{list.data.filter(b => !b.missing).length}</b></div>
-          <div><div className="text-[12px] text-muted">Storage used</div><b>{fmtBytes(list.data.reduce((sum,b) => b.missing ? sum : sum + b.size, 0))}</b></div>
-          <div><div className="text-[12px] text-muted">Awaiting verification</div><b>{list.data.filter(b => !b.verifiedAt && !b.missing).length}</b></div>
-          {list.data.some(b => b.missing) && <Badge tone="bad">{list.data.filter(b => b.missing).length} missing</Badge>}
-          <Link className="ml-auto text-primary-ink" to="/settings/backups">Backup schedule →</Link>
-        </div>
-      )}
-      {copies.data?.configured ? (
-        <div className="mb-4">
-          <Notice tone={copies.data.lastError ? 'warn' : 'info'} title={<>Scheduled backups are copied to <span className="font-mono text-[13px] break-all">{copies.data.place}</span></>} actions={<Link to="/settings/backups" className="text-[13px] font-medium text-primary-ink hover:underline">Change</Link>}>
-            {copies.data.lastSuccess ? <>Last copy: {fmtDate(copies.data.lastSuccess)}.</> : 'Nothing was copied yet. The next scheduled backup is the first.'}
-            {copies.data.lastError ? <span className="block">Latest problem: {copies.data.lastError}</span> : null}
-          </Notice>
+      {restarting ? <div className="mb-5"><Notice tone="ok" title="Restore prepared">{restarting}</Notice></div> : null}
+      {list.data?.length ? (
+        <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Metric label="Latest backup" icon={History} value={newest ? ago(newest.createdAt) : '—'} hint={newest ? fmtDate(newest.createdAt) : undefined} />
+          <Metric label="Available backups" icon={Archive} value={here.length} tone={gone ? 'bad' : undefined} hint={gone ? `${gone} missing` : undefined} />
+          <Metric label="Storage used" icon={HardDrive} value={fmtBytes(here.reduce((sum, b) => sum + b.size, 0))} />
+          <Metric label="Awaiting verification" icon={FileQuestion} value={here.filter((b) => !b.verifiedAt).length} hint="Verify a backup before you rely on it." />
         </div>
       ) : null}
-      {restarting ? <div className="mb-4"><Notice tone="ok" title="Restore prepared">{restarting}</Notice></div> : null}
-      {settings.data && !settings.data.backup.enabled ? <div className="mb-4"><Notice tone="info" title="Scheduled backups are off" actions={<Link to="/settings/backups" className="text-[13px] font-medium text-primary-ink hover:underline">Set up</Link>}>Turn on a daily backup under Settings, Backups. Copy backups to another machine as well: a backup on the same disk does not survive that disk.</Notice></div> : null}
+      {schedule ? (
+        <ul className="w-rows mb-5 overflow-hidden rounded-card border border-line bg-surface">
+          <li>
+            <CategoryIcon icon={CalendarClock} tone={schedule.enabled ? 'indigo' : 'slate'} variant="metric" />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{schedule.enabled ? 'Daily backup' : 'Scheduled backups are off'}</div>
+              <div className="w-hint">{schedule.enabled ? `Every day at ${String(schedule.hour).padStart(2, '0')}:00 (server time). The newest ${schedule.keep} are kept.` : 'Let Wabby make one every day, so you do not have to remember it.'}</div>
+            </div>
+            <LinkButton small to="/settings/backups">{schedule.enabled ? 'Change' : 'Set up'}</LinkButton>
+          </li>
+          <li>
+            <CategoryIcon icon={CloudUpload} tone={!to?.configured ? 'slate' : to.lastError ? 'amber' : 'cyan'} variant="metric" />
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{to?.configured ? <>Scheduled backups are copied to <span className="font-data break-all">{to.place}</span></> : 'No copy at another place'}</div>
+              <div className="w-hint">{to?.configured ? (to.lastSuccess ? `Last copy: ${fmtDate(to.lastSuccess)}.` : 'Nothing was copied yet. The next scheduled backup is the first.') : 'A backup on the same disk does not survive that disk. Copy it to another machine.'}</div>
+              {to?.configured && to.lastError ? <div className="mt-1 flex items-start gap-1.5 text-[13px] text-warn"><AlertTriangle size={14} className="mt-[3px] shrink-0" aria-hidden />Latest problem: {to.lastError}</div> : null}
+            </div>
+            <LinkButton small to="/settings/backups">{to?.configured ? 'Change' : 'Set up'}</LinkButton>
+          </li>
+        </ul>
+      ) : null}
       <Card pad={false}>
         <Load q={list}>
           {(rows) => (
@@ -93,11 +112,15 @@ export default function Backups() {
               rowKey={(b) => b.id}
               empty={<EmptyState icon={Archive} title="No backups yet" action={<Button variant="primary" icon={Plus} onClick={() => setCreate(true)}>Back up now</Button>}>Make one before larger changes and before every update.</EmptyState>}
               columns={[
-                { key: 'when', header: 'Made', sort: b => b.createdAt, cell: (b) => <span title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span> },
-                { key: 'kind', header: 'Kind', cell: (b) => kindLabel[b.kind] ?? b.kind, hideBelow: 'md' },
-                { key: 'inc', header: 'Contains', cell: (b) => <span>{b.includes}{b.note ? <span className="block text-[12px] text-muted">{b.note}</span> : null}</span> },
-                { key: 'size', header: 'Size', align: 'right', sort: b => b.size, cell: (b) => fmtBytes(b.size) },
-                { key: 'ver', header: 'Checked', cell: (b) => (b.missing ? <Status of="fileMissing" /> : b.verifiedAt ? <Status of="verified" title={utc(b.verifiedAt)} /> : <Status of="notVerified">Not yet</Status>) },
+                { key: 'when', header: 'Made', sort: b => b.createdAt, cell: (b) => (
+                  <span className="flex items-center gap-3">
+                    <CategoryIcon icon={kindIcon[b.kind] ?? Archive} tone={b.missing ? 'slate' : 'indigo'} variant="metric" />
+                    <span className="min-w-0"><span className="block font-semibold whitespace-nowrap" title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span><span className="w-hint block">{[kindLabel[b.kind] ?? b.kind, b.note].filter(Boolean).join(' · ')}<span className="md:hidden"> · {fmtBytes(b.size)}</span></span><span className="mt-1.5 block md:hidden">{checked(b, 'Not checked')}</span></span>
+                  </span>
+                ) },
+                { key: 'inc', header: 'Contains', cell: (b) => <span className="inline-block first-letter:uppercase">{b.includes}</span>, hideBelow: 'md' },
+                { key: 'size', header: 'Size', align: 'right', sort: b => b.size, cell: (b) => fmtBytes(b.size), hideBelow: 'md' },
+                { key: 'ver', header: 'Checked', cell: (b) => checked(b), hideBelow: 'md' },
                 ...(copies.data?.configured || copies.data?.copies.length ? [{
                   key: 'copy', header: 'Copy', hideBelow: 'md' as const,
                   cell: (b: Backup) => {
@@ -121,17 +144,17 @@ export default function Backups() {
         </Load>
       </Card>
 
-      <Dialog open={create} onClose={() => setCreate(false)} title="Back up now" footer={<><Button onClick={() => setCreate(false)}>Cancel</Button><Button variant="primary" busy={doCreate.isPending} onClick={() => doCreate.mutate()}>Create backup</Button></>}>
+      <Dialog open={create} onClose={() => setCreate(false)} title="Back up now" icon={Archive} description="Made in the background, in the backup folder." footer={<><Button onClick={() => setCreate(false)}>Cancel</Button><Button variant="primary" busy={doCreate.isPending} onClick={() => doCreate.mutate()}>Create backup</Button></>}>
         <FormErrors error={doCreate.error}>
-          <div className="space-y-4">
-            <TextField label={stored ? 'Passphrase (empty uses the stored one)' : 'Passphrase'} name="passphrase" type="password" autoComplete="new-password" hint="At least 12 characters. Without it the backup cannot be opened: there is no way to recover a lost passphrase." value={form.passphrase} onChange={(v) => setForm({ ...form, passphrase: v })} />
+          <div className="space-y-5">
+            <TextField label={stored ? 'Passphrase (empty uses the stored one)' : 'Passphrase'} name="passphrase" type="password" autoComplete="new-password" hint="Without it the backup cannot be opened, and a lost passphrase cannot be recovered. At least 12 characters." value={form.passphrase} onChange={(v) => setForm({ ...form, passphrase: v })} />
             <Toggle label="Include the website files" hint="Files in folders that Wabby manages. Folders you mounted yourself are never included." checked={form.includeSites} onChange={(v) => setForm({ ...form, includeSites: v })} />
             <TextField label="Note (optional)" value={form.note} onChange={(v) => setForm({ ...form, note: v })} placeholder="Before the update" />
             <SaveError error={doCreate.error} />
           </div>
         </FormErrors>
       </Dialog>
-      <Dialog open={!!act} onClose={close} title={act?.what === 'restore' ? 'Restore this backup' : 'Verify this backup'} footer={<><Button onClick={close}>Cancel</Button><Button variant={act?.what === 'restore' ? 'danger' : 'primary'} busy={busy} disabled={act?.what === 'restore' && confirm !== 'RESTORE'} onClick={() => (act?.what === 'restore' ? doRestore.mutate() : doVerify.mutate())}>{act?.what === 'restore' ? 'Restore' : 'Verify'}</Button></>}>
+      <Dialog open={!!act} onClose={close} title={act?.what === 'restore' ? 'Restore this backup' : 'Verify this backup'} icon={act?.what === 'restore' ? RotateCcw : ShieldCheck} tone={act?.what === 'restore' ? 'amber' : 'green'} footer={<><Button onClick={close}>Cancel</Button><Button variant={act?.what === 'restore' ? 'danger' : 'primary'} busy={busy} disabled={act?.what === 'restore' && confirm !== 'RESTORE'} onClick={() => (act?.what === 'restore' ? doRestore.mutate() : doVerify.mutate())}>{act?.what === 'restore' ? 'Restore' : 'Verify'}</Button></>}>
         <FormErrors error={error}>
           <div className="space-y-4">
             {act?.what === 'restore' ? (

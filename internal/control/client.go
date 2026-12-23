@@ -229,6 +229,13 @@ func (c *Client) Bans(ctx context.Context) ([]Ban, error) {
 	return res, c.do(ctx, http.MethodGet, "/v1/bans", nil, &res)
 }
 
+// Countries looks up the country of each address. An address without a known country is left out.
+func (c *Client) Countries(ctx context.Context, ips []string) (map[string]string, error) {
+	res := map[string]string{}
+	err := c.do(ctx, http.MethodPost, "/v1/countries", ips, &res)
+	return res, err
+}
+
 // Unban lifts an automatic ban.
 func (c *Client) Unban(ctx context.Context, ip string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/bans", Ban{IP: ip}, nil)

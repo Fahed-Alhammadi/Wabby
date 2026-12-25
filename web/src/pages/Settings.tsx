@@ -342,6 +342,7 @@ const Alerts = () => (
         <>
           <FormSection title="Availability" icon={Activity} tone="green">
             <SwitchRow icon={Server} label="An upstream server goes down or comes back" checked={s.alerts.upstreamDown} onChange={(v) => a({ upstreamDown: v })} />
+            {s.alerts.upstreamDown ? <NumberRow icon={Timer} label="Tell me after" suffix="minutes" min={0} max={1440} zero="At once" hint="A server that is back sooner sends no message, such as an app that restarts for an update." value={s.alerts.upstreamDownMinutes} onChange={(v) => a({ upstreamDownMinutes: v })} /> : null}
             <SwitchRow icon={Cpu} label="The engine is not reachable" checked={s.alerts.engineOffline} onChange={(v) => a({ engineOffline: v })} />
             <NumberRow icon={ServerCrash} label="Server errors above" suffix="%" min={0} max={100} zero="Off" hint="Share of 5xx answers over five minutes. 0 turns this off." value={s.alerts.errorRatePct} onChange={(v) => a({ errorRatePct: v })} />
           </FormSection>

@@ -12,6 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.5.2 (2026-12-25)
+
+**No more false "is down" messages when an app restarts for an update.**
+
+**Before you update:** nothing to do. The new wait of 5 minutes applies by itself.
+
+**Changed**
+- No message any more when an app only restarts, for example for an update. Wabby now sends "is down" when a server has been
+  down for 5 minutes, and "is healthy again" once it has stayed up for 2 minutes. An app that keeps starting and crashing is
+  still reported. Choose another time under Settings, Alerts, "Tell me after"; 0 sends both messages at once, as before.
+  The dashboard still shows a server that is down right away.
+
 **Fixed**
 - The console and the guide said that Wabby waits 60 seconds by default for the first byte of an app's answer. There is no limit
   unless you set one on the route. The text is corrected; how Wabby works has not changed.

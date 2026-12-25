@@ -149,7 +149,7 @@ docker compose pull && docker compose up -d
 ```
 
 A section marked **Before you update** needs something from you. Your websites are away for a few seconds while the
-container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.5.1`.
+container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.5.2`.
 
 ## Backup and restore
 

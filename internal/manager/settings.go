@@ -69,15 +69,17 @@ type Settings struct {
 		AdminEmails     []string `json:"adminEmails"`
 	} `json:"oidc"`
 	Alerts struct {
-		CertExpiryDays  int     `json:"certExpiryDays"`
-		ErrorRatePct    float64 `json:"errorRatePct"`
-		DiskFreePct     float64 `json:"diskFreePct"`
-		UpstreamDown    bool    `json:"upstreamDown"`
-		EngineOffline   bool    `json:"engineOffline"`
-		SecuritySpike   int     `json:"securitySpike"`
-		FailedSignIns   bool    `json:"failedSignIns"`
-		NewSignIn       bool    `json:"newSignIn"` // a sign-in from an address the account has not used lately
-		ConfigPublished bool    `json:"configPublished"`
+		CertExpiryDays int     `json:"certExpiryDays"`
+		ErrorRatePct   float64 `json:"errorRatePct"`
+		DiskFreePct    float64 `json:"diskFreePct"`
+		UpstreamDown   bool    `json:"upstreamDown"`
+		// How long a server must be down before the message. 0 is at once.
+		UpstreamDownMinutes int  `json:"upstreamDownMinutes"`
+		EngineOffline       bool `json:"engineOffline"`
+		SecuritySpike       int  `json:"securitySpike"`
+		FailedSignIns       bool `json:"failedSignIns"`
+		NewSignIn           bool `json:"newSignIn"` // a sign-in from an address the account has not used lately
+		ConfigPublished     bool `json:"configPublished"`
 	} `json:"alerts"`
 }
 
@@ -93,6 +95,7 @@ func defaultSettings() Settings {
 	s.OIDC.AdminEmails = []string{}
 	s.Alerts.CertExpiryDays, s.Alerts.ErrorRatePct, s.Alerts.DiskFreePct = 14, 20, 10
 	s.Alerts.UpstreamDown, s.Alerts.EngineOffline, s.Alerts.SecuritySpike = true, true, 200
+	s.Alerts.UpstreamDownMinutes = 5
 	s.Alerts.NewSignIn = true
 	return s
 }
@@ -125,6 +128,7 @@ func (s *Settings) clamp() {
 		s.Backup.Remote.Type = ""
 	}
 	cl(&s.Alerts.CertExpiryDays, 1, 60)
+	cl(&s.Alerts.UpstreamDownMinutes, 0, 24*60)
 	if s.RequireTwoFactor != "admins" && s.RequireTwoFactor != "everyone" {
 		s.RequireTwoFactor = "off"
 	}

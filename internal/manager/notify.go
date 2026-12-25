@@ -323,6 +323,48 @@ func diskFreePct(path string) (float64, bool) {
 	return float64(st.Bavail) / float64(st.Blocks) * 100, true
 }
 
+// outage is one upstream that is down, or came back a moment ago. It is never changed, only replaced.
+type outage struct {
+	since   time.Time // when it was first seen down
+	upSince time.Time // zero while it is down
+	told    bool      // the "is down" message went out
+}
+
+// outageSettle is how long an upstream must stay up before its outage is over. An app that
+// starts and crashes again and again is up for a moment each time, and must still be reported.
+const outageSettle = 2 * time.Minute
+
+// look takes the state of an upstream now (o is nil when it was fine so far) and returns the
+// outage to remember and the message to send: "down", "up" or none. A restart that is over
+// within wait says nothing.
+func (o *outage) look(down bool, at time.Time, wait time.Duration) (*outage, string) {
+	if o == nil {
+		if !down {
+			return nil, ""
+		}
+		o = &outage{since: at}
+	}
+	next := *o
+	if down {
+		next.upSince = time.Time{}
+		if !next.told && at.Sub(next.since) >= wait {
+			next.told = true
+			return &next, "down"
+		}
+		return &next, ""
+	}
+	if next.upSince.IsZero() {
+		next.upSince = at
+	}
+	if at.Sub(next.upSince) < min(outageSettle, wait) {
+		return &next, ""
+	}
+	if next.told {
+		return nil, "up"
+	}
+	return nil, ""
+}
+
 // alertTick looks for conditions worth a notification.
 func (m *Manager) alertTick(ctx context.Context) {
 	st := m.settings(ctx)
@@ -345,6 +387,14 @@ func (m *Manager) alertTick(ctx context.Context) {
 			}
 		}
 	}
+	if !a.UpstreamDown {
+		m.alertState.Range(func(k, v any) bool {
+			if _, ok := v.(*outage); ok {
+				m.alertState.Delete(k) // turning the alert on again starts a new wait
+			}
+			return true
+		})
+	}
 	if es := m.engineStatus.Load(); es != nil && m.engineOnline.Load() {
 		if a.UpstreamDown {
 			pools := map[string]string{}
@@ -355,14 +405,18 @@ func (m *Manager) alertTick(ctx context.Context) {
 			}
 			for _, u := range es.Upstreams {
 				key := "upstream-" + u.PoolID + "-" + u.UpstreamID
-				down := u.Checked && !u.Healthy
-				_, was := m.alertState.Load(key)
-				switch {
-				case down && !was:
-					m.alertState.Store(key, true)
-					m.notify(ctx, "warning", "upstream", "Upstream "+u.URL+" is down", "Pool "+pools[u.PoolID]+": "+u.LastError, "")
-				case !down && was:
+				was, _ := m.alertState.Load(key)
+				o, _ := was.(*outage)
+				o, say := o.look(u.Checked && !u.Healthy, time.Now(), time.Duration(a.UpstreamDownMinutes)*time.Minute)
+				if o == nil {
 					m.alertState.Delete(key)
+				} else {
+					m.alertState.Store(key, o)
+				}
+				switch say {
+				case "down":
+					m.notify(ctx, "warning", "upstream", "Upstream "+u.URL+" is down", "Pool "+pools[u.PoolID]+": "+u.LastError, "")
+				case "up":
 					m.notify(ctx, "info", "upstream", "Upstream "+u.URL+" is healthy again", "Pool "+pools[u.PoolID], "")
 				}
 			}

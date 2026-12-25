@@ -341,14 +341,54 @@ func TestAlerts(t *testing.T) {
 		r.m.engineStatus.Store(&st)
 		r.m.engineOnline.Store(true)
 	}
+	key := "upstream-" + pid + "-u1"
+	count := func(when string, wantDown, wantUp int) {
+		t.Helper()
+		if down, up := has("upstream", "is down"), has("upstream", "is healthy again"); down != wantDown || up != wantUp {
+			t.Errorf("%s: %d down and %d up messages, want %d and %d", when, down, up, wantDown, wantUp)
+		}
+	}
+	// The default waits five minutes, so a restart for an update says nothing.
 	fake(false)
 	r.m.alertTick(ctx)
 	r.m.alertTick(ctx)
 	fake(true)
 	r.m.alertTick(ctx)
-	if down, up := has("upstream", "is down"), has("upstream", "is healthy again"); down != 1 || up != 1 {
-		t.Errorf("upstream alerts: %d down, %d up; want 1 and 1", down, up)
-	}
+	count("a short restart", 0, 0)
+	// Still down after five minutes: one message, and one when it is back for good.
+	fake(false)
+	r.m.alertState.Store(key, &outage{since: time.Now().Add(-4 * time.Minute)})
+	r.m.alertTick(ctx)
+	count("down for four minutes", 0, 0)
+	r.m.alertState.Store(key, &outage{since: time.Now().Add(-5 * time.Minute)})
+	r.m.alertTick(ctx)
+	r.m.alertTick(ctx)
+	count("down for five minutes", 1, 0)
+	fake(true)
+	r.m.alertState.Store(key, &outage{since: time.Now().Add(-9 * time.Minute), upSince: time.Now().Add(-2 * time.Minute), told: true})
+	r.m.alertTick(ctx)
+	r.m.alertTick(ctx)
+	count("back for two minutes", 1, 1)
+	// 0 minutes: both messages at once.
+	atOnce := with("upstreamDown", true)
+	atOnce["upstreamDownMinutes"] = 0
+	set(atOnce)
+	fake(false)
+	r.m.alertTick(ctx)
+	r.m.alertTick(ctx)
+	count("without a wait, down", 2, 1)
+	fake(true)
+	r.m.alertTick(ctx)
+	count("without a wait, back", 2, 2)
+	// Turning the alert off forgets what was running, so turning it on starts a new wait.
+	fake(false)
+	r.m.alertState.Store(key, &outage{since: time.Now().Add(-time.Hour)})
+	set(quiet)
+	r.m.alertTick(ctx)
+	atOnce["upstreamDownMinutes"] = 5
+	set(atOnce)
+	r.m.alertTick(ctx)
+	count("turned off and on", 2, 2)
 
 	// The engine is away for more than a minute, then back.
 	set(with("engineOffline", true))
@@ -363,6 +403,35 @@ func TestAlerts(t *testing.T) {
 	r.m.alertTick(ctx)
 	if n := has("engine", "reachable again"); n != 1 {
 		t.Errorf("engine back alerts: %d, want 1", n)
+	}
+}
+
+// One letter is one look every 30 seconds: d is down, u is up. The result shows when a message
+// went out: D for down, U for healthy again.
+func TestOutage(t *testing.T) {
+	for _, c := range []struct {
+		name, looks, want string
+		wait              time.Duration
+	}{
+		{"an update of two minutes", "dddduuuuuuuuuuuuuu", "..................", 5 * time.Minute},
+		{"a real failure", "dddddddddddduuuuuu", "..........D.....U.", 5 * time.Minute},
+		{"starts and crashes again and again", "dddudddudddudd", "..........D...", 5 * time.Minute},
+		{"up for a moment after the message", "ddddddddddduddduuuuuu", "..........D........U.", 5 * time.Minute},
+		{"two updates soon after each other", "dddduuuuuddddddduuuuu", ".....................", 5 * time.Minute},
+		{"no wait", "ddudu", "D.UDU", 0},
+	} {
+		var o *outage
+		at := time.Now()
+		got := ""
+		for _, l := range c.looks {
+			var say string
+			o, say = o.look(l == 'd', at, c.wait)
+			got += map[string]string{"": ".", "down": "D", "up": "U"}[say]
+			at = at.Add(30 * time.Second)
+		}
+		if got != c.want {
+			t.Errorf("%s: %s gave %s, want %s", c.name, c.looks, got, c.want)
+		}
 	}
 }
 

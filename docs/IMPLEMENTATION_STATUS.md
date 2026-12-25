@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.5.1. Last checked: 24 December 2026.
+Version 1.5.2. Last checked: 25 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -17,7 +17,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, and for 1.5.2 the Go tests of the console and the web build; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -108,7 +108,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | API document, health | tested | `TestAPIDocumentAndHealth` |
 | Website folder named after the website, folder upload | tested | `TestSiteFolders`, `TestOldSiteFolderStays`, `TestFolderName`: name, duplicates, the name as typed (any language, dots and spaces kept), rename, delete, a website deleted and created again under the same name (`TestRecreateSiteSameName`), folders without a website listed and deleted (`TestLeftoverFolders`, browser test), an older website keeps its id folder, a reverse proxy gets none, an uploaded folder keeps its structure and cannot leave the release. Browser test for the tabs. Choosing a folder in a real browser dialog was not automated. |
 | Console behind its own engine | tested | `TestConsoleBehindItself`: with a blocking profile on that website, creating, changing and deleting through the proxy work, publishing warns, and the same profile still stops an attack on another app. Recognising the container by its Docker name was not run in Docker. |
-| Alerts | tested | `TestAlerts`: error rate, blocked-request spike, disk space, upstream down and back, engine offline and back, each reported once. Certificate expiry and repeated sign-in failures are covered by the certificate and sign-in tests. Delivery to a real mail server is not tested. |
+| Alerts | tested | `TestAlerts`: error rate, blocked-request spike, disk space, upstream down and back (after the chosen wait; `TestOutage` covers short restarts and an app that keeps crashing), engine offline and back, each reported once. Certificate expiry and repeated sign-in failures are covered by the certificate and sign-in tests. Delivery to a real mail server is not tested. |
 
 ## Web interface
 

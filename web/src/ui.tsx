@@ -700,7 +700,7 @@ export function Dialog({ open, onClose, title, description, icon, tone, children
           </div>
           <IconButton icon={X} label="Close" onClick={dismiss} />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-6">{children}</div>
+        <div className="relative min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-6">{children}</div>
         {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</footer> : null}
       </div>
       <Dialog

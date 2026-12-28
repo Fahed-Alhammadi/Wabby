@@ -417,6 +417,16 @@ step('the audit log filters by area', async () => {
   await menu('Audit log')
   await page.getByRole('heading', { name: 'Audit log' }).waitFor()
   await page.getByText('auth.login').first().waitFor()
+  // Only the content scrolls. The window is made low, so that also a short list is longer than it.
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 1280, height: 400 })
+  const empty = await page.evaluate(() => ({
+    list: document.querySelector('main').scrollHeight - document.querySelector('main').clientHeight,
+    page: document.scrollingElement.scrollHeight - innerHeight,
+  }))
+  if (size) await page.setViewportSize(size)
+  check(empty.list > 0, 'the audit log is too short to test scrolling')
+  check(empty.page <= 0, `the page scrolls ${empty.page} pixels past the audit log`)
   await page.getByRole('combobox', { name: 'Area' }).click()
   await page.getByRole('option', { name: 'Websites, redirects, TCP / UDP' }).click()
   await page.getByText('site.create').first().waitFor()

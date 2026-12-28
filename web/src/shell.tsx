@@ -138,7 +138,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
         <Logo size={26} />
         {collapsed ? null : <span className="display text-[19px] leading-none font-bold">Wabby</span>}
       </Link>
-      <nav ref={sidebar} aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2 [scrollbar-width:none]' : 'px-2.5')}>
+      <nav ref={sidebar} aria-label="Main" className={cls('relative min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2 [scrollbar-width:none]' : 'px-2.5')}>
         {nav.map((group, gi) => {
           const items = gi === 0 ? [...group.items, ...pinned] :
             group.items.filter(i => !i.hidden && (!i.admin || isAdmin) && !pins.includes(i.to))
@@ -550,7 +550,8 @@ export function Shell() {
             The console cannot reach the engine. Websites may still be served, but changes cannot be published and live figures are missing.
           </div>
         ) : null}
-        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto focus:outline-none">
+        {/* Relative: hidden labels (sr-only) are absolute and would otherwise make the whole document longer. */}
+        <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none">
           <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
             <PageIconCtx.Provider value={icon}><Outlet /></PageIconCtx.Provider>
             {/* The license of the built-in country database asks for this link where its results show. */}

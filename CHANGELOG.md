@@ -12,6 +12,9 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+**Fixed**
+- The audit log, Notifications and Analytics in the console no longer scroll on into empty space below the content.
+
 ## 1.5.3 (2026-12-28)
 
 **Security fixes for accounts and for "Check answers for data leaks", and PHP websites that work over HTTP/3.**

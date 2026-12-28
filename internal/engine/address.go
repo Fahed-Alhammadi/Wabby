@@ -105,6 +105,7 @@ func (e *Engine) atAddress(rt *runtime, r *http.Request, info *reqInfo) bool {
 // belongs to it, but addresses that are blocked for every website are blocked here too, except
 // while the window is open.
 func (e *Engine) serveAtAddress(w http.ResponseWriter, r *http.Request, info *reqInfo) {
+	info.atAddress = true
 	if e.windowOpen() {
 		e.console.ServeHTTP(w, r)
 		return

@@ -142,6 +142,9 @@ export const eventTypeLabel: Record<string, string> = {
   ban: 'Automatic ban', upstream: 'Upstream', certificate: 'Certificate', config: 'Configuration', listener: 'Listener',
 }
 
+/** Whether others on the network can read what this page sends. Not on this computer itself, where a tunnel ends too. */
+export const plainPage = () => window.location.protocol === 'http:' && !/^(localhost|.+\.localhost|127\.[\d.]+|\[::1\])$/.test(window.location.hostname)
+
 // The address of a website as a visitor types it. The port is left out when it is the usual one.
 export function siteAddress(domain: string, https: boolean, ports?: { publicHttpPort?: number; publicHttpsPort?: number }): string {
   const port = https ? ports?.publicHttpsPort ?? 443 : ports?.publicHttpPort ?? 80

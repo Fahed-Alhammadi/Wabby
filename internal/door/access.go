@@ -22,10 +22,33 @@ const (
 
 // Access is the content of the file. The zero value opens nothing.
 type Access struct {
-	Mode          string   `json:"mode"`
-	ConfirmedHost string   `json:"confirmedHost,omitempty"` // the name the console was reached at
-	KeepOpen      bool     `json:"keepOpen,omitempty"`      // the administrator wants the IP address open, in every mode
-	Networks      []string `json:"networks,omitempty"`      // who may open the console; empty: everyone
+	Mode     string        `json:"mode"`
+	Names    []ProvenName  `json:"names,omitempty"`    // where an administrator reached the console over HTTPS, the last one first
+	KeepOpen bool          `json:"keepOpen,omitempty"` // the administrator wants the IP address open, in every mode
+	Networks []string      `json:"networks,omitempty"` // who may open the console; empty: everyone
+	Proxies  []ProxyRanges `json:"proxies,omitempty"`  // who may say where a visitor is, while there are networks
+}
+
+// ProvenName is a name of the console and who issued its certificate then. The issuer is empty when
+// a proxy in front of Wabby had the certificate.
+type ProvenName struct {
+	Host   string `json:"host"`
+	Issuer string `json:"issuer,omitempty"`
+}
+
+// ProxyRanges are proxies that give the address of a visitor in the same header. An empty header
+// means X-Forwarded-For.
+type ProxyRanges struct {
+	Header string   `json:"header,omitempty"`
+	Ranges []string `json:"ranges"`
+}
+
+// Host is the name the console was reached at last, or nothing.
+func (a Access) Host() string {
+	if len(a.Names) == 0 {
+		return ""
+	}
+	return a.Names[0].Host
 }
 
 // ReadAccess reads the file. With an error the caller must treat the IP address as closed.

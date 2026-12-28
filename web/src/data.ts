@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { del, get, post, put } from './api'
-import type { EngineStatus, Job, Res, Revision, User } from './api'
+import type { ConsoleAccess, EngineStatus, Job, Res, Revision, User } from './api'
 import { roleRank } from './lib'
 
 export type Me = { user: User; role: string; csrf?: string; twoFactorSetup?: boolean; twoFactorRequired?: boolean }
@@ -74,6 +74,12 @@ export function useEngine(interval = 5000) {
   return useQuery({ queryKey: ['engine', 'status'], queryFn: () => get<{ online: boolean; status?: EngineStatus; message?: string; startsWithoutWebsites?: boolean }>('/engine/status'), refetchInterval: interval })
 }
 
+/** How the console can be opened. Only administrators may read it. */
+export function useConsoleAccess() {
+  const { isAdmin } = useAuth()
+  return useQuery({ queryKey: ['access'], queryFn: () => get<ConsoleAccess>('/console-access'), enabled: isAdmin })
+}
+
 /** Follows a background job until it ends. */
 export function useJob(id: string | undefined | null) {
   return useQuery({
@@ -84,17 +90,38 @@ export function useJob(id: string | undefined | null) {
   })
 }
 
-/** Live updates from the console. Returns false while the connection is down. */
-export function useLiveUpdates(): boolean {
+// Whether this address still leads to the console. Once the server's IP address is closed it answers
+// "not found". Every other trouble, such as a restart, passes.
+const addressClosed = () => fetch('/api/healthz', { cache: 'no-store' }).then((r) => r.status === 404, () => false)
+
+/** Why the console no longer opens at the address of this page: `window` when the time of the command is over. */
+export type Closed = { host: string; window: boolean }
+
+/**
+ * Live updates from the console. `live` is false while the connection is down. `closed` is set when
+ * the console can no longer be opened at the address of this page, with its own name when it is known.
+ */
+export function useLiveUpdates(): { live: boolean; closed: Closed | null } {
   const qc = useQueryClient()
   const [live, setLive] = useState(true)
+  const [closed, setClosed] = useState<Closed | null>(null)
   useEffect(() => {
     let es: EventSource | null = null
     let timer: number | undefined
     let stopped = false
     const topics: Record<string, string[][]> = {
       config: [['res'], ['config'], ['engine']], engine: [['engine'], ['config']], certificates: [['certificates'], ['engine']],
-      releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']],
+      access: [['access']], releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']],
+    }
+    // Only a page over plain HTTP can lose its address this way.
+    const look = (why: Closed) => {
+      if (window.location.protocol !== 'http:') return
+      addressClosed().then((gone) => {
+        if (!gone || stopped) return
+        setClosed((old) => (old?.host || old?.window ? old : why))
+        window.clearTimeout(timer)
+        es?.close()
+      })
     }
     const connect = () => {
       if (stopped) return
@@ -104,7 +131,12 @@ export function useLiveUpdates(): boolean {
         setLive(false)
         es?.close()
         timer = window.setTimeout(connect, 5000)
+        look({ host: '', window: false }) // the message below may have been missed, for example by a phone that slept
       }
+      es.addEventListener('access', (e) => {
+        const now = JSON.parse((e as MessageEvent).data) as { open: boolean; host: string; window?: boolean }
+        if (!now.open) look({ host: now.host, window: !!now.window })
+      })
       for (const [topic, keys] of Object.entries(topics)) {
         es.addEventListener(topic, () => keys.forEach((k) => qc.invalidateQueries({ queryKey: k })))
       }
@@ -116,7 +148,7 @@ export function useLiveUpdates(): boolean {
       window.clearTimeout(timer)
     }
   }, [qc])
-  return live
+  return { live, closed }
 }
 
 // ---- theme ----

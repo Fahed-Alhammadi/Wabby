@@ -1,6 +1,6 @@
 import {
   CloudCog, CornerUpRight, RefreshCw,
-  Activity, Archive, ArchiveRestore, BarChart3, Bell, BellRing, BookOpen, Cpu, Database,
+  Activity, Archive, ArchiveRestore, BadgeCheck, BarChart3, Bell, BellRing, BookOpen, Cpu, Database,
   Fingerprint, GitBranch, Globe, Globe2, HeartPulse, Info, KeyRound, LayoutDashboard,
   Lock, LogIn, Radio, ScrollText, Send, Server, ShieldAlert, ShieldCheck, Smartphone, Users,
   AppWindow, Ban, Bot, Cable, ChartPie, CodeXml, FileText, Gauge, History, Layers, Link2, ListChecks,
@@ -15,7 +15,7 @@ const toneNames = ['blue', 'green', 'red', 'cyan', 'purple', 'orange', 'amber', 
 export type Tone = (typeof toneNames)[number]
 const tones = new Map<LucideIcon, Tone>([
   [BarChart3, 'blue'], [LayoutDashboard, 'blue'], [Cpu, 'blue'], [BookOpen, 'blue'],
-  [Lock, 'green'], [HeartPulse, 'green'], [ShieldCheck, 'red'], [ShieldAlert, 'red'],
+  [Lock, 'green'], [BadgeCheck, 'green'], [HeartPulse, 'green'], [ShieldCheck, 'red'], [ShieldAlert, 'red'],
   [Globe, 'cyan'], [Globe2, 'cyan'], [LogIn, 'cyan'], [Server, 'purple'], [Users, 'purple'],
   [Send, 'orange'], [Bell, 'orange'], [BellRing, 'red'], [KeyRound, 'amber'],
   [Database, 'teal'], [ScrollText, 'teal'], [Activity, 'teal'], [Fingerprint, 'teal'],

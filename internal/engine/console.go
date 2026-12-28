@@ -18,7 +18,8 @@ type consoleHandler struct {
 func newConsoleHandler(socket string) *consoleHandler {
 	h := &consoleHandler{rp: door.Proxy(socket, func(r *http.Request) door.Visitor {
 		info := infoFrom(r)
-		return door.Visitor{IP: info.ClientIP, HTTPS: info.HTTPS, RequestID: info.ID}
+		return door.Visitor{IP: info.ClientIP, HTTPS: info.HTTPS, RequestID: info.ID, Peer: peerAddr(r.RemoteAddr), Removed: info.removed,
+			AtAddress: info.atAddress}
 	}, func(w http.ResponseWriter, r *http.Request, err error) {
 		plainError(w, r, http.StatusBadGateway, "The Wabby console is not reachable")
 	})}

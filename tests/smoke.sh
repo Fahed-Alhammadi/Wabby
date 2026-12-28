@@ -150,7 +150,7 @@ step "An engine that keeps failing: port 80 leads to the console, and goes back 
 docker exec -d "$NAME" wabby-entrypoint sh -c 'touch /tmp/blocked; while [ -e /tmp/blocked ]; do nc -lk -p 443 -e true; sleep 0.05; done'
 wait_for 10 inside test -e /tmp/blocked
 console_pid="$(child wabby-console)"
-inside mv /data/console/access.json /data/console/access.kept
+inside sh -c 'cd /data/console; mkdir kept; mv access.json access-new kept/'
 inside kill -KILL "$engine_pid"
 # shellcheck disable=SC2016
 rescue() { local p; p="$(inside sh -c 'for p in $(cat /proc/1/task/*/children); do if tr "\0" " " < "/proc/$p/cmdline" | grep -q "wabby-console rescue"; then echo "$p"; fi; done')" && [ -n "$p" ]; }
@@ -164,7 +164,7 @@ wait_for 45 signed_in
 wait_for 45 answers smoke.localhost 503 # a website's name never leads to the console
 docker exec "$NAME" wabby console close >/dev/null
 wait_for 45 answers 127.0.0.1 503
-inside mv /data/console/access.kept /data/console/access.json # back to a new installation
+inside sh -c 'cd /data/console; mv kept/* .; rmdir kept' # back to a new installation
 wait_for 60 answers 127.0.0.1 200
 wait_for 45 answers smoke.localhost 503 # a website's name never leads to the console
 wait_for 45 signed_in
@@ -231,6 +231,8 @@ named_in() {
     curl -fsSk -m 5 -o /dev/null --resolve "console.localhost:$HTTPS:127.0.0.1" -H 'Content-Type: application/json' -H "Origin: https://console.localhost:$HTTPS" \
         -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "https://console.localhost:$HTTPS/api/v1/auth/login"
 }
+address_test() { api POST /console-access/test '{"name":"console.localhost"}' >"$WORK/address" && grep -q '"works":true' "$WORK/address"; }
+wait_for 30 address_test
 answers 127.0.0.1 200 || fail "the IP address closed before anybody signed in at the name"
 wait_for 30 named_in
 wait_for 10 answers 127.0.0.1 404
@@ -262,7 +264,7 @@ said="$(curl -s -m 5 -b "$WORK/jar" -X PUT -H 'Content-Type: application/json' -
     -d '{"networks":["0.0.0.0/1","128.0.0.0/1"]}' "$BASE/api/v1/console-access")"
 grep -q 'gateway' <<<"$said" || fail "a list of networks was not refused although the address is hidden: $said"
 subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "${PROJECT}_default")"
-inside sh -c "echo '{\"mode\":\"setup\",\"networks\":[\"$subnet\"]}' > /data/console/access.json"
+inside sh -c "echo '{\"mode\":\"setup\",\"networks\":[\"$subnet\"],\"proxies\":[{\"ranges\":[\"$subnet\"]}]}' > /data/console/access.json"
 docker restart "$NAME" >/dev/null
 wait_for 60 healthy "$NAME" # the health check is not subject to the list
 wait_for 20 answers 127.0.0.1 200
@@ -272,9 +274,15 @@ for path in / /api/v1/system/state; do
     [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE$path")" = 403 ] || fail "$path on the console's own port is open to the gateway"
 done
 address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")"
-for port in 80 8090; do # another container has an address of its own in that network
-    said="$(docker run --rm --network "${PROJECT}_default" --entrypoint wget "$IMAGE" -q -T 5 -O - "http://$address:$port/api/v1/system/state" || true)"
-    grep -q '"version"' <<<"$said" || fail "a trusted network cannot open the console on port $port"
+# The gateway is in the range of the trusted proxies too, but it may not say that the visitor is somebody of the list.
+said="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: ${address%.*}.200" "http://127.0.0.1:$HTTP/api/v1/system/state")"
+[ "$said" = 403 ] || fail "somebody behind the gateway wrote an address into a header and got $said"
+# Another container has an address of its own in that network. It counts as a trusted proxy, so on port 80 it must say who the visitor is.
+other() { docker run --rm --network "${PROJECT}_default" --entrypoint wget "$IMAGE" -q -T 5 -O - "$@" 2>/dev/null || true; }
+grep -q '"version"' <<<"$(other "http://$address:8090/api/v1/system/state")" || fail "a trusted network cannot open the console on its own port"
+grep -q '"version"' <<<"$(other --header "X-Forwarded-For: ${address%.*}.200" "http://$address/api/v1/system/state")" || fail "a visitor in a trusted network cannot open the console through a proxy"
+for hdr in "X-Forwarded-For: 203.0.113.9" "X-Forwarded-For: $(printf '<%.0s' {1..1500}), 203.0.113.9" "X-Other: x"; do
+    ! grep -q '"version"' <<<"$(other --header "$hdr" "http://$address/api/v1/system/state")" || fail "somebody whom the proxy does not place in a trusted network got in: $hdr"
 done
 docker exec "$NAME" wabby console open >/dev/null
 wait_for 10 signed_in

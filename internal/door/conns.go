@@ -4,15 +4,24 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // rescueConns limits the connections of the rescue. It faces the internet like the engine, but
 // serves only the few people who repair things.
 const rescueConns = 1024
 
-// fairListener keeps at most max connections open. When there is one too many, the oldest of the
-// visitor who has the most is closed, and nobody waits: one stranger who opens many connections
-// only pushes out their own. Over IPv6 a visitor is a /64, which one person usually has whole.
+// slowToAsk is how long a connection may be silent before it counts for less than the others.
+const slowToAsk = 2 * time.Second
+
+// fairListener keeps at most max connections open. When there is one too many, one is closed and
+// nobody waits. First goes one that has not asked for anything yet, last one of somebody who is
+// signed in to the console. Among equals it is the oldest of whoever has the most.
+//
+// This keeps out one stranger, also one with a large IPv6 network. It cannot keep out somebody with
+// very many unrelated addresses, nor tell people apart where Docker hides them all behind its
+// gateway. Who is signed in already stays connected then too, but signing in can take several tries.
 type fairListener struct {
 	net.Listener
 	max int
@@ -24,8 +33,31 @@ type fairListener struct {
 
 type fairConn struct {
 	net.Conn
-	l   *fairListener
-	who netip.Prefix
+	l        *fairListener
+	who      crowds
+	opened   time.Time
+	asked    atomic.Bool // it sent a whole request for the console
+	signedIn atomic.Bool // the console answered one from somebody who is signed in
+}
+
+// connKey leads from a request to its fairConn.
+type connKey struct{}
+
+// crowds are the networks that a connection counts for, the widest first. Over IPv6 one person
+// usually has a /64, often a /56 and sometimes a /48.
+type crowds []netip.Prefix
+
+func crowdsOf(ip netip.Addr) (c crowds) {
+	ip = Plain(ip)
+	sizes := []int{32}
+	if ip.Is6() {
+		sizes = []int{48, 56, 64}
+	}
+	for _, bits := range sizes {
+		p, _ := ip.Prefix(bits)
+		c = append(c, p)
+	}
+	return c
 }
 
 func newFairListener(ln net.Listener, max int) *fairListener {
@@ -38,21 +70,11 @@ func (l *fairListener) Accept() (net.Conn, error) {
 		return nil, err
 	}
 	peer, _ := netip.ParseAddrPort(nc.RemoteAddr().String())
-	c := &fairConn{Conn: nc, l: l, who: visitorOf(peer.Addr())}
+	c := &fairConn{Conn: nc, l: l, who: crowdsOf(peer.Addr()), opened: time.Now()}
 	if extra := l.add(c); extra != nil {
 		extra.Close()
 	}
 	return c, nil
-}
-
-func visitorOf(ip netip.Addr) netip.Prefix {
-	ip = ip.Unmap().WithZone("")
-	bits := 32
-	if ip.Is6() {
-		bits = 64
-	}
-	p, _ := ip.Prefix(bits)
-	return p
 }
 
 // add counts a new connection and returns the one that has to go for it, if any.
@@ -60,16 +82,42 @@ func (l *fairListener) add(c *fairConn) (extra *fairConn) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.conns = append(l.conns, c)
-	l.by[c.who]++
+	for _, p := range c.who {
+		l.by[p]++
+	}
 	if len(l.conns) <= l.max {
 		return nil
 	}
+	now := time.Now()
 	for _, o := range l.conns {
-		if extra == nil || l.by[o.who] > l.by[extra.who] {
+		if extra == nil || l.goesBefore(o, extra, now) {
 			extra = o
 		}
 	}
 	return extra
+}
+
+func (l *fairListener) goesBefore(a, b *fairConn, now time.Time) bool {
+	if x, y := a.worth(now), b.worth(now); x != y {
+		return x < y
+	}
+	for i := range max(len(a.who), len(b.who)) {
+		// IPv4 has one size only.
+		if x, y := l.by[a.who[min(i, len(a.who)-1)]], l.by[b.who[min(i, len(b.who)-1)]]; x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+func (c *fairConn) worth(now time.Time) int {
+	switch {
+	case c.signedIn.Load():
+		return 2
+	case !c.asked.Load() && now.Sub(c.opened) > slowToAsk:
+		return 0
+	}
+	return 1
 }
 
 func (c *fairConn) Close() error {
@@ -77,8 +125,10 @@ func (c *fairConn) Close() error {
 	for i, o := range c.l.conns {
 		if o == c { // only the first Close finds it
 			c.l.conns = append(c.l.conns[:i], c.l.conns[i+1:]...)
-			if c.l.by[c.who]--; c.l.by[c.who] == 0 {
-				delete(c.l.by, c.who)
+			for _, p := range c.who {
+				if c.l.by[p]--; c.l.by[p] == 0 {
+					delete(c.l.by, p)
+				}
 			}
 			break
 		}

@@ -11,6 +11,7 @@ import type { Hue } from '../charts'
 import { useAuth, useConfigStatus, useEngine, useList } from '../data'
 import { ago, countryName, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
 import { cls } from '../lib'
+import { isConsoleSite } from '../secure'
 import { Badge, Card, DataTable, DefList, EmptyState, Flag, LinkButton, Load, PageHeader, Trend } from '../ui'
 import { Status } from '../status'
 import { EventTile } from './SecurityEvents'
@@ -125,7 +126,8 @@ export default function Dashboard() {
     ...(unprotected.length ? [{ tone: 'warn' as const, text: unprotected.length === 1 ? `${unprotected[0].name} has no security profile` : `${unprotected.length} websites have no security profile`, detail: unprotected.length === 1 ? 'No firewall, rate limit or bot rule applies to it.' : 'No firewall, rate limit or bot rule applies to them.', to: unprotected.length === 1 ? `/sites/${unprotected[0].id}` : '/security', action: 'Review' }] : []),
   ]
 
-  if (sites.data?.length === 0 && canWrite) {
+  // The website that only leads to this console is not a first website.
+  if (sites.data?.every(isConsoleSite) && canWrite) {
     return (
       <>
         <PageHeader title="Dashboard" description="Get your first website online." />

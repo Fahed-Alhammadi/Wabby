@@ -27,7 +27,7 @@ import (
 
 const (
 	inviteLife       = 72 * time.Hour
-	signOutMarker    = "visitors-sign-out" // a file: a restored backup signs every visitor out
+	signOutMarker    = "visitors-sign-out" // a file: a restored backup signs everybody out
 	maxVisitors      = 10_000
 	visitorCollect   = 30 * time.Second
 	visitorPushLimit = 5 * time.Second
@@ -428,14 +428,18 @@ func (m *Manager) endVisitorSessions(ctx context.Context, q querier, visitorID s
 	return err
 }
 
-// signOutAfterRestore ends every visitor's session when a backup was put back: the sessions in
-// it are old, and some of them were ended since.
+// signOutAfterRestore ends every session when a backup was put back, of visitors and of the console:
+// the sessions in it are old, and some of them were ended since. The next sign-in of an
+// administrator at the console's own name also closes the IP address again.
 func (m *Manager) signOutAfterRestore(ctx context.Context) error {
 	path := filepath.Join(m.opt.DataDir, signOutMarker)
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
 	if err := m.endVisitorSessions(ctx, m.db, ""); err != nil {
+		return err
+	}
+	if _, err := m.db.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
 		return err
 	}
 	m.db.ExecContext(ctx, "DELETE FROM visitor_invites")

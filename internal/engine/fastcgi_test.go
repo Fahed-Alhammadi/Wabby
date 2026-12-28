@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/fcgi"
@@ -350,13 +351,9 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 	for i := range 25 {
 		hiding = append(hiding, upload{"slow" + string(rune('a'+i)), 2, float64(i) / 100, old, false})
 	}
-	var tiny []upload
-	for i := range 1024 {
-		tiny = append(tiny, upload{fmt.Sprintf("tiny%04d-", i), 1. / 16, float64(i) / 1e5, old, false})
-	}
 	decoys := []upload{{"honest", 6, 3.6, old, false}, {"a", 16, 4.5, old, false}, {"b", 16, 4.5, old, false}}
 	for i := range 26 {
-		decoys = append(decoys, upload{"decoy" + string(rune('a'+i)), 1, .006 + float64(i)/1e3, old, false})
+		decoys = append(decoys, upload{"decoy" + string(rune('a'+i)), 1, .004 + float64(i)/1e3, old, false})
 	}
 	waiting := []upload{{"x", 16, 9, old, true}, {"y", 16, 9, old, true}, {"z", 16, 9, old, true}}
 	for i := range 16 {
@@ -373,15 +370,22 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 			"new", "b", nil},
 		"many slow ones cannot hide behind a large fast one": {hiding, "new", "slowa", nil},
 		"nor keep it from going on":                          {hiding, "honest", "slowa", nil},
-		"never a complete one":                               {[]upload{{"a", 16, 0, old, true}, {"b", 16, 1, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "b", nil},
+		"never a complete one":                               {[]upload{{"a", 16, 0, old, true}, {"b", 16, .1, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "b", nil},
 		"nobody when all are complete":                       {[]upload{{"a", 16, 0, old, true}, {"b", 16, 0, old, true}, {"c", 16, 0, old, true}, {"d", 16, 0, old, true}}, "new", "", errHeldFull},
 		"nobody when the slowest one asks":                   {[]upload{{"a", 14, 0, old, false}, {"b", 16, 1, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}, {"e", 2, 3, old, false}}, "a", "", errHeldFull},
-		"a new one comes last":                               {[]upload{{"a", 16, 1, old, false}, {"b", 16, 0, 9 * time.Second, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "a", nil},
-		"all that a visitor has beyond the share": {[]upload{{"x1", 30, 0, old, false}, {"x2", 30, 1, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
+		"a new one comes last":                               {[]upload{{"a", 16, .1, old, false}, {"b", 16, 16, 9 * time.Second, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "a", nil},
+		"nobody who really moves":                            {[]upload{{"a", 16, .3, old, false}, {"b", 16, .2, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "", errHeldFull},
+		"a visitor beyond the share who moves":               {[]upload{{"x", 60, .3, time.Hour, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}}, "new", "", errHeldFull},
+		"all that a visitor has beyond the share": {[]upload{{"x1", 30, 0, old, false}, {"x2", 30, .01, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
 			"new", "x1 x2", nil},
+		"nobody when that gives nothing back": {[]upload{{"x1", 30, 0, old, false}, {"x2", 30, 1, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
+			"new", "", errHeldFull},
+		"nor beside a complete one that is larger than the share": {[]upload{{"x1", 5, 0, old, false}, {"x2", 30, 0, old, true}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
+			"new", "", errHeldFull},
+		"no more than it takes": {[]upload{{"x1", 10, 0, old, false}, {"x2", 20, .01, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
+			"new", "x2", nil},
 		"many small ones do not put an honest one in their place": {decoys, "new", "decoya", nil},
 		"nor do those that wait for PHP protect silent ones":      {waiting, "new", "silenta", nil},
-		"a few more of the tiny ones":                             {tiny, "new", "tiny0000- tiny0001- tiny0002- tiny0003-", nil},
 	} {
 		s, _ := testSpace(1 << 40)
 		files := map[string]*heldFile{"new": s.file("new", 1<<40)}
@@ -426,8 +430,25 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 	}
 }
 
-// Large uploads that are faster than an honest one, small ones by the thousand that send just enough to
-// stay open, and a new one again and again that takes what is left: the honest ones still arrive.
+// Room is made for a little more than one write, or thousands of small uploads would be sorted for each.
+func TestRoomForMoreThanOneWrite(t *testing.T) {
+	s, wait := testSpace(1 << 30)
+	for i := range 2048 {
+		if err := s.take(s.file(fmt.Sprint(i), 1<<30), 512<<10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait(time.Minute)
+	if err := s.take(s.file("new", 1<<30), 32<<10); err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(1<<30 - 9*512<<10 + 32<<10); s.used != want {
+		t.Errorf("%d used, want %d", s.used, want)
+	}
+}
+
+// Large uploads that hardly move any more, and small ones by the thousand that send just enough to
+// stay open: the honest ones still arrive.
 func TestDecoysDoNotPushOutHonestUploads(t *testing.T) {
 	const kb, mb = 1 << 10, 1 << 20
 	for _, decoy := range []struct{ many, size int64 }{{0, 0}, {2900, 650 * kb}, {15000, 128 * kb}} {
@@ -439,40 +460,32 @@ func TestDecoysDoNotPushOutHonestUploads(t *testing.T) {
 			s.take(f, size) //nolint:errcheck
 			return f
 		}
-		keep := func(fs []*heldFile, size, more int64) {
-			for i, f := range fs {
-				if s.take(f, more) != nil {
-					f.Close()
-					fs[i] = start(size)
-				}
-			}
-		}
-		large := make([]*heldFile, (defaultUploadSpace-decoy.many*decoy.size)/(1000*mb))
+		large := make([]*heldFile, (defaultUploadSpace-decoy.many*decoy.size)/(1000*mb)+1)
 		decoys := make([]*heldFile, decoy.many)
 		for i := range large {
-			large[i] = start(900 * mb)
+			large[i] = start(min(s.size.Load()-s.used-decoy.many*decoy.size, 1000*mb))
 		}
 		for i := range decoys {
 			decoys[i] = start(decoy.size)
+		}
+		if s.used != defaultUploadSpace {
+			t.Fatalf("%d used at the start", s.used)
 		}
 		type honest struct {
 			*heldFile
 			left int64
 		}
 		var sending []*honest
-		filler := start(0) // never old enough to be called slow
 		arrived, ended := 0, 0
 		for sec := range 150 {
-			keep(large, 100*mb, 375*kb)
-			keep(decoys[sec%60*len(decoys)/60:(sec%60+1)*len(decoys)/60], decoy.size, 32*kb)
-			if sec >= 20 { // the speed of the others can be measured by now
-				if sec%9 == 0 {
-					filler.Close()
-					filler = start(min(s.size.Load()-s.used, 1000*mb))
-				}
-				if sec%3 == 0 {
-					sending = append(sending, &honest{start(0), 6 * mb})
-				}
+			for _, f := range large {
+				s.take(f, 100*kb) //nolint:errcheck
+			}
+			for _, f := range decoys[sec%60*len(decoys)/60 : (sec%60+1)*len(decoys)/60] {
+				s.take(f, 32*kb) //nolint:errcheck
+			}
+			if sec >= 20 && sec%3 == 0 { // the speed of the others can be measured by now
+				sending = append(sending, &honest{start(0), 6 * mb})
 			}
 			sending = slices.DeleteFunc(sending, func(h *honest) bool {
 				err := s.take(h.heldFile, 300*kb)
@@ -493,6 +506,80 @@ func TestDecoysDoNotPushOutHonestUploads(t *testing.T) {
 			t.Errorf("%d small ones: %d honest uploads arrived and %d were ended", decoy.many, arrived, ended)
 		}
 	}
+}
+
+// Honest visitors alone fill the space. As many uploads must get to the end as in 1.5.3, where a full
+// space refused whoever wrote next. Ending the running ones for new ones would let almost none arrive.
+func TestAnHonestCrowdStillFinishes(t *testing.T) {
+	const kb, mb = 1 << 10, 1 << 20
+	for _, c := range []struct {
+		size, speed int64
+		every       time.Duration
+	}{{100 * mb, 200 * kb, 5 * time.Second}, {500 * mb, 5 * mb, 4 * time.Second}, {100 * mb, mb, time.Second}} {
+		run := func(take func(s *uploadSpace, f *heldFile, n int64) bool) (arrived int) {
+			s, wait := testSpace(defaultUploadSpace)
+			type upload struct {
+				*heldFile
+				left int64
+			}
+			var sending []*upload
+			random := rand.New(rand.NewPCG(1, 2))
+			for sec := range 30 * 60 {
+				if time.Duration(sec)*time.Second%c.every == 0 {
+					sending = append(sending, &upload{s.file(fmt.Sprint(sec), 1<<30), c.size})
+				}
+				random.Shuffle(len(sending), func(i, j int) { sending[i], sending[j] = sending[j], sending[i] })
+				sending = slices.DeleteFunc(sending, func(u *upload) bool {
+					n := min(c.speed, u.left)
+					if !take(s, u.heldFile, n) {
+						u.Close()
+						return true
+					}
+					if u.left -= n; u.left > 0 {
+						return false
+					}
+					arrived++
+					u.Close()
+					return true
+				})
+				wait(time.Second)
+			}
+			return arrived
+		}
+		now := run(func(s *uploadSpace, f *heldFile, n int64) bool { return s.take(f, n) == nil })
+		before := run(func(s *uploadSpace, f *heldFile, n int64) bool { return s.fits(f.who, n) && s.take(f, n) == nil })
+		if before == 0 || now < before {
+			t.Errorf("%d MB: %d uploads arrived, %d in 1.5.3", c.size/mb, now, before)
+		}
+	}
+}
+
+// An upload beyond the share of one visitor, on a route that allows it, was safe from a full space in
+// 1.5.3. Others who send their share faster must not end it.
+func TestALargeUploadGoesOn(t *testing.T) {
+	const mb = 1 << 20
+	s, wait := testSpace(8 * mb)
+	large := s.file("honest", 64*mb)
+	send := func() {
+		t.Helper()
+		if err := s.take(large, mb/2); err != nil {
+			t.Fatalf("the large upload: %v", err)
+		}
+		wait(time.Second)
+	}
+	for range 12 {
+		send()
+	}
+	for _, who := range []string{"a", "b", "c"} {
+		if err := s.take(s.file(who, 2*mb), 2*mb); err != nil {
+			t.Fatal(err)
+		}
+		send()
+	}
+	if err := s.take(s.file("d", 2*mb), 64<<10); err != errHeldFull {
+		t.Errorf("one more: %v, want %v", err, errHeldFull)
+	}
+	send()
 }
 
 // The speed is that of the last 10 to 15 seconds, and a new upload is not punished for its age.

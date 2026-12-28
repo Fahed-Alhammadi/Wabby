@@ -89,6 +89,7 @@ func TestExistingInstallStaysClosedAtTheAddress(t *testing.T) {
 	r.stopConsole()
 	r.eng.Shutdown(t.Context())
 	os.Remove(r.accessFile())
+	os.Remove(filepath.Join(r.opt.DataDir, newInstallMarker))
 	os.Remove(filepath.Join(r.dir, "state", "console-access.json"))
 	r.startEngine("state")
 	r.startConsole()
@@ -157,7 +158,12 @@ func TestWindowOfTheCommand(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	ended := make(chan struct{})
-	go func() { io.Copy(io.Discard, resp.Body); close(ended) }()
+	var said []byte
+	go func() { said, _ = io.ReadAll(resp.Body); close(ended) }()
+	var a struct{ WindowUntil time.Time }
+	if r.call("GET", "/console-access", nil, &a); time.Until(a.WindowUntil) < 25*time.Minute {
+		t.Errorf("the window ends at %v", a.WindowUntil)
+	}
 
 	// The locks are cleared once for each window, not all the time.
 	for tryLogin("a wrong password") != 429 {
@@ -185,6 +191,9 @@ func TestWindowOfTheCommand(t *testing.T) {
 	r.atAddress(404)
 	select {
 	case <-ended:
+		if !strings.Contains(string(said), `{"host":"","open":false,"window":true}`) {
+			t.Errorf("the page was not told why: %s", said)
+		}
 	case <-time.After(10 * time.Second):
 		t.Error("the live updates went on after the window")
 	}
@@ -244,8 +253,8 @@ func TestDamagedStateOpensNothing(t *testing.T) {
 
 func TestStateAfterARestore(t *testing.T) {
 	for _, c := range []struct{ before, after string }{
-		{`{"mode":"closed","confirmedHost":"console.test","networks":["10.0.0.0/8"]}`, `{"mode":"setup","networks":["10.0.0.0/8"]}`},
-		{`{"mode":"off","confirmedHost":"console.test","keepOpen":true}`, `{"mode":"off","keepOpen":true}`},
+		{`{"mode":"closed","names":[{"host":"console.test"}],"networks":["10.0.0.0/8"]}`, `{"mode":"setup","networks":["10.0.0.0/8"]}`},
+		{`{"mode":"off","names":[{"host":"console.test"}],"keepOpen":true}`, `{"mode":"off","keepOpen":true}`},
 		{`{"mode":"setup"}`, `{"mode":"setup"}`},
 		{`{"mode":`, `{"mode":`},
 		{``, ``}, // no file: an install made before 1.6

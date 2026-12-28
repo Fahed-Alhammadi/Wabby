@@ -503,7 +503,7 @@ func ApplyPendingRestore(dataDir, sitesDir string, log func(string)) error {
 	if err := os.MkdirAll(keep, 0o700); err != nil {
 		return err
 	}
-	// The sessions of visitors in the backup are old: the console ends them when it opens the data.
+	// The sessions in the backup are old: the console ends them when it opens the data.
 	// Written before anything is moved, so that it holds also when this stops half-way.
 	if err := os.WriteFile(filepath.Join(dataDir, signOutMarker), nil, 0o600); err != nil {
 		return err

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // Roles, weakest first.
@@ -167,7 +169,7 @@ func (c *ctx) queryInt(name string, def, min, max int) int {
 func (m *Manager) route(method, path, role, tag, summary string, h func(c *ctx) error) {
 	m.routes = append(m.routes, routeInfo{method, path, role, tag, summary})
 	m.mux.HandleFunc(method+" /api/v1"+path, func(w http.ResponseWriter, r *http.Request) {
-		c := &ctx{w: w, r: r, m: m, ip: m.clientIP(r)}
+		c := &ctx{w: w, r: r, m: m, ip: m.consoleIP(r)}
 		defer func() {
 			if p := recover(); p != nil {
 				m.log.Error("request failed", "path", r.URL.Path, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
@@ -177,6 +179,9 @@ func (m *Manager) route(method, path, role, tag, summary string, h func(c *ctx) 
 		if err := m.authorize(c, method, path, role); err != nil {
 			writeAPIError(w, err)
 			return
+		}
+		if viaEngine(r) && c.user != nil && (c.sess == nil || !c.sess.MFAPending) {
+			w.Header().Set(door.SignedInHeader, "1") // for the rescue; it goes no further
 		}
 		if err := h(c); err != nil {
 			var ae *apiError
@@ -273,7 +278,7 @@ func (m *Manager) clientIP(r *http.Request) string {
 		if a, err := netip.ParseAddr(r.Header.Get("X-Real-IP")); err == nil {
 			return a.Unmap().String()
 		}
-		return "unknown"
+		return unknownIP
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -338,9 +343,12 @@ func (m *Manager) handler() http.Handler {
 		if m.isHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
+		if m.answersTest(w, r) { // it comes from this machine, which a list of networks keeps out
+			return
+		}
 		// First of all, for every way in: the name, the IP address, the console's own port and the
 		// rescue. The sign-in page for visitors has a handler of its own.
-		if why := m.keptOut(m.clientIP(r)); why != "" && !m.openToEveryone(r) {
+		if why := m.keptOut(m.consoleIP(r)); why != "" && !m.openToEveryone(r) {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeAPIError(w, &apiError{Status: 403, Code: "network", Message: why})
 				return

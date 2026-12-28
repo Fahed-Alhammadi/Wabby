@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,7 +47,7 @@ func (r *rig) from(ip, base string) *rig {
 	return &v
 }
 
-func behindProxy(o *Options) { o.TrustedProxies = []string{"127.0.0.0/8"} }
+func behindProxy(o *Options) { o.TrustedProxies = []string{"127.0.0.1/32"} }
 
 // withGateway gives this machine a default gateway for the test.
 func withGateway(t *testing.T, v4 string) {
@@ -113,7 +114,7 @@ func TestTrustedNetworksThatAreRefused(t *testing.T) {
 	r := networkRig(t)
 	save := func(v *rig, list ...string) string {
 		t.Helper()
-		msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": list, "keepOpen": false, "requireTwoFactor": "off"})
+		msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": list, "keepOpen": false, "requireTwoFactor": "off", "proxyOnServer": true})
 		if a := r.state(); len(a.Networks) != 0 || !a.KeepOpen {
 			t.Fatalf("%v: something was saved: %+v", list, a)
 		}
@@ -134,9 +135,9 @@ func TestTrustedNetworksThatAreRefused(t *testing.T) {
 		if msg := save(own, slices.Repeat([]string{"192.0.2.0/24"}, maxNetworks+1)...); !strings.Contains(msg, "at most") {
 			t.Errorf("too many: %s", msg)
 		}
-		for _, hidden := range []string{"192.0.2.254", ""} { // the gateway; the proxy says nothing, so 127.0.0.1
+		for hidden, why := range map[string]string{"192.0.2.254": "gateway", "": "cannot see your address"} { // the proxy says nothing
 			v := in(hidden)
-			if msg := save(v, "192.0.2.0/24", "192.0.2.254", "127.0.0.0/8"); !strings.Contains(msg, "gateway") {
+			if msg := save(v, "192.0.2.0/24", "192.0.2.254", "127.0.0.0/8"); !strings.Contains(msg, why) {
 				t.Errorf("from %q: %s", hidden, msg)
 			}
 			var a struct{ YourAddress, AddressProblem string }
@@ -150,8 +151,10 @@ func TestTrustedNetworksThatAreRefused(t *testing.T) {
 			}
 		}
 	}
-	unknown := &ctx{m: r.m, r: httptest.NewRequest("PUT", "/", nil), ip: "unknown"}
-	if _, ae := unknown.checkNetworks([]string{"192.0.2.0/24"}); ae == nil || !strings.Contains(ae.Fields[0].Message, "cannot see your address") {
+	strange := httptest.NewRequest("PUT", "/", nil)
+	strange.RemoteAddr = ""
+	unknown := &ctx{m: r.m, r: strange.WithContext(context.WithValue(strange.Context(), viaEngineKey{}, true))}
+	if ae := unknown.checkOpeners([]string{"192.0.2.0/24"}, nil); ae == nil || !strings.Contains(ae.Fields[0].Message, "cannot see your address") {
 		t.Errorf("an unknown address: %v", ae)
 	}
 
@@ -195,7 +198,13 @@ func TestTrustedNetworks(t *testing.T) {
 		Networks       []string
 		AddressProblem string
 	}
-	own.call("PUT", "/console-access", map[string]any{"networks": []string{" 192.0.2.99/24", "192.0.2.0/24", "2001:db8:1::/64", "203.0.113.7"}}, &a)
+	list := map[string]any{"networks": []string{" 192.0.2.99/24", "192.0.2.0/24", "2001:db8:1::/64", "203.0.113.7"}}
+	// The proxy of this test is on this machine, so the console asks first.
+	if code, name := own.errCode("PUT", "/console-access", list); code != 409 || name != "proxy_on_server" || len(r.state().Networks) != 0 {
+		t.Errorf("a proxy on this server: %d %s", code, name)
+	}
+	list["proxyOnServer"] = true
+	own.call("PUT", "/console-access", list, &a)
 	if !slices.Equal(a.Networks, []string{"192.0.2.0/24", "2001:db8:1::/64", "203.0.113.7"}) || a.AddressProblem != "" {
 		t.Errorf("saved as %+v", a)
 	}
@@ -239,6 +248,11 @@ func TestTrustedNetworks(t *testing.T) {
 				if code, _ := status(v, "POST", "/api/v1/hooks/deploy/x"); code != 404 {
 					t.Errorf("webhook from %q: %d", ip, code)
 				}
+				for path, method := range map[string]string{"/x/../api/healthz": "GET", "/index.html/../api/healthz": "GET", "/x/../api/v1/hooks/deploy/x": "POST"} {
+					if code, _ := status(v, method, path); base == "" && code == 403 == in { // the engine takes no such path
+						t.Errorf("%s from %q: %d", path, ip, code)
+					}
+				}
 				if code, _ := status(v, "GET", "/api/v1/hooks/deploy/x"); code == 403 == in {
 					t.Errorf("GET at the webhook from %q: %d", ip, code)
 				}
@@ -257,8 +271,11 @@ func TestTrustedNetworks(t *testing.T) {
 	defer rescue.Close()
 	atRescue := *r
 	atRescue.base = rescue.URL
-	if code, body := status(&atRescue, "GET", "/api/v1/system/state", "X-Real-IP", "192.0.2.10", "X-Forwarded-For", "192.0.2.10"); code != 403 || !strings.Contains(body, "gateway") {
-		t.Errorf("through the rescue: %d %s", code, body)
+	// The approved proxy counts there as well, so nobody behind it looks like the proxy itself.
+	for from, want := range map[string]int{"192.0.2.10": 200, "192.0.2.10, 198.51.100.9": 403, "": 403} {
+		if code, body := status(&atRescue, "GET", "/api/v1/system/state", "X-Real-IP", "192.0.2.10", "X-Forwarded-For", from); code != want {
+			t.Errorf("through the rescue from %q: %d %s", from, code, body)
+		}
 	}
 	// The sign-in page for visitors of websites is for everyone.
 	rec, page := httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)
@@ -309,9 +326,10 @@ func TestTrustedNetworks(t *testing.T) {
 	}
 }
 
-// A file that cannot be read may have held a list, so only the command leads in.
+// A file that cannot be read held a list, so only the command leads in.
 func TestDamagedStateLetsNobodyIn(t *testing.T) {
 	r := newRig(t)
+	r.setState(door.Access{Mode: door.ModeSetup, Networks: []string{"192.0.2.0/24"}})
 	for _, content := range []string{`{"mode":`, `{"mode":"setup","networks":["office"]}`} {
 		r.stopConsole()
 		if err := os.WriteFile(r.accessFile(), []byte(content), 0o600); err != nil {
@@ -335,7 +353,350 @@ func TestDamagedStateLetsNobodyIn(t *testing.T) {
 		}
 		door.CloseWindow(window)
 	}
+	// Whoever deletes it on the server may open the console again.
+	r.stopConsole()
+	os.Remove(r.accessFile())
+	r.startConsole()
+	r.login()
+	r.wantMode(door.ModeSetup)
+	if r.m.marked(limitedMarker) {
+		t.Error("the list is still remembered")
+	}
 }
+
+// Without a list the damage closes the IP address and nothing else, as before 1.6.
+func TestDamagedStateWithoutAList(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	r.withConsoleSite()
+	r.setState(door.Access{Mode: door.ModeSetup, Networks: []string{"192.0.2.0/24"}})
+	r.setState(door.Access{Mode: door.ModeSetup}) // it had one once
+	damage := func(mode string) {
+		t.Helper()
+		r.stopConsole()
+		if err := os.WriteFile(r.accessFile(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.startConsole()
+		r.atAddress(404)
+		r.login()
+		r.visit(consoleName).login()
+		var a struct{ Damaged, Shut bool }
+		if r.call("GET", "/console-access", nil, &a); !a.Damaged || a.Shut {
+			t.Errorf("%+v", a)
+		}
+		var n int
+		r.m.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE title LIKE 'Wabby cannot read how%'").Scan(&n)
+		if n != 1 {
+			t.Errorf("%d messages, want 1", n)
+		}
+		// Deleted, as the message says: the installation is again what it was.
+		r.stopConsole()
+		os.Remove(r.accessFile())
+		r.startConsole()
+		r.wantMode(mode)
+	}
+	damage(door.ModeSetup)
+	os.Remove(filepath.Join(r.opt.DataDir, newInstallMarker)) // one from before 1.6
+	damage(door.ModeOff)
+}
+
+// An operator can change the trusted proxies, or an IP list that they come from. While there is a list
+// of networks, only what an administrator approved says where a visitor of the console is.
+func TestOnlyApprovedProxiesCount(t *testing.T) {
+	r := networkRig(t)
+	own := r.from("192.0.2.10", consoleName)
+	own.login()
+	own.call("POST", "/users", map[string]any{"username": "op", "password": "operator password 123", "role": "operator"}, nil)
+	first := r.eng.Status().Revision
+	// The proxy of this test is a stranger from now on, who writes what they like.
+	var eng struct{ Settings map[string]any }
+	set := func(v *rig, change map[string]any) {
+		t.Helper()
+		v.call("GET", "/settings/engine", nil, &eng)
+		for k, x := range change {
+			eng.Settings[k] = x
+		}
+		v.call("PUT", "/settings/engine", eng.Settings, nil)
+		v.publish()
+	}
+	set(own, map[string]any{"trustedProxies": []string{"192.0.2.77/32"}})
+	// The direct peer is this machine, so the list has to be put there by hand.
+	d, err := r.m.runningDump(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, _, err := r.m.proxiesOf(t.Context(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := r.from("192.0.2.10", "")
+	op.loginAs("op", "operator password 123")
+	listID := func() string {
+		var out struct{ List struct{ ID string } }
+		op.call("POST", "/ip-lists", map[string]any{"name": "CDN", "source": "manual", "entries": "198.51.100.0/24"}, &out)
+		return out.List.ID
+	}()
+	set(op, map[string]any{"proxies": []map[string]any{{"name": "CDN", "header": "CF-Connecting-IP", "ranges": []string{}, "lists": []string{listID}}}})
+	r.setState(door.Access{Mode: door.ModeSetup, Networks: []string{"192.0.2.0/24"}, Proxies: approved})
+	op = r.from("192.0.2.10", "") // on the console's own port, where the environment decides
+	op.loginAs("op", "operator password 123")
+
+	rescue := httptest.NewServer(door.NewRescue(r.accessFile(), filepath.Join(r.dir, "iprules.json"), filepath.Join(r.dir, "ctl", door.WindowName), filepath.Join(r.dir, "ctl", "console.sock"), quietLog()))
+	defer rescue.Close()
+	outside := func(what string) {
+		t.Helper()
+		for _, base := range []string{consoleName, atIP, rescue.URL} {
+			for _, hdr := range [][]string{{}, {"X-Forwarded-For", "192.0.2.10"}, {"X-Forwarded-For", "192.0.2.10, 198.51.100.9"}, {"CF-Connecting-IP", "192.0.2.10"},
+				{"X-Real-IP", "192.0.2.10"}, {"X-Chosen", "192.0.2.10"}, {"X-Wabby-Sent", `{"peer":"192.0.2.10"}`}} {
+				v := r.visit(base)
+				if base == rescue.URL {
+					v.client = http.DefaultClient
+				}
+				if code, raw, _ := v.do("GET", "/system/state", nil, hdr...); code != 403 {
+					t.Errorf("%s, %s with %v: %d %s", what, base, hdr, code, raw)
+				}
+			}
+		}
+	}
+	outside("before")
+	reported := func() (n int) {
+		r.synced()
+		r.m.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE title LIKE 'The trusted proxies changed%'").Scan(&n)
+		return n
+	}
+	n := reported()
+	for _, c := range []struct {
+		what   string
+		change func()
+	}{
+		{"everybody is trusted", func() { set(op, map[string]any{"trustedProxies": []string{"0.0.0.0/0", "::/0"}}) }},
+		{"another header", func() {
+			set(op, map[string]any{"trustedProxies": []string{"127.0.0.1/32"}, "clientIPHeader": "X-Chosen"})
+		}},
+		{"the address in a real header", func() { set(op, map[string]any{"clientIPHeader": "X-Real-IP"}) }},
+		{"an IP list", func() {
+			set(op, map[string]any{"trustedProxies": []string{"192.0.2.77/32"}, "clientIPHeader": ""})
+			reported()
+			op.call("PUT", "/ip-lists/"+listID, map[string]any{"name": "CDN", "source": "manual", "entries": "127.0.0.0/8"}, nil)
+		}},
+		{"an earlier revision", func() { op.call("POST", "/config/revisions/"+first+"/rollback", nil, nil) }},
+	} {
+		c.change()
+		if now := reported(); now <= n {
+			t.Errorf("%s: nobody was told", c.what)
+		} else {
+			n = now
+		}
+		outside(c.what)
+	}
+
+	admin := r.from("192.0.2.10", "")
+	admin.login()
+	var a struct {
+		ProxiesChanged bool
+		Proxies        string
+	}
+	if admin.call("GET", "/console-access", nil, &a); !a.ProxiesChanged || !strings.Contains(a.Proxies, "127.0.0.1/32") {
+		t.Errorf("%+v", a)
+	}
+	approve := func(sure bool) map[string]any {
+		t.Helper()
+		var a struct{ ProxiesID string }
+		admin.call("GET", "/console-access", nil, &a)
+		return map[string]any{"approveProxies": a.ProxiesID, "proxyOnServer": sure}
+	}
+	op.fail(403, "PUT", "/console-access", approve(true))
+	if msg := admin.fail(409, "PUT", "/console-access", map[string]any{"approveProxies": "others", "proxyOnServer": true}); !strings.Contains(msg, "meanwhile") {
+		t.Errorf("proxies that nobody saw: %s", msg)
+	}
+	if code, name := admin.errCode("PUT", "/console-access", approve(false)); code != 409 || name != "proxy_on_server" {
+		t.Errorf("approved without a question: %d %s", code, name)
+	}
+	admin.call("PUT", "/console-access", approve(true), &a)
+	if a.ProxiesChanged {
+		t.Error("still different after the approval")
+	}
+	r.from("192.0.2.10", consoleName).login()
+	if code, _, _ := r.from("198.51.100.9", consoleName).do("GET", "/system/state", nil); code != 403 {
+		t.Errorf("somebody outside through the approved proxy: %d", code)
+	}
+
+	// An approved proxy goes on to count when a publish takes it out, so nobody is locked out by that.
+	set(op, map[string]any{"trustedProxies": []string{}, "proxies": []any{}})
+	r.from("192.0.2.10", consoleName).login()
+	r.from("192.0.2.10", atIP).login()
+	admin.call("PUT", "/console-access", approve(true), nil)
+	set(op, map[string]any{"trustedProxies": []string{"192.0.2.77/32"}})
+	admin.call("GET", "/settings/engine", nil, &eng)
+	eng.Settings["trustedProxies"] = []string{"192.0.2.78/32"}
+	admin.call("PUT", "/console-access", approve(true), nil)
+	if w := admin.warnings("draft"); w != "" {
+		t.Errorf("a warning without a change: %s", w)
+	}
+	admin.call("PUT", "/settings/engine", eng.Settings, nil)
+	if w := admin.warnings("draft"); !contains(w, "trusted proxies", "Secure address") {
+		t.Errorf("the warning is %q", w)
+	}
+}
+
+// The header of a CDN is taken out of a request when the CDN is no longer trusted. The console still
+// reads it from a proxy that was approved.
+func TestApprovedHeaderStaysReadable(t *testing.T) {
+	r := networkRig(t)
+	own := r.from("192.0.2.10", "")
+	own.login()
+	var eng struct{ Settings map[string]any }
+	set := func(proxies []string, header string) {
+		t.Helper()
+		own.call("GET", "/settings/engine", nil, &eng)
+		eng.Settings["trustedProxies"], eng.Settings["clientIPHeader"] = proxies, header
+		own.call("PUT", "/settings/engine", eng.Settings, nil)
+		own.publish()
+	}
+	set([]string{"127.0.0.1/32"}, "X-Real-IP")
+	own.call("PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}, nil)
+	for _, c := range []struct {
+		proxies []string
+		header  string
+	}{{[]string{"127.0.0.1/32"}, "X-Real-IP"}, {[]string{}, "X-Real-IP"}, {[]string{"127.0.0.1/32"}, "X-Other"}, {[]string{}, ""}} {
+		set(c.proxies, c.header)
+		for ip, want := range map[string]int{"192.0.2.10": 200, "198.51.100.9": 403} {
+			if code, raw, _ := r.visit(consoleName).do("GET", "/system/state", nil, "X-Real-IP", ip, "X-Forwarded-For", "192.0.2.11", "X-Other", "192.0.2.12"); code != want {
+				t.Errorf("%v %q: %s gets %d %s", c.proxies, c.header, ip, code, raw)
+			}
+		}
+	}
+}
+
+// A list trusts what an approved proxy says about its visitors. When it does not say it, or a visitor
+// makes it hard to read, the address of the proxy must not stand in for theirs: it can be in the list.
+func TestUnknownVisitorOfAProxyIsKeptOut(t *testing.T) {
+	r := networkRig(t)
+	r.setState(door.Access{Mode: door.ModeSetup, KeepOpen: true, Networks: []string{"127.0.0.0/8", "192.0.2.0/24"}, Proxies: []door.ProxyRanges{{Ranges: []string{"127.0.0.1/32", "192.0.2.77/32"}}}})
+	procNet = filepath.Join(procNet, "missing")
+	long := strings.Repeat("<", 1500)
+	// This machine is never trusted itself, so what matters is that Wabby says that it knows nothing.
+	bases := []string{"", consoleName, atIP}
+	ask := func(name string, want string, hdr ...string) {
+		t.Helper()
+		for _, base := range bases {
+			v := r.from("", "")
+			if base != "" {
+				v = r.visit(base)
+			}
+			code, raw, _ := v.do("GET", "/system/state", nil, hdr...)
+			if want == "" && code != 200 || want != "" && (code != 403 || !strings.Contains(string(raw), want)) {
+				t.Errorf("%s at %q: %d %s, want %q", name, base, code, raw, want)
+			}
+		}
+	}
+	const unknown = "cannot see your address"
+	ask("inside", "", "X-Forwarded-For", "192.0.2.10")
+	ask("outside", "198.51.100.9", "X-Forwarded-For", "192.0.2.10, 198.51.100.9")
+	ask("a long header before the address", "198.51.100.9", "X-Forwarded-For", long+", 198.51.100.9")
+	for _, h := range []string{"Forwarded", "X-Request-ID", "X-Real-IP", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+		ask("a long "+h, "198.51.100.9", "X-Forwarded-For", "198.51.100.9", h, long)
+	}
+	ask("named in Connection", "198.51.100.9", "X-Forwarded-For", "198.51.100.9", "Connection", "X-Forwarded-For, X-Wabby-Sent, X-Real-IP")
+	ask("nothing", unknown)
+	ask("no address", unknown, "X-Forwarded-For", "unknown")
+	bases = bases[1:] // the console's own port knows only the proxy in its environment
+	ask("only a proxy", unknown, "X-Forwarded-For", "192.0.2.77")
+	ask("text before a proxy", unknown, "X-Forwarded-For", "192.0.2.10, x, 192.0.2.77")
+
+	// A proxy with a header of its own may pass on what the visitor wrote into X-Forwarded-For.
+	ps, _ := parseProxies([]door.ProxyRanges{{Header: "X-Client-IP", Ranges: []string{"192.0.2.77/32"}}, {Ranges: []string{"198.51.100.0/24"}}})
+	withGateway(t, "198.51.100.1")
+	for _, c := range []struct {
+		peer, xff, own, want string
+	}{
+		{"192.0.2.77", "192.0.2.10", "203.0.113.5", "203.0.113.5"}, {"192.0.2.77", "192.0.2.10", "", ""}, {"192.0.2.77", "192.0.2.10", "x", ""},
+		{"192.0.2.77", "192.0.2.10", "192.0.2.77", ""}, {"203.0.113.9", "192.0.2.10", "192.0.2.10", "203.0.113.9"},
+		{"198.51.100.7", "203.0.113.5", "192.0.2.10", "203.0.113.5"}, {"198.51.100.7", "198.51.100.9", "", "198.51.100.9"},
+		// The gateway stands for strangers too, also when a proxy names it as the visitor.
+		{"198.51.100.7", "192.0.2.10, 198.51.100.1", "", "198.51.100.1"}, {"198.51.100.7", "", "", ""}, {"198.51.100.7", "x, 198.51.100.9", "", ""},
+	} {
+		h := http.Header{}
+		for name, v := range map[string]string{"X-Forwarded-For": c.xff, "X-Client-Ip": c.own} {
+			if v != "" {
+				h.Set(name, v)
+			}
+		}
+		at, known := ps.visitor(door.ReadSender(netip.MustParseAddr(c.peer), h))
+		if known != (c.want != "") || known && at.String() != c.want {
+			t.Errorf("%+v: %v %v", c, at, known)
+		}
+	}
+}
+
+// The visitor names the header of the proxy in Connection, and Go then takes it out on the way.
+func TestConnectionDoesNotHideAnApprovedHeader(t *testing.T) {
+	r := networkRig(t)
+	r.setState(door.Access{Mode: door.ModeSetup, KeepOpen: true, Networks: []string{"192.0.2.0/24"}, Proxies: []door.ProxyRanges{{Header: "X-Client-Ip", Ranges: []string{"127.0.0.1/32"}}}})
+	for _, base := range []string{consoleName, atIP} {
+		for ip, want := range map[string]int{"192.0.2.10": 200, "198.51.100.9": 403} {
+			if code, raw, _ := r.visit(base).do("GET", "/system/state", nil, "Connection", "X-Client-IP", "X-Client-IP", ip, "X-Forwarded-For", "192.0.2.11"); code != want {
+				t.Errorf("%s at %s: %d %s", ip, base, code, raw)
+			}
+		}
+	}
+}
+
+// Docker shows its gateway for some visitors. A range of trusted proxies that has the gateway by
+// accident must not let them say where they are, and a list needs proxies that can be told apart.
+func TestGatewayInsideATrustedRange(t *testing.T) {
+	withGateway(t, "127.0.0.1")
+	r := newRig(t, func(o *Options) { o.TrustedProxies = []string{"127.0.0.0/8"} })
+	r.login()
+	r.withConsoleSite()
+	var eng struct{ Settings map[string]any }
+	trust := func(list ...string) {
+		t.Helper()
+		r.call("GET", "/settings/engine", nil, &eng)
+		eng.Settings["trustedProxies"] = list
+		r.call("PUT", "/settings/engine", eng.Settings, nil)
+		r.publish()
+	}
+	trust("127.0.0.0/8")
+	r.call("PUT", "/console-access", map[string]any{"keepOpen": true}, nil)
+	for _, base := range []string{"", consoleName, atIP} {
+		v := r.from("192.0.2.10", base)
+		v.login()
+		if msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !contains(msg, "gateway", "exactly this address") {
+			t.Errorf("%q: %s", base, msg)
+		}
+	}
+	// Saved by hand, it holds against a visitor who writes an address of the list into the header.
+	r.setState(door.Access{Mode: door.ModeSetup, KeepOpen: true, Networks: []string{"192.0.2.0/24"}, Proxies: []door.ProxyRanges{{Ranges: []string{"127.0.0.0/8"}}}})
+	for _, base := range []string{"", consoleName, atIP} {
+		if code, _, _ := r.from("192.0.2.10", base).do("GET", "/system/state", nil); code != 403 {
+			t.Errorf("%q: %d, want 403", base, code)
+		}
+	}
+	r.setState(door.Access{Mode: door.ModeSetup})
+	for _, wide := range []string{"0.0.0.0/0", "128.0.0.0/1", "::/1", "2000::/3", "10.0.0.0/7"} {
+		trust("127.0.0.1/32", wide)
+		if msg := r.from("192.0.2.10", consoleName).signedIn().fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !strings.Contains(msg, "nearly everybody") {
+			t.Errorf("%s: %s", wide, msg)
+		}
+	}
+	var many []string
+	for i := range 100 {
+		many = append(many, fmt.Sprintf("%d.0.0.0/8", i+11))
+	}
+	trust(append(many, "127.0.0.1/32")...)
+	if msg := r.from("192.0.2.10", consoleName).signedIn().fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !strings.Contains(msg, "nearly everybody") {
+		t.Errorf("many ranges: %s", msg)
+	}
+	for _, ok := range []string{"10.0.0.0/8", "fc00::/7", "fe80::/10", "2400:cb00::/32"} {
+		if tooWide(netip.MustParsePrefix(ok)) {
+			t.Errorf("%s is refused", ok)
+		}
+	}
+}
+
+func (r *rig) signedIn() *rig { r.t.Helper(); r.login(); return r }
 
 // ---- the lock of the sign-in ----
 
@@ -357,11 +718,6 @@ func (r *rig) browserCookie() *http.Cookie {
 		}
 	}
 	return nil
-}
-
-func (r *rig) setBrowserCookie(value string) {
-	u, _ := url.Parse(r.base + "/api/v1/auth/login")
-	r.client.Jar.SetCookies(u, []*http.Cookie{{Name: browserCookie, Value: value, Path: "/api/v1/auth"}})
 }
 
 func TestStrangersDoNotLockAKnownBrowser(t *testing.T) {
@@ -501,6 +857,15 @@ func TestSignInLockOverIPv6(t *testing.T) {
 	}
 	if code := r.from("2001:db8:1:1::1", "").signIn(testAdmin, testPassword); code != 200 {
 		t.Errorf("another network: %d", code)
+	}
+	// Behind a translator all of IPv4 is one such network, but not one person.
+	for range 5 {
+		r.from("64:ff9b::203.0.113.9", "").signIn(testAdmin, "a wrong password")
+	}
+	for ip, want := range map[string]int{"64:ff9b::203.0.113.9": 429, "203.0.113.9": 429, "64:ff9b::192.0.2.10": 200} {
+		if code := r.from(ip, "").signIn(testAdmin, testPassword); code != want {
+			t.Errorf("%s: %d, want %d", ip, code, want)
+		}
 	}
 }
 

@@ -2,16 +2,16 @@
 // the DNS provider and the request itself. No screen sends the person elsewhere first.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Asterisk, BadgeCheck, CheckCircle2, ChevronDown, CloudCog, CodeXml, FileBadge, FileKey2, KeyRound, Lock, Mail, Plus, Server } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Asterisk, BadgeCheck, Check, CheckCircle2, ChevronDown, CloudCog, CodeXml, FileBadge, FileKey2, FileUp, KeyRound, Lock, Mail, Plus, Server, Upload } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ApiError, get, post, put } from './api'
 import type { Certificate, DNSProvider, DNSProviderType, Job, Res } from './api'
 import { useAuth, useList } from './data'
 import type { Tone as Hue } from './CategoryIcon'
-import { cls, fmtDay, utc } from './lib'
+import { cls, fmtDay, plainPage, utc } from './lib'
 import { EditDialog, JobView, KEY_TYPES, KEY_TYPE_HINT, coveredBy } from './parts'
-import { Bar, Button, Choice, Dialog, Disclosure, Field, FormErrors, ListField, Notice, SaveError, SearchBox, SecretField, SelectField, TextField, Toggle, useToast } from './ui'
+import { Bar, Button, Choice, Dialog, Disclosure, Field, FormErrors, ListField, Notice, SaveError, SearchBox, SecretField, SelectField, TextArea, TextField, Toggle, useToast } from './ui'
 import { Dropdown } from './pick'
 
 // ---- how a certificate looks everywhere: its source, its time left ----
@@ -263,6 +263,7 @@ export function DnsProviderDialog({ item, onClose, onSaved }: { item: Res<DNSPro
               )
             })}
               </div>
+              <PlainPageNote what="the key">Use one that can change only this domain, and replace it once Wabby has its secure address.</PlainPageNote>
               <p className="flex items-start gap-2 text-[13px] leading-[19px] text-muted"><Lock size={14} className="mt-[3px] shrink-0" aria-hidden />Stored encrypted and never shown again. Tested the first time a certificate is requested.</p>
             </section>
             <TextField label="Name in Wabby" name="name" value={v.name} onChange={(x) => set({ name: x })} hint="Change it when you have more than one account at the same service." />
@@ -274,7 +275,7 @@ export function DnsProviderDialog({ item, onClose, onSaved }: { item: Res<DNSPro
 }
 
 /** Choose a DNS provider, or add one without leaving the form. */
-export function DnsProviderSelect({ value, onChange, name = 'dnsProviderId' }: { value: string; onChange: (id: string) => void; name?: string }) {
+export function DnsProviderSelect({ value, onChange, name = 'dnsProviderId', error }: { value: string; onChange: (id: string) => void; name?: string; error?: string }) {
   const { canWrite } = useAuth()
   const list = useList<DNSProvider>('dns-providers')
   const types = useProviderTypes()
@@ -297,9 +298,10 @@ export function DnsProviderSelect({ value, onChange, name = 'dnsProviderId' }: {
             </div>
             {canWrite ? <Button variant="primary" small icon={Plus} onClick={() => setAdd(true)}>Add a DNS provider</Button> : null}
           </div>
+          {error ? <p role="alert" className="mt-1.5 text-[13px] text-bad">{error}</p> : null}
         </div>
       ) : (
-        <Field label="DNS provider" name={name} hint="The service that holds the DNS records of these domains.">
+        <Field label="DNS provider" name={name} error={error} hint="The service that holds the DNS records of these domains.">
           {(p) => (
             <div className="flex gap-2">
               <Dropdown {...p} value={value} onChange={onChange} placeholder="Choose a provider…" options={rows.map((r) => ({ value: r.id, label: r.name, hint: r.name === typeLabel(r.data.type) ? undefined : typeLabel(r.data.type), icon: CloudCog }))} className="min-w-0 flex-1" />
@@ -453,6 +455,67 @@ function Summary({ children }: { children: ReactNode }) {
   )
 }
 
+// ---- import a certificate ----
+
+/** A PEM text: choose the file, drop it on the field, or paste it. */
+function PemField({ label, name, rows, value, onChange, placeholder, fileLabel, accept }: { label: string; name: string; rows: number; value: string; onChange: (v: string) => void; placeholder: string; fileLabel: string; accept: string }) {
+  const [over, setOver] = useState(false)
+  const [from, setFrom] = useState('')
+  const read = (f: File | undefined) => f?.text().then((t) => (onChange(t), setFrom(f.name)))
+  return (
+    <div
+      className={cls('rounded-card border border-dashed p-4 transition-colors', over ? 'border-primary bg-primary/[0.08]' : 'border-muted/40')}
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => (setOver(false), e.dataTransfer.files.length ? (e.preventDefault(), read(e.dataTransfer.files[0])) : undefined)}
+    >
+      <TextArea label={label} name={name} mono rows={rows} value={value} onChange={(v) => (onChange(v), setFrom(''))} placeholder={placeholder} />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-input border border-line bg-surface px-3 text-[13px] font-medium shadow-card hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+          <Upload size={15} aria-hidden />Choose a file
+          <input type="file" aria-label={fileLabel} accept={accept} onChange={(e) => (read(e.target.files?.[0]), (e.target.value = ''))} className="sr-only" />
+        </label>
+        {from ? <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px]"><Check size={15} className="shrink-0 text-ok" aria-hidden /><span className="truncate">{from}</span></span> : <span className="w-hint">Or drop it here, or paste the text.</span>}
+      </div>
+    </div>
+  )
+}
+
+const blankPem = { name: '', certPem: '', keyPem: '' }
+
+export function ImportCertificateDialog({ open, onClose, instead }: { open: boolean; onClose: () => void; instead?: string }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [pem, setPem] = useState(blankPem)
+  const doImport = useMutation({
+    mutationFn: () => post('/certificates/import', pem),
+    onSuccess: () => (onClose(), setPem(blankPem), toast('Certificate imported. The engine uses it at once.'), qc.invalidateQueries({ queryKey: ['certificates'] })),
+  })
+  useEffect(() => {
+    if (open) doImport.reset()
+  }, [open]) // eslint-disable-line
+  return (
+    <Dialog open={open} onClose={onClose} title="Import a certificate" icon={FileUp} tone="blue" description="Wabby does not renew it. Import the new one before this one runs out." width={680} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={doImport.isPending} onClick={() => doImport.mutate()}>Import</Button></>}>
+      <FormErrors error={doImport.error}>
+        <div className="space-y-4">
+          <PlainPageNote what="the private key">{instead ?? 'Import it after Wabby has its secure address, if you can.'}</PlainPageNote>
+          <PemField label="Certificate with its chain (PEM)" name="certPem" rows={5} value={pem.certPem} onChange={(v) => setPem((p) => ({ ...p, certPem: v }))} placeholder="-----BEGIN CERTIFICATE-----" fileLabel="Certificate file" accept=".pem,.crt,.cer,.txt" />
+          <PemField label="Private key (PEM, without a passphrase)" name="keyPem" rows={4} value={pem.keyPem} onChange={(v) => setPem((p) => ({ ...p, keyPem: v }))} placeholder="-----BEGIN PRIVATE KEY-----" fileLabel="Key file" accept=".pem,.key,.txt" />
+          <TextField label="Name (optional)" value={pem.name} onChange={(v) => setPem({ ...pem, name: v })} />
+          <p className="flex items-center gap-2 text-[13px] text-muted"><Lock size={14} className="shrink-0" aria-hidden />The key is stored encrypted and is never shown again.</p>
+          <SaveError error={doImport.error} />
+        </div>
+      </FormErrors>
+    </Dialog>
+  )
+}
+
+/** Said beside a secret that is typed while this page is not encrypted. */
+function PlainPageNote({ what, children }: { what: string; children: ReactNode }) {
+  if (!plainPage()) return null
+  return <Notice tone="warn" title="This page is not encrypted yet">Others on the network could read {what} while you send it. {children}</Notice>
+}
+
 // ---- the certificate of a website or redirect ----
 
 export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, onChange, domains, suggest, account, noSource }: { noSource?: boolean; account?: ReactNode; certMode: string; acmeChallenge: string; dnsProviderId: string; keyType?: string; domains: string[]; suggest?: boolean; onChange: (p: { certMode?: any; acmeChallenge?: string; dnsProviderId?: string; keyType?: string }) => void }) {
@@ -495,7 +558,7 @@ export function CertFields({ certMode, acmeChallenge, dnsProviderId, keyType, on
   )
 }
 
-function CertFact({ certs, title, text, action }: { certs: Certificate[]; title: ReactNode; text?: string; action?: ReactNode }) {
+export function CertFact({ certs, title, text, action }: { certs: Certificate[]; title: ReactNode; text?: string; action?: ReactNode }) {
   // Of several, the one that runs out first counts.
   const c = [...certs].sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0))[0]
   const from = certSources[c.source]

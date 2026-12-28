@@ -349,6 +349,10 @@ func (m *Manager) settingsRoutes() {
 		}
 		in.Backup.Remote = remote
 		in.PublicURL = strings.TrimRight(strings.TrimSpace(in.PublicURL), "/")
+		// An odd one from before stays: refusing it would block every other change on the page.
+		if why := publicURLProblem(in.PublicURL); why != "" && in.PublicURL != old.PublicURL {
+			return errInvalid([]fieldError{{"publicUrl", why}}, "Check the public address.")
+		}
 		if in.OIDC.DefaultRole != "" && roleRank(in.OIDC.DefaultRole) == 0 {
 			return errInvalid([]fieldError{{"oidc.defaultRole", "Choose viewer, operator, admin or none."}}, "Check the single sign-on role.")
 		}

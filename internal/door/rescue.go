@@ -37,10 +37,11 @@ type rescue struct {
 func NewRescue(accessFile, rulesFile, windowFile, consoleSocket string, log *slog.Logger) http.Handler {
 	h := &rescue{open: mayOpen(accessFile, log), rules: readRules(rulesFile, log), window: NewWindowReader(windowFile)}
 	h.console = Proxy(consoleSocket, func(r *http.Request) Visitor {
-		// Nothing the client says about itself counts here, also not from a proxy: which proxies
-		// may be believed stands in the configuration of the engine.
+		// Nobody is believed here: which proxies may be stands in the configuration of the engine.
+		// The console has the ones that were approved with a list of trusted networks. For that it
+		// must know the peer, or everybody behind such a proxy would look like the proxy.
 		peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-		return Visitor{IP: peer.Addr().Unmap()}
+		return Visitor{IP: peer.Addr().Unmap(), Peer: peer.Addr().Unmap()}
 	}, func(w http.ResponseWriter, _ *http.Request, _ error) {
 		refuse(w, http.StatusBadGateway, "The Wabby console is not reachable. Try again in a moment.")
 	})
@@ -123,6 +124,9 @@ func (h *rescue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "503 "+http.StatusText(http.StatusServiceUnavailable))
 		return
 	}
+	if c, ok := r.Context().Value(connKey{}).(*fairConn); ok {
+		c.asked.Store(true)
+	}
 	h.console.ServeHTTP(w, r)
 }
 
@@ -140,7 +144,8 @@ func refuse(w http.ResponseWriter, code int, msg string) {
 // then closes everything at once: whoever waits for the port must not wait for a request.
 func Serve(ctx context.Context, addrs string, h http.Handler, log *slog.Logger) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
-		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug)}
+		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }}
 	defer srv.Close()
 	opened := false
 	failed := errors.New("no address given")

@@ -160,6 +160,9 @@ func (m *Manager) hStream(c *ctx) error {
 	if why := m.keptOut(c.ip); why != "" {
 		return &apiError{Status: 403, Code: "network", Message: why}
 	}
+	if m.addressClosed(c.r) {
+		return errMissing
+	}
 	c.w.Header().Set("Content-Type", "text/event-stream")
 	c.w.Header().Set("Cache-Control", "no-store")
 	c.w.Header().Set("X-Accel-Buffering", "no")

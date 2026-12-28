@@ -5,19 +5,21 @@ package door
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
 // maxFile is far more than the small files read here ever hold.
-const maxFile = 64 << 10
+const maxFile = 256 << 10
 
 func readFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
@@ -56,7 +58,128 @@ type Visitor struct {
 	IP        netip.Addr
 	HTTPS     bool
 	RequestID string
+	// Peer is who has the connection to Wabby, which may be a proxy. Not valid: nobody in front is
+	// believed, whatever its headers say. Removed are headers that are no longer in the request.
+	Peer    netip.Addr
+	Removed http.Header
+	// AtAddress says that the console was opened at the server's IP address and not as a website.
+	AtAddress bool
 }
+
+// Headers between Wabby's own programs. They are set here on every request and taken out of every
+// answer, so nobody else can send or see them.
+const (
+	sentHeader      = "X-Wabby-Sent"
+	atAddressHeader = "X-Wabby-At-Address"
+	// SignedInHeader in an answer of the console says that the request came from somebody who is signed in.
+	SignedInHeader = "X-Wabby-Signed-In"
+)
+
+// Sender is who sent a request to Wabby, and what the headers said about where it comes from. The
+// console then decides itself whom it believes. Only addresses are in it, so a visitor cannot
+// make it too long with other text. What is missing here is not known: never take it for proof that
+// the peer is the visitor.
+type Sender struct {
+	Peer netip.Addr `json:"peer"`
+	// For is X-Forwarded-For from its end, the last entry first, as far as it can be read. Cut says
+	// that there was more.
+	For []netip.Addr `json:"for,omitempty"`
+	Cut bool         `json:"cut,omitempty"`
+	// Own has every other header that came once and holds one address, as proxies set it.
+	Own map[string]netip.Addr `json:"own,omitempty"`
+}
+
+// More than real proxies need.
+const (
+	maxHops = 50
+	maxSent = 8 << 10
+)
+
+// ReadSender reads what the headers of a request say.
+func ReadSender(peer netip.Addr, h http.Header) Sender {
+	s := Sender{Peer: peer}
+	if vs := h["X-Forwarded-For"]; len(vs) > 0 {
+		parts := strings.Split(strings.Join(vs, ","), ",")
+		for _, p := range slices.Backward(parts) {
+			a, ok := readAddr(p)
+			if s.Cut = !ok || len(s.For) == maxHops; s.Cut {
+				break
+			}
+			s.For = append(s.For, a)
+		}
+	}
+	for name, vs := range h {
+		if len(vs) != 1 {
+			continue
+		}
+		if a, ok := readAddr(vs[0]); ok {
+			if s.Own == nil {
+				s.Own = map[string]netip.Addr{}
+			}
+			s.Own[name] = a
+		}
+	}
+	return s
+}
+
+func readAddr(s string) (netip.Addr, bool) {
+	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	return a.Unmap().WithZone(""), err == nil
+}
+
+// Sent returns who sent a request. The peer is not valid when that is not known. Only for requests on
+// the private socket.
+func Sent(r *http.Request) (s Sender) {
+	if json.Unmarshal([]byte(r.Header.Get(sentHeader)), &s) != nil {
+		return Sender{}
+	}
+	return s
+}
+
+// AtAddress says whether the engine let a request in at the server's IP address. Only for requests on
+// the private socket.
+func AtAddress(r *http.Request) bool { return r.Header.Get(atAddressHeader) != "" }
+
+// tell uses the request as it came in: ReverseProxy has already taken out what its Connection header
+// names, which the visitor may have written.
+func tell(out, in http.Header, v Visitor) {
+	out.Del(sentHeader)
+	out.Del(atAddressHeader)
+	if v.AtAddress {
+		out.Set(atAddressHeader, "1")
+	}
+	if !v.Peer.IsValid() {
+		return
+	}
+	if len(v.Removed) > 0 {
+		in = in.Clone()
+		for name, vs := range v.Removed {
+			in[http.CanonicalHeaderKey(name)] = vs
+		}
+	}
+	s := ReadSender(v.Peer, in)
+	b, err := json.Marshal(s)
+	if err == nil && len(b) > maxSent { // hundreds of headers with addresses
+		s.Own = nil
+		b, err = json.Marshal(s)
+	}
+	if err == nil {
+		out.Set(sentHeader, string(b))
+	}
+}
+
+// Plain is an address without what only describes how it was written or carried: IPv4 inside IPv6,
+// also behind a NAT64 translator with the usual prefix, and the zone.
+func Plain(a netip.Addr) netip.Addr {
+	a = a.Unmap().WithZone("")
+	if nat64.Contains(a) {
+		b := a.As16()
+		return netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return a
+}
+
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // Proxy sends requests to the console over its private socket. The console believes the
 // forwarding headers only on that socket, so they are always set here from what visitor says,
@@ -91,6 +214,16 @@ func Proxy(socket string, visitor func(*http.Request) Visitor, onError func(http
 			if v.RequestID != "" {
 				out.Header.Set("X-Request-ID", v.RequestID)
 			}
+			tell(out.Header, in.Header, v)
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.Header.Get(SignedInHeader) != "" {
+				if c, ok := resp.Request.Context().Value(connKey{}).(*fairConn); ok {
+					c.signedIn.Store(true)
+				}
+			}
+			resp.Header.Del(SignedInHeader)
+			return nil
 		},
 		ErrorHandler: onError,
 	}

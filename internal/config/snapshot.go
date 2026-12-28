@@ -562,6 +562,9 @@ type Certificate struct {
 	Domains []string `json:"domains"`
 	CertPEM string   `json:"certPem"`
 	KeyPEM  string   `json:"keyPem"`
+	// YieldsAt are names at which any other valid certificate is shown before this one, however long
+	// this one lasts.
+	YieldsAt []string `json:"yieldsAt,omitempty"`
 }
 
 // IPRule allows or denies a client address range, or every address of an IP list. SiteID and

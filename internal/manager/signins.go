@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/netip"
 	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // setupRoutes are all a session may use while its owner still has to set up two-factor codes.
@@ -34,12 +36,13 @@ const signInMemoryDays = 90
 
 // signInNetwork is what counts as one address: an IPv4 address, or the /64 of an IPv6 address,
 // in which a device changes its own address all the time. Empty for anything else.
+// Behind a NAT64 translator everybody with IPv4 shares one /64, so there the IPv4 address counts.
 func signInNetwork(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return ""
 	}
-	a = a.Unmap().WithZone("")
+	a = door.Plain(a)
 	if a.Is4() {
 		return a.String()
 	}

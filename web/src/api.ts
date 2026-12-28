@@ -28,6 +28,7 @@ function notFromConsole(status: number): string {
 let csrf = ''
 let onSignedOut: (() => void) | null = null
 let onTwoFactor: (() => void) | null = null
+let onKeptOut: ((why: string) => void) | null = null
 
 export function setCsrf(token: string) {
   csrf = token || ''
@@ -39,6 +40,11 @@ export function setSignedOutHandler(fn: () => void) {
 /** Called when the console refuses a request because two-factor sign-in must be set up first. */
 export function setTwoFactorHandler(fn: () => void) {
   onTwoFactor = fn
+}
+
+/** Called when this address may not open the console, because only trusted networks may. */
+export function setKeptOutHandler(fn: (why: string) => void) {
+  onKeptOut = fn
 }
 
 type Opts = { raw?: boolean; headers?: Record<string, string>; quiet401?: boolean; signal?: AbortSignal }
@@ -78,6 +84,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       /* not JSON */
     }
     if (code === 'two_factor_required') onTwoFactor?.()
+    if (resp.status === 403 && code === 'network') onKeptOut?.(message)
     throw new ApiError(resp.status, code, message, fields)
   }
   if (resp.status === 204) return undefined as T
@@ -239,6 +246,21 @@ export type EngineStatus = {
   certificates: { id: string; domains: string[]; notAfter: string; issuer: string }[]
   upstreams: UpstreamStatus[]; activeConns: number; inFlight: number; goroutines: number; memoryBytes: number; cpuSeconds: number
   droppedLogs: number; activeBans: number; geoipLoaded: boolean; http3: boolean; siteRoots: string[]; lastGoodSaved: boolean; withoutWebsites: boolean
+}
+// How this console can be opened, and by whom.
+export type ConsoleAccess = {
+  mode: 'off' | 'setup' | 'closed'; open: boolean; keepOpen: boolean; confirmedHost: string; damaged: boolean
+  networks: string[]; yourAddress: string; addressProblem: string; requireTwoFactor: 'off' | 'admins' | 'everyone'
+  /** Damaged, and nobody can open the console because there was a list of networks. */
+  shut: boolean
+  /** The trusted proxies of the running configuration, and whether they are not the ones approved for the list. */
+  proxies: string; proxiesId: string; proxiesChanged: boolean
+  /** While the command `wabby console open` holds: when that ends. */
+  windowUntil: string
+}
+export type AddressTest = {
+  name: string; url: string; works: boolean
+  lines: { id: 'name' | 'certificate' | 'address' | 'page'; state: 'ok' | 'waiting' | 'unsure' | 'missing' | 'failed' | 'skipped'; text: string }[]
 }
 export type Summary = {
   requests: number; bytesIn: number; bytesOut: number; status: Record<string, number>; errorRate: number

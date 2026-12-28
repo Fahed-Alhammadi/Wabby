@@ -236,7 +236,7 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 		ttl = 5 * time.Minute
 	}
 	s := &session{IDHash: sha256hex(raw), UserID: u.ID, CSRF: randomToken(24), MFAPending: mfaPending,
-		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.clientIP(r), UserAgent: truncate(r.UserAgent(), 200), Method: method}
+		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.consoleIP(r), UserAgent: truncate(r.UserAgent(), 200), Method: method}
 	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method, secure)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
 		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method, m.isHTTPS(r))
@@ -847,6 +847,7 @@ func (m *Manager) hTOTPEnable(c *ctx) error {
 	c.user.TOTPEnabled = true
 	m.rememberBrowser(c.w, c.r, c.user)
 	c.audit("user.totp", "user", c.user.ID, c.user.Username, "Two-factor sign-in turned on")
+	m.consoleReached(c.r.Context(), c.r, c.sess, c.user, c.ip) // it may have been a session that could do nothing else
 	return c.ok(map[string]any{"recoveryCodes": codes})
 }
 

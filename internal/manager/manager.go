@@ -62,11 +62,15 @@ type Manager struct {
 	// how the console is reached at the IP address (access.go)
 	accessMu      sync.Mutex
 	access        door.Access
-	accessDamaged bool // the file cannot be read, so it is not written either
-	accessTold    bool // what the engine was told last; guarded by syncMu
+	accessDamaged bool        // the file cannot be read, so it is not written either
+	addressOpen   atomic.Bool // whether the engine lets anybody in at the IP address now, without a window
+	proxiesTold   string      // the change of the trusted proxies that was reported last; guarded by syncMu
 	// who may open the console (networks.go)
-	networks atomic.Pointer[[]netip.Prefix]
-	window   *door.WindowReader
+	openers atomic.Pointer[openers]
+	window  *door.WindowReader
+	// the test of the console's own address (addresstest.go)
+	testing sync.Mutex // one at a time
+	probe   atomic.Pointer[addressProbe]
 
 	mux     *http.ServeMux
 	routes  []routeInfo
@@ -196,6 +200,7 @@ func New(opt Options) (*Manager, error) {
 		m.Close()
 		return nil, err
 	}
+	m.reportReopened(ctx)
 	m.adoptBackupFiles(ctx)
 	m.installGeoIP()
 	m.buildRoutes()

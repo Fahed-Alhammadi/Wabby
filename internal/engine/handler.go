@@ -36,7 +36,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only the header of the proxy that sent the request is passed on. From anyone else, and
 	// the headers of other CDNs, it is a claim of the visitor that the app may believe.
 	for _, h := range rt.headers {
-		if !info.PeerTrusted || h != header {
+		if vs := r.Header.Values(h); len(vs) > 0 && (!info.PeerTrusted || h != header) {
+			if info.removed == nil {
+				info.removed = http.Header{}
+			}
+			info.removed[h] = vs
 			r.Header.Del(h)
 		}
 	}

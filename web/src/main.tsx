@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import './app.css'
 import './design.css'
-import { ApiError, get, setCsrf, setSignedOutHandler, setTwoFactorHandler } from './api'
+import { ApiError, get, setCsrf, setKeptOutHandler, setSignedOutHandler, setTwoFactorHandler } from './api'
 import { AuthCtx, applyTheme, storedTheme } from './data'
 import type { Me } from './data'
 import { Centered, Shell } from './shell'
@@ -73,8 +73,11 @@ function App() {
     staleTime: 60000,
     retry: false,
   })
+  // Why this address may not open the console: only trusted networks may (Settings, Secure address).
+  const [keptOut, setKeptOut] = useState('')
   useEffect(() => {
     setSignedOutHandler(() => client.setQueryData(['me'], null))
+    setKeptOutHandler(setKeptOut)
     setTwoFactorHandler(() => client.invalidateQueries({ queryKey: ['me'] }))
   }, [client])
   // Stays until the person says the recovery codes are saved, even though the console is open to
@@ -89,6 +92,17 @@ function App() {
   }, [me.data?.user?.theme]) // eslint-disable-line
 
   if (me.isLoading) return <Centered><div className="w-64"><Skeleton rows={3} /></div></Centered>
+  if (keptOut) {
+    return (
+      <Centered>
+        <div className="max-w-md text-center" role="alert">
+          <h1 className="text-[18px] font-semibold">You cannot open this console from here</h1>
+          <p className="mt-2 text-muted [overflow-wrap:anywhere]">{keptOut}</p>
+          <button className="mt-4 rounded-input border border-line px-3.5 py-2 font-medium hover:bg-raised" onClick={() => (setKeptOut(''), client.invalidateQueries({ queryKey: ['me'] }))}>Try again</button>
+        </div>
+      </Centered>
+    )
+  }
   if (me.error) {
     return (
       <Centered>

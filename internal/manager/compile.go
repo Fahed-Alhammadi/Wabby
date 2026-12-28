@@ -794,7 +794,7 @@ func (m *Manager) configRoutes() {
 		if err != nil {
 			return c.ok(map[string]any{"online": false, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
 		}
-		return c.ok(map[string]any{"online": true, "status": st})
+		return c.ok(map[string]any{"online": true, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "status": st})
 	})
 	m.repairRoutes()
 	m.route("GET", "/engine/bans", roleViewer, "Engine", "Addresses the engine banned automatically", func(c *ctx) error {
@@ -901,10 +901,12 @@ func (m *Manager) syncEngine(ctx context.Context) {
 		m.hub.publish("engine", map[string]any{"online": true})
 	}
 	m.engineStatus.Store(st)
-	if time.Since(st.StartedAt) > steadyEngine {
+	asked, waits := control.WithoutWebsitesAskedAt(m.controlDir())
+	if waits && st.StartedAt.After(asked) || time.Since(st.StartedAt) > steadyEngine {
 		// It came back by itself after somebody asked for a start without the websites.
 		control.ForgetWithoutWebsites(m.controlDir())
 	}
+	revision := st.Revision
 	restarted := !st.StartedAt.Equal(m.engineStarted)
 
 	// Lists first, so a rule or CDN group never refers to a list the engine lacks.
@@ -915,6 +917,7 @@ func (m *Manager) syncEngine(ctx context.Context) {
 			m.log.Warn("IP lists could not be sent to the engine", "error", err.Error())
 		}
 		cancel()
+		m.accessDirty.Store(true) // a list can say which proxies are trusted
 	}
 
 	// An engine that was started without the websites gets the active revision only from a person
@@ -934,6 +937,7 @@ func (m *Manager) syncEngine(ctx context.Context) {
 						m.log.Warn("the engine refused the active revision", "revision", rev.Name, "message", resp.Message)
 					default:
 						m.log.Info("engine brought up to date", "revision", rev.Name)
+						revision = rev.Name
 						if m.resend {
 							m.resend = false
 							os.Remove(filepath.Join(m.opt.DataDir, resendMarker))
@@ -966,11 +970,9 @@ func (m *Manager) syncEngine(ctx context.Context) {
 		}
 	}
 	// After the IP rules, so that they hold before the address opens.
-	if restarted || m.accessDirty.Swap(false) {
-		if err := m.pushAccess(ctx); err != nil {
-			m.accessDirty.Store(true)
-			m.log.Warn("the engine could not be told whether the console is open at the IP address", "error", err.Error())
-		}
+	if err := m.syncAddress(ctx, revision, restarted); err != nil {
+		m.accessDirty.Store(true)
+		m.log.Warn("the engine could not be told whether the console is open at the IP address", "error", err.Error())
 	}
 	if restarted || m.visitorsDirty.Load() {
 		m.pushVisitors(ctx) // it stays marked as due when this does not work

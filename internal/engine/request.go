@@ -29,7 +29,9 @@ type reqInfo struct {
 	ID             string
 	ClientIP       netip.Addr
 	PeerTrusted    bool
-	ipAllowed      bool // a manual allow rule matched: no rate limits for this client
+	removed        http.Header // what the visitor claimed in headers that are not passed on; for the console only
+	atAddress      bool        // it came in at the server's IP address (address.go)
+	ipAllowed      bool        // a manual allow rule matched: no rate limits for this client
 	HTTPS          bool
 	Host           string
 	SiteID         string

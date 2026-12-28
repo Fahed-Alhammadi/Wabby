@@ -25,12 +25,18 @@ func AskWithoutWebsites(dir string) error {
 
 // WithoutWebsitesAsked says whether the next start of the engine will be without the websites.
 func WithoutWebsitesAsked(dir string) bool {
+	_, asked := WithoutWebsitesAskedAt(dir)
+	return asked
+}
+
+// WithoutWebsitesAskedAt says when somebody asked for that.
+func WithoutWebsitesAskedAt(dir string) (time.Time, bool) {
 	fi, err := os.Stat(filepath.Join(dir, withoutWebsitesName))
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
 	age := time.Since(fi.ModTime())
-	return age > -time.Minute && age < withoutWebsitesFor
+	return fi.ModTime(), age > -time.Minute && age < withoutWebsitesFor
 }
 
 // TakeWithoutWebsites says whether this start is to be without the websites. The file is gone

@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -27,6 +29,28 @@ import (
 // again, also when it already runs a revision with the same number.
 const resendMarker = "engine-resend"
 
+// Two empty files beside door.AccessName, for the case that it cannot be read or was deleted.
+const (
+	// newInstallMarker: the installation began with 1.6, so its IP address opens and closes by itself.
+	newInstallMarker = "access-new"
+	// limitedMarker: the file holds a list of trusted networks.
+	limitedMarker = "access-limited"
+)
+
+// reopenedMarker is a file that says that a restore opened the IP address again, with the name that
+// it was closed for.
+const reopenedMarker = "access-reopened"
+
+// marked says whether a marker is there. One that cannot be looked at counts, which is the safe side.
+func (m *Manager) marked(name string) bool {
+	_, err := os.Stat(filepath.Join(m.opt.DataDir, name))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+func (m *Manager) mark(name string) error {
+	return os.WriteFile(filepath.Join(m.opt.DataDir, name), nil, 0o600)
+}
+
 // loadAccess reads the state, and decides it once when there is none yet: a new installation
 // starts with the IP address open, so that it can be set up at http://SERVER-IP. One that has
 // been used before 1.6 stays as it was, because its console may be kept away from port 80 on
@@ -35,39 +59,70 @@ func (m *Manager) loadAccess(ctx context.Context) error {
 	path := filepath.Join(m.opt.DataDir, door.AccessName)
 	a, err := door.ReadAccess(path)
 	var nets []netip.Prefix
+	var proxies proxySets
 	if err == nil {
 		nets, err = parseNetworks(a.Networks)
 	}
 	if err == nil {
+		proxies, err = parseProxies(a.Proxies)
+	}
+	if err == nil {
 		m.access = a
-		m.setNetworks(nets)
+		m.setNetworks(nets, proxies)
+		if len(nets) > 0 {
+			err = m.mark(limitedMarker)
+		}
+		if err != nil {
+			m.log.Warn("cannot save that only trusted networks may open the console", "error", err.Error())
+		}
 		return nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		// The file may hold a list of trusted networks, so nobody gets in until it is put right.
-		m.log.Error("cannot read who may open the console, so nobody can", "file", path, "error", err.Error(),
-			"open it for a while with", door.OpenCommand)
 		m.access, m.accessDamaged = door.Access{Mode: door.ModeOff}, true
-		m.setNetworks([]netip.Prefix{})
+		what := "It stays closed at the server's IP address on port 80. The other ways in work as before."
+		if m.marked(limitedMarker) {
+			// The file held a list of trusted networks, so nobody gets in until it is put right.
+			m.setNetworks([]netip.Prefix{}, nil)
+			what = "Only trusted networks could, so now nobody can."
+		}
+		m.log.Error("cannot read how the console may be opened. "+what, "file", path, "error", err.Error(),
+			"open it for a while with", door.OpenCommand)
+		m.notify(ctx, "error", "security", "Wabby cannot read how its console may be opened",
+			"The file "+door.AccessName+" in the data folder of the console cannot be read. "+what+" Delete the file and start Wabby again, then look at Settings, Secure address. "+
+				"This command on the server opens the console for 30 minutes: "+door.OpenCommand, "access-damaged")
 		return nil
 	}
-	var used bool
-	if err := m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'seeded')
-		OR EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM revisions)`).Scan(&used); err != nil {
-		return err
+	fresh := m.marked(newInstallMarker) // somebody deleted a file that could not be read
+	if !fresh {
+		var used bool
+		if err := m.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'seeded')
+			OR EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM revisions)`).Scan(&used); err != nil {
+			return err
+		}
+		fresh = !used
 	}
-	m.access = door.Access{Mode: door.ModeSetup}
-	if used {
-		m.access.Mode = door.ModeOff
+	m.access = door.Access{Mode: door.ModeOff}
+	if fresh {
+		m.access.Mode = door.ModeSetup
+		if err := m.mark(newInstallMarker); err != nil {
+			return fmt.Errorf("cannot save how the console is reached: %v", err)
+		}
 	}
 	if err := door.WriteAccess(path, m.access); err != nil {
-		if used { // the next start comes to the same answer
+		if !fresh { // the next start comes to the same answer
 			m.log.Warn("cannot save that the console stays closed at the IP address", "error", err.Error())
 			return nil
 		}
 		return fmt.Errorf("cannot save how the console is reached: %v", err)
 	}
+	m.unmark(limitedMarker)
 	return nil
+}
+
+func (m *Manager) unmark(name string) {
+	if err := os.Remove(filepath.Join(m.opt.DataDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		m.log.Warn("cannot remove a file", "file", name, "error", err.Error())
+	}
 }
 
 // engineAccess is what the engine must know of the state.
@@ -83,15 +138,34 @@ func (m *Manager) setAccess(a door.Access) error {
 	if err != nil {
 		return err
 	}
+	proxies, err := parseProxies(a.Proxies)
+	if err != nil {
+		return err
+	}
+	// The marker is there for as long as the file holds a list, and a little longer.
+	if len(nets) > 0 {
+		if err := m.mark(limitedMarker); err != nil {
+			return err
+		}
+	}
 	if err := door.WriteAccess(filepath.Join(m.opt.DataDir, door.AccessName), a); err != nil {
 		return err
 	}
+	if len(nets) == 0 {
+		m.unmark(limitedMarker)
+	}
+	if !slices.Equal(a.Names, m.access.Names) {
+		m.certsDirty.Store(true) // the names say which certificates yield
+	}
 	m.access = a
-	m.setNetworks(nets)
+	m.setNetworks(nets, proxies)
 	m.accessDirty.Store(true)
 	m.kick()
 	return nil
 }
+
+// maxNames is how many names of the console are remembered as proven.
+const maxNames = 8
 
 // consoleReached closes the IP address once an administrator has signed in at the console's own
 // name over HTTPS: that is the proof that the name works. A sign-in over plain HTTP, on the
@@ -111,16 +185,20 @@ func (m *Manager) consoleReached(ctx context.Context, r *http.Request, s *sessio
 		return
 	}
 	a := m.access
-	a.ConfirmedHost = host
-	if a.Mode == door.ModeSetup {
-		a.Mode = door.ModeClosed
+	proof, err := m.provesName(ctx, r, a, host)
+	if err == nil && proof != nil {
+		// Every name that was proven counts, so that losing one of them opens nothing.
+		a.Names = append([]door.ProvenName{*proof}, slices.DeleteFunc(slices.Clone(a.Names), func(n door.ProvenName) bool { return n.Host == host })...)
+		a.Names = a.Names[:min(len(a.Names), maxNames)]
+		if a.Mode == door.ModeSetup {
+			a.Mode = door.ModeClosed
+		}
+		if a.Mode == m.access.Mode && slices.Equal(a.Names, m.access.Names) {
+			return
+		}
 	}
-	if a.Mode == m.access.Mode && host == m.access.ConfirmedHost {
-		return
-	}
-	ok, err := m.provesName(ctx, host)
-	closes := ok && a.Mode != m.access.Mode
-	if ok {
+	closes := a.Mode != m.access.Mode
+	if err == nil && proof != nil {
 		err = m.setAccess(a)
 	}
 	if err != nil {
@@ -152,36 +230,174 @@ func requestName(r *http.Request) string {
 }
 
 // provesName says whether a request over HTTPS that came through the engine shows that the
-// console can be opened at this name from now on.
-func (m *Manager) provesName(ctx context.Context, host string) (bool, error) {
+// console can be opened at this name from now on. If so it returns what to remember.
+func (m *Manager) provesName(ctx context.Context, r *http.Request, a door.Access, host string) (*door.ProvenName, error) {
 	d, err := m.runningDump(ctx)
 	if err != nil || !leadsToConsole(d, host) {
-		return false, err
+		return nil, err
 	}
 	certs, err := m.certsFor(ctx, host)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	t := time.Now()
-	if slices.ContainsFunc(certs, func(c *Certificate) bool { return !t.Before(parseTime(c.NotBefore)) && t.Before(parseTime(c.NotAfter)) }) {
-		return true, nil
+	have, _, err := m.proxiesOf(ctx, d)
+	if err != nil {
+		return nil, err
 	}
-	// The engine refuses HTTPS for a name without any certificate, so a trusted proxy ended it.
-	// With an expired one it may have been the engine, and a visitor who passed over the warning.
-	return len(certs) == 0 && trustsProxies(d), nil
+	proxies, _ := parseProxies(have)
+	from := door.Sent(r)
+	visitor, _ := proxies.visitor(from)
+	switch c := servedCert(shownCerts(certs, a, host), host); {
+	case visitor != from.Peer: // the browser saw the certificate of the proxy
+		return &door.ProvenName{Host: host}, nil
+	case c != nil && c.validNow():
+		return &door.ProvenName{Host: host, Issuer: issuerOf(c.certPEM)}, nil
+	case c == nil && trustsProxies(d):
+		// The engine refuses HTTPS for a name without any certificate, so a trusted proxy ended it.
+		// With an expired one it may have been the engine, and a visitor who passed over the warning.
+		return &door.ProvenName{Host: host}, nil
+	}
+	return nil, nil
 }
 
-// hasWayIn says whether the console can be opened at the name with this configuration. An expired
-// certificate counts here: it does not open the IP address by itself.
-func (m *Manager) hasWayIn(ctx context.Context, d *Dump, host string) (bool, error) {
-	if !leadsToConsole(d, host) {
+// hasWayIn says whether the console can still be opened at a proven name with this configuration.
+// An expired certificate counts here: it does not open the IP address by itself. One of an issuer
+// that browsers may not know does not: the console tells them to accept no certificate but a good
+// one at its name, so they would offer no way past the warning.
+func (m *Manager) hasWayIn(ctx context.Context, d *Dump, a door.Access, name door.ProvenName) (bool, error) {
+	if !leadsToConsole(d, name.Host) {
 		return false, nil
 	}
-	if trustsProxies(d) { // one of them may end HTTPS
+	if name.Issuer == "" && trustsProxies(d) { // one of them ended HTTPS
 		return true, nil
 	}
-	certs, err := m.certsFor(ctx, host)
-	return len(certs) > 0, err
+	certs, err := m.certsFor(ctx, name.Host)
+	c := servedCert(shownCerts(certs, a, name.Host), name.Host)
+	if err != nil || c == nil {
+		return false, err
+	}
+	return !c.validNow() || goodAt(name, c), nil
+}
+
+// goodAt says whether browsers that opened the console at a proven name take this certificate there too.
+func goodAt(name door.ProvenName, c *Certificate) bool {
+	return issuerOf(c.certPEM) == name.Issuer || publiclyTrusted(c.certPEM)
+}
+
+// yieldsAt lists the names of the console at which a certificate must not take the place of a good one.
+// Anybody who may edit websites can have Wabby issue one with a wildcard that covers such a name, and
+// the engine would show it there as soon as it ends later. An imported one is left alone: only an
+// administrator can add it for these names, who may want exactly that. So is an install from before 1.6.
+func yieldsAt(a door.Access, c *Certificate) (names []string) {
+	if a.Mode == door.ModeOff || c.Source == "imported" {
+		return nil
+	}
+	for _, n := range a.Names {
+		if n.Issuer != "" && hasName(c.Domains, n.Host) && !goodAt(n, c) {
+			names = append(names, n.Host)
+		}
+	}
+	return names
+}
+
+// shownCerts leaves out the certificates that yield at a name, unless no other is valid.
+func shownCerts(certs []*Certificate, a door.Access, host string) []*Certificate {
+	first := slices.DeleteFunc(slices.Clone(certs), func(c *Certificate) bool { return slices.Contains(yieldsAt(a, c), host) })
+	if slices.ContainsFunc(first, (*Certificate).validNow) {
+		return first
+	}
+	return certs
+}
+
+// waysIn returns the proven names that lead to the console with this configuration.
+func (m *Manager) waysIn(ctx context.Context, d *Dump, a door.Access, names []door.ProvenName) (work []door.ProvenName, err error) {
+	for _, n := range names {
+		ok, err := m.hasWayIn(ctx, d, a, n)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			work = append(work, n)
+		}
+	}
+	return work, nil
+}
+
+func (c *Certificate) validNow() bool {
+	t := time.Now()
+	return !t.Before(parseTime(c.NotBefore)) && t.Before(parseTime(c.NotAfter))
+}
+
+// servedCert returns the certificate that the engine shows for a name: a valid one before an expired
+// one, the exact name before a wildcard, then the one that ends last (certStore.lookup).
+func servedCert(certs []*Certificate, host string) (best *Certificate) {
+	exact := func(c *Certificate) bool { return slices.Contains(c.Domains, host) }
+	for _, c := range certs {
+		switch {
+		case best == nil:
+			best = c
+		case c.validNow() != best.validNow():
+			if c.validNow() {
+				best = c
+			}
+		case exact(c) != exact(best):
+			if exact(c) {
+				best = c
+			}
+		case parseTime(c.NotAfter).After(parseTime(best.NotAfter)):
+			best = c
+		}
+	}
+	return best
+}
+
+// issuerOf names who issued a certificate: its name and key. One that signed itself is its own
+// issuer, so another one with the same name is somebody else.
+func issuerOf(chain string) string {
+	leaf, err := parseChain(chain)
+	if err != nil {
+		return ""
+	}
+	if bytes.Equal(leaf.RawIssuer, leaf.RawSubject) {
+		return sha256hex(string(leaf.RawSubjectPublicKeyInfo))
+	}
+	return sha256hex(string(leaf.RawIssuer) + "|" + string(leaf.AuthorityKeyId))
+}
+
+// keepsConsoleCert refuses somebody who is no administrator a change of the certificates that cover a
+// name of this console: an installation that is only reached at its name could then be shut. One from before 1.6 has its own
+// port, so there nothing changes.
+func (c *ctx) keepsConsoleCert(domains []string) error {
+	m := c.m
+	if c.role() == roleAdmin {
+		return nil
+	}
+	m.accessMu.Lock()
+	a, damaged := m.access, m.accessDamaged
+	m.accessMu.Unlock()
+	if a.Mode == door.ModeOff && !damaged {
+		return nil
+	}
+	var names []string
+	for _, n := range a.Names {
+		names = append(names, n.Host)
+	}
+	d, err := m.runningDump(c.r.Context())
+	if err != nil {
+		return err
+	}
+	for _, r := range d.Resources[kindSite] {
+		var s SiteRes
+		if opensConsole(r.Data) && json.Unmarshal(r.Data, &s) == nil {
+			names = append(names, s.Domains...)
+		}
+	}
+	for _, d := range domains {
+		if slices.ContainsFunc(names, func(n string) bool { return hasName([]string{d}, n) || hasName([]string{n}, d) }) {
+			return errForbidden("%s is a name of this console or its sign-in page. Only an administrator can add a certificate for it, or stop or remove one.", d)
+		}
+	}
+	return nil
 }
 
 func trustsProxies(d *Dump) bool { return len(d.Engine.TrustedProxies)+len(d.Engine.Proxies) > 0 }
@@ -202,7 +418,11 @@ func (m *Manager) runningDump(ctx context.Context) (*Dump, error) {
 func (m *Manager) certsFor(ctx context.Context, host string) ([]*Certificate, error) {
 	certs, err := m.listCerts(ctx)
 	return slices.DeleteFunc(certs, func(c *Certificate) bool {
-		return c.certPEM == "" || c.keySecret == "" || !hasName(c.Domains, host)
+		if c.certPEM == "" || c.keySecret == "" || !hasName(c.Domains, host) {
+			return true
+		}
+		leaf, err := parseChain(c.certPEM)
+		return err != nil || len(leaf.DNSNames) == 0 // a name in the old place alone does not count
 	}), err
 }
 
@@ -262,10 +482,10 @@ func leadsToConsole(d *Dump, host string) bool {
 	return leads("/") && leads("/login") && leads("/api/v1/auth/login")
 }
 
-// reviewAccess opens the IP address again when the name it was closed for no longer leads to the
-// console, so that no change made here can lock everybody out. It then stays open until an
-// administrator signs in at a name again: a website that gets the same name later is not proven to
-// work. An install in the mode "off" is never opened.
+// reviewAccess opens the IP address again when no proven name leads to the console any more, so that
+// no change made here can lock everybody out. It then stays open until an administrator signs in at a
+// name again: a website that gets the same name later is not proven to work. An install in the mode
+// "off" is never opened.
 func (m *Manager) reviewAccess(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	m.accessMu.Lock()
@@ -277,84 +497,127 @@ func (m *Manager) reviewAccess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	host := m.access.ConfirmedHost
-	if ok, err := m.hasWayIn(ctx, d, host); ok || err != nil {
+	a := m.access
+	if a.Names, err = m.waysIn(ctx, d, a, m.access.Names); err != nil {
 		return err
 	}
-	a := m.access
-	a.Mode, a.ConfirmedHost = door.ModeSetup, ""
+	if len(a.Names) > 0 {
+		if len(a.Names) < len(m.access.Names) {
+			return m.setAccess(a)
+		}
+		return nil
+	}
+	host := m.access.Host()
+	a.Mode = door.ModeSetup
 	if err := m.setAccess(a); err != nil {
 		m.log.Error("cannot save that the console may be opened at the IP address again", "error", err.Error())
 		m.access = a // it opens all the same; the next start comes to the same answer
 		m.accessDirty.Store(true)
 	}
-	if a.KeepOpen {
-		return nil // it was open all the time
+	if !a.KeepOpen { // else it was open all the time
+		m.addressReopened(ctx, host, "The console can no longer be opened at https://"+host+": its website or its certificate was removed, switched off or changed.")
 	}
-	m.auditRaw(ctx, "system", "", "", "auth.console", "console", "", host, "ok",
-		"The console can no longer be opened at https://"+host+", so it can be opened at the server's IP address again")
-	m.notify(ctx, "warning", "security", "The console can be opened at the server's IP address again",
-		"The console can no longer be opened at https://"+host+": its website or its certificate was removed, switched off or changed. So that nobody is locked out, "+
-			"it opens at http://SERVER-IP again, without encryption. This ends when an administrator signs in at an own name of the console over HTTPS.", "")
 	return nil
 }
 
-// pushAccess tells the engine. When the IP address closes, the open pages are told and their live
-// updates end: those at the console's own name connect again by themselves. syncEngine calls it.
-func (m *Manager) pushAccess(ctx context.Context) error {
-	if err := m.reviewAccess(ctx); err != nil {
-		return err
+func (m *Manager) addressReopened(ctx context.Context, host, why string) {
+	m.auditRaw(ctx, "system", "", "", "auth.console", "console", "", host, "ok", "The console can be opened at the server's IP address again. "+why)
+	m.notify(ctx, "warning", "security", "The console can be opened at the server's IP address again",
+		why+" So that nobody is locked out, it opens at http://SERVER-IP again, without encryption. "+
+			"This ends when an administrator signs in at an own name of the console over HTTPS.", "")
+}
+
+// syncAddress tells the engine what it must know, and the open pages what became of the address. When
+// it closes, their live updates end: those at the console's own name connect again by themselves.
+// revision is what the engine runs. Only syncEngine calls it.
+func (m *Manager) syncAddress(ctx context.Context, revision string, restarted bool) error {
+	due := restarted || m.accessDirty.Swap(false)
+	if due {
+		if err := m.reviewAccess(ctx); err != nil {
+			return err
+		}
+		m.reviewProxies(ctx)
 	}
 	a := m.engineAccess()
-	if err := m.engine.SetConsoleAccess(ctx, a); err != nil {
-		return err
+	// Without any configuration the engine opens the address by itself.
+	open := a.Open || !a.OffMode && revision == emptyRevision
+	was := m.addressOpen.Load()
+	if open { // before the engine lets somebody in
+		m.addressOpen.Store(true)
 	}
-	if m.accessTold != a.Open {
-		m.accessMu.Lock()
-		host := m.access.ConfirmedHost
-		m.accessMu.Unlock()
-		// The host is for the pages at the IP address, which can ask nothing any more.
-		m.hub.publish("access", map[string]any{"open": a.Open, "host": host})
-		if !a.Open {
-			m.hub.closeAll()
+	if due {
+		if err := m.engine.SetConsoleAccess(ctx, a); err != nil {
+			return err
 		}
 	}
-	m.accessTold = a.Open
+	m.addressOpen.Store(open)
+	// An engine that has just started may have had no configuration for a moment.
+	if open == was && (open || a.OffMode || !restarted) {
+		return nil
+	}
+	m.accessMu.Lock()
+	host := m.access.Host()
+	m.accessMu.Unlock()
+	// The host is for the pages at the IP address, which can ask nothing any more.
+	m.hub.publish("access", map[string]any{"open": open, "host": host})
+	if !open {
+		m.hub.closeAll()
+	}
 	return nil
+}
+
+var emptyRevision = config.Empty().Revision
+
+// addressClosed says whether a request came to the IP address although that is closed: the engine let
+// it in a moment before.
+func (m *Manager) addressClosed(r *http.Request) bool {
+	if !viaEngine(r) || !door.AtAddress(r) || m.addressOpen.Load() || !m.engineOnline.Load() {
+		return false
+	}
+	_, open := m.window.Current()
+	return !open
 }
 
 // accessWarnings says before a configuration is published that the console's own name will no
-// longer lead to the console.
+// longer lead to the console, or that the trusted proxies are not the ones that were approved.
 func (m *Manager) accessWarnings(ctx context.Context, d *Dump) ([]string, error) {
 	m.accessMu.Lock()
 	a := m.access
 	m.accessMu.Unlock()
-	if a.ConfirmedHost == "" {
-		return []string{}, nil
-	}
+	out := []string{}
 	cur, err := m.runningDump(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if works, err := m.hasWayIn(ctx, cur, a.ConfirmedHost); err != nil || !works {
-		return []string{}, err
+	now, err := m.waysIn(ctx, cur, a, a.Names)
+	if err != nil {
+		return nil, err
 	}
-	if then, err := m.hasWayIn(ctx, d, a.ConfirmedHost); err != nil || then {
-		return []string{}, err
+	then, err := m.waysIn(ctx, d, a, now)
+	if err != nil {
+		return nil, err
 	}
-	msg := "After publishing, this console can no longer be opened at https://" + a.ConfirmedHost + ". "
-	switch {
-	case a.KeepOpen:
-		msg += "It can still be opened at the server's IP address, http://SERVER-IP, without encryption."
-	case a.Mode == door.ModeClosed:
-		msg += "It then opens at the server's IP address again, http://SERVER-IP, without encryption, until an administrator signs in at an own name of the console over HTTPS."
-	default:
-		msg += "This installation does not open the server's IP address by itself. Make sure that you can open the console on its own port, or use the command \"" + door.OpenCommand + "\" on the server."
+	if len(now) > 0 && len(then) == 0 {
+		msg := "After publishing, this console can no longer be opened at https://" + now[0].Host + ". "
+		switch {
+		case a.KeepOpen:
+			msg += "It can still be opened at the server's IP address, http://SERVER-IP, without encryption."
+		case a.Mode == door.ModeClosed:
+			msg += "It then opens at the server's IP address again, http://SERVER-IP, without encryption, until an administrator signs in at an own name of the console over HTTPS."
+		default:
+			msg += "This installation does not open the server's IP address by itself. Make sure that you can open the console on its own port, or use the command \"" + door.OpenCommand + "\" on the server."
+		}
+		out = append(out, msg)
 	}
-	return []string{msg}, nil
+	if len(a.Networks) > 0 && m.proxiesDiffer(ctx, d, a.Proxies) && !m.proxiesDiffer(ctx, cur, a.Proxies) {
+		out = append(out, "This changes the trusted proxies. Who can open the console still goes by the ones from before, until an administrator approves the new ones under Settings, Secure address. "+
+			"Do that before you open the console through a new proxy, or it refuses you.")
+	}
+	return out, nil
 }
 
 func (m *Manager) accessRoutes() {
+	m.addressTestRoutes()
 	m.route("GET", "/console-access", roleAdmin, "Settings", "How this console can be opened, and by whom", func(c *ctx) error {
 		return c.ok(c.accessState())
 	})
@@ -410,6 +673,12 @@ func (m *Manager) watchWindow() func(context.Context) {
 			// The live updates of a page stay connected for as long as it is open. Pages at an
 			// address that still leads here connect again by themselves.
 			id = ""
+			if !m.addressOpen.Load() {
+				m.accessMu.Lock()
+				host := m.access.Host()
+				m.accessMu.Unlock()
+				m.hub.publish("access", map[string]any{"open": false, "host": host, "window": true})
+			}
 			m.hub.closeAll()
 		}
 	}
@@ -440,11 +709,27 @@ func accessAfterRestore(dataDir string) error {
 	if err != nil {
 		return nil // none yet, or not readable, which loadAccess reports
 	}
-	a.ConfirmedHost = ""
 	if a.Mode == door.ModeClosed {
 		a.Mode = door.ModeSetup
+		if !a.KeepOpen {
+			// First, so that the restored console can tell it also when this stops half-way.
+			if err := os.WriteFile(filepath.Join(dataDir, reopenedMarker), []byte(a.Host()), 0o600); err != nil {
+				return err
+			}
+		}
 	}
+	a.Names = nil
 	return door.WriteAccess(path, a)
+}
+
+// reportReopened tells the administrators, in the restored database, that a restore opened the address.
+func (m *Manager) reportReopened(ctx context.Context) {
+	host, err := os.ReadFile(filepath.Join(m.opt.DataDir, reopenedMarker))
+	if err != nil {
+		return
+	}
+	m.addressReopened(ctx, string(host), "A backup was restored, and nobody has shown yet that the console can be opened at its own name with it.")
+	m.unmark(reopenedMarker)
 }
 
 // refuseNumberNames refuses new names whose last part is a number, such as *.168.1.20. Browsers

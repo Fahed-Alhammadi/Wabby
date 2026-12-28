@@ -5,7 +5,7 @@ import { get, post } from '../api'
 import type { DiffEntry, Revision } from '../api'
 import { invalidateConfig, useAuth, useConfigStatus } from '../data'
 import { cls, download, fmtDate } from '../lib'
-import { DiffList } from '../shell'
+import { DiffList, PublishWarnings } from '../shell'
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Load, Notice, PageHeader, RowMenu, SearchBox, Select, errText, useToast } from '../ui'
 import { Status } from '../status'
 import { Day, Moment, byDay } from './Audit'
@@ -18,6 +18,7 @@ export default function Revisions() {
   const list = useQuery({ queryKey: ['config', 'revisions'], queryFn: () => get<Revision[]>('/config/revisions?limit=200') })
   const [compare, setCompare] = useState<{ title: string; from: string; to: string } | null>(null)
   const [back, setBack] = useState<Revision | null>(null)
+  const [imported, setImported] = useState<string[]>([])
   const file = useRef<HTMLInputElement>(null)
   const diff = useQuery({ queryKey: ['config', 'diff', compare?.from, compare?.to], queryFn: () => get<DiffEntry[]>(`/config/diff?from=${compare!.from}&to=${compare!.to}`), enabled: !!compare })
   const rollback = useMutation({ mutationFn: (r: Revision) => post<Revision>(`/config/revisions/${r.id}/rollback`), onSuccess: (r) => (setBack(null), invalidateConfig(qc), toast(`Rolled back. The engine now runs ${r.name}.`)) })
@@ -30,8 +31,9 @@ export default function Revisions() {
   }
   const importIt = async (f: File) => {
     try {
-      const r = await post<{ objects: number }>('/config/import', JSON.parse(await f.text()))
+      const r = await post<{ objects: number; warnings?: string[] }>('/config/import', JSON.parse(await f.text()))
       invalidateConfig(qc)
+      setImported(r.warnings ?? [])
       toast(`Imported ${r.objects} objects into the draft. Review and publish to make them live.`)
     } catch (e) {
       toast(e instanceof SyntaxError ? 'This file is not valid JSON.' : errText(e), 'bad')
@@ -63,6 +65,7 @@ export default function Revisions() {
         </> : undefined}
       />
       {status.data?.pending ? <div className="mb-6"><Notice tone="warn" title={`The draft has ${status.data.changes} unpublished change${status.data.changes === 1 ? '' : 's'}`} actions={<Button small icon={GitCompare} onClick={() => setCompare({ title: 'Draft compared with what is live', from: 'active', to: 'draft' })}>Show changes</Button>}>Rolling back replaces the draft too.</Notice></div> : null}
+      {status.data?.pending && imported.length ? <div className="mb-6 space-y-3">{imported.map((w) => <Notice key={w} tone="warn" title="Before you publish the import">{w}</Notice>)}</div> : null}
       {all.length ? (
         <div className="mb-6 flex flex-wrap items-center gap-2.5">
           <SearchBox value={query} onChange={setQuery} placeholder="Search revision, author or comment" className="w-full sm:w-[340px]" />
@@ -105,6 +108,7 @@ export default function Revisions() {
         <Load q={diff}>{(d) => (d.length === 0 ? <p className="py-6 text-center text-muted">No differences.</p> : <DiffList entries={d} />)}</Load>
       </Dialog>
       <ConfirmDialog open={!!back} onClose={() => setBack(null)} danger={false} confirmLabel="Roll back" title={`Roll back to ${back?.name}?`} busy={rollback.isPending} error={rollback.error} onConfirm={() => back && rollback.mutate(back)}>
+        <PublishWarnings to={back ? String(back.id) : null} />
         The configuration from {fmtDate(back?.createdAt)} goes live at once as a new revision.{status.data?.pending ? ' Your unpublished draft changes are replaced.' : ''} Certificates, files and IP rules are not part of revisions and stay as they are.
       </ConfirmDialog>
     </>

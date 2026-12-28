@@ -10,11 +10,12 @@ import {
   PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, DoorOpen, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { get, post, put, setCsrf } from './api'
+import { del, get, post, put, setCsrf } from './api'
 import { Avatar, displayName } from './avatar'
 import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
+import { AddressClosed, SecureNotice } from './secure'
 import { Badge, Button, Code, ConfirmDialog, Dialog, IconButton, LinkButton, Load, Logo, Notice, PageIconCtx, SaveError, TextField, errText, useShowOpen, useToast } from './ui'
 
 // under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
@@ -321,8 +322,15 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   )
 }
 
+/** What to know before the draft or a revision goes live, such as that the console loses its address. */
+export function PublishWarnings({ to }: { to: string | null }) {
+  const q = useQuery({ queryKey: ['config', 'warnings', to], queryFn: () => get<{ warnings: string[] }>('/config/warnings?to=' + to), enabled: !!to, gcTime: 0 })
+  if (!q.data?.warnings.length) return null
+  return <div className="mb-4 space-y-3">{q.data.warnings.map((w) => <Notice key={w} tone="warn" title="This changes how you reach the console">{w}</Notice>)}</div>
+}
+
 /** Review of the draft: what changed, whether it is valid, then publish or discard. */
-export function PublishDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function PublishDialog({ open, onClose, onPublished }: { open: boolean; onClose: () => void; onPublished?: () => void }) {
   const qc = useQueryClient()
   const toast = useToast()
   const { canWrite } = useAuth()
@@ -337,6 +345,7 @@ export function PublishDialog({ open, onClose }: { open: boolean; onClose: () =>
       toast(`Published as ${rev.name}. The engine is running it now.`)
       setComment('')
       onClose()
+      onPublished?.()
     },
     onError: () => qc.invalidateQueries({ queryKey: ['config'] }),
   })
@@ -384,6 +393,7 @@ export function PublishDialog({ open, onClose }: { open: boolean; onClose: () =>
             </Notice>
           )
         ) : null}
+        <PublishWarnings to={open ? 'draft' : null} />
         <Load q={diff} rows={3}>
           {(entries) => (entries.length === 0 ? <p className="py-4 text-center text-muted">There are no unpublished changes.</p> : <DiffList entries={entries} />)}
         </Load>
@@ -481,6 +491,13 @@ function EngineBar({ online }: { online?: boolean }) {
       qc.invalidateQueries({ queryKey: ['config'] })
     },
   })
+  const takeBack = useMutation({
+    mutationFn: () => del('/engine/start-without-websites'),
+    onSuccess: () => toast('The engine starts with the websites, as always.'),
+    onError: (e) => toast(errText(e), 'bad'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['engine'] }),
+  })
+  const undo = <Button small busy={takeBack.isPending} onClick={() => takeBack.mutate()}>Take it back</Button>
   useEffect(() => {
     if (online) setAsking(false)
   }, [online])
@@ -494,10 +511,17 @@ function EngineBar({ online }: { online?: boolean }) {
             ? 'It starts without the websites at its next try, usually within 30 seconds.'
             : 'Websites may still be served, but changes cannot be published and live figures are missing.'}
         </p>
-        {isAdmin && !engine.data?.startsWithoutWebsites ? <Button small onClick={() => (without.reset(), setAsking(true))}>Start without the websites</Button> : null}
+        {!isAdmin ? null : engine.data?.startsWithoutWebsites ? undo : <Button small onClick={() => (without.reset(), setAsking(true))}>Start without the websites</Button>}
         <ConfirmDialog open={asking} onClose={() => setAsking(false)} danger={false} title="Start without the websites?" confirmLabel="Start without the websites" busy={without.isPending} error={without.error} onConfirm={() => without.mutate()}>
           All websites stay off until you bring them back. Use this only when the engine keeps stopping. If the last configuration is the reason, you can then go back to an earlier revision. A start that fails for another reason, such as a port in use, is not helped by this.
         </ConfirmDialog>
+      </div>
+    )
+  if (engine.data?.startsWithoutWebsites)
+    return (
+      <div className={cls(bar, 'border-warn/30 bg-warn/10')} role="status">
+        <p className="min-w-0 flex-1 basis-60">The engine is running again. If it stops within the next minute, it still starts without the websites, as somebody asked.</p>
+        {isAdmin ? undo : null}
       </div>
     )
   if (!engine.data?.status?.withoutWebsites) return null
@@ -522,7 +546,7 @@ export function Shell() {
   const [review, setReview] = useState(false)
   const [search, setSearch] = useState(false)
   const { canWrite } = useAuth()
-  const live = useLiveUpdates()
+  const { live, closed } = useLiveUpdates()
   const status = useConfigStatus()
   const engine = useEngine(10000)
   const about = useQuery({ queryKey: ['about'], queryFn: () => get('/system/about'), staleTime: Infinity })
@@ -547,6 +571,7 @@ export function Shell() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
   const changes = status.data?.changes ?? 0
   const icon = useMemo(() => pageIcon(loc.pathname), [loc.pathname])
+  if (closed !== null) return <Centered><AddressClosed {...closed} /></Centered>
   return (
     <div className="flex h-screen overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
@@ -605,6 +630,7 @@ export function Shell() {
         {/* Relative: hidden labels (sr-only) are absolute and would otherwise make the whole document longer. */}
         <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none">
           <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
+            {online ? <SecureNotice /> : null}
             <PageIconCtx.Provider value={icon}><Outlet /></PageIconCtx.Provider>
             {/* The license of the built-in country database asks for this link where its results show. */}
             {geo.data?.source === 'builtin' ? <p className="mt-8 text-[12px] text-muted">Countries: <a className="hover:underline" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a></p> : null}

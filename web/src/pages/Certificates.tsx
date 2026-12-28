@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Download, FileUp, Info, Lock, Plus, RefreshCw, ShieldAlert, Timer, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Download, FileUp, Info, Lock, Plus, RefreshCw, ShieldAlert, Timer, Trash2 } from 'lucide-react'
 import { del, get, post, put } from '../api'
 import type { Certificate, Job, Site } from '../api'
 import { useAuth, useList } from '../data'
 import { cls, fmtDate, until } from '../lib'
-import { AccountSetupCard, RequestCertificateDialog, Tile, TimeLeft, TimeRing, certSources, daysText, lifeLeft } from '../certs'
+import { AccountSetupCard, ImportCertificateDialog, RequestCertificateDialog, Tile, TimeLeft, TimeRing, certSources, daysText, lifeLeft } from '../certs'
 import { JobDialog, keyTypeName } from '../parts'
-import { Button, Card, ConfirmDialog, CopyButton, DataTable, DefList, Dialog, EmptyState, FormErrors, Load, Metric, Notice, PageHeader, RowMenu, SaveError, Segmented, TextArea, TextField, Toggle, errText, useToast } from '../ui'
+import { Button, Card, ConfirmDialog, CopyButton, DataTable, DefList, Dialog, EmptyState, Load, Metric, Notice, PageHeader, RowMenu, Segmented, Toggle, errText, useToast } from '../ui'
 import { Status } from '../status'
 import { certKey, certLabel, certTone } from './Dashboard'
 
@@ -30,30 +30,6 @@ function Figures({ all }: { all: Certificate[] }) {
   )
 }
 
-/** A PEM text: choose the file, drop it on the field, or paste it. */
-function PemField({ label, name, rows, value, onChange, placeholder, fileLabel, accept }: { label: string; name: string; rows: number; value: string; onChange: (v: string) => void; placeholder: string; fileLabel: string; accept: string }) {
-  const [over, setOver] = useState(false)
-  const [from, setFrom] = useState('')
-  const read = (f: File | undefined) => f?.text().then((t) => (onChange(t), setFrom(f.name)))
-  return (
-    <div
-      className={cls('rounded-card border border-dashed p-4 transition-colors', over ? 'border-primary bg-primary/[0.08]' : 'border-muted/40')}
-      onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setOver(true))}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => (setOver(false), e.dataTransfer.files.length ? (e.preventDefault(), read(e.dataTransfer.files[0])) : undefined)}
-    >
-      <TextArea label={label} name={name} mono rows={rows} value={value} onChange={(v) => (onChange(v), setFrom(''))} placeholder={placeholder} />
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-input border border-line bg-surface px-3 text-[13px] font-medium shadow-card hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
-          <Upload size={15} aria-hidden />Choose a file
-          <input type="file" aria-label={fileLabel} accept={accept} onChange={(e) => (read(e.target.files?.[0]), (e.target.value = ''))} className="sr-only" />
-        </label>
-        {from ? <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px]"><Check size={15} className="shrink-0 text-ok" aria-hidden /><span className="truncate">{from}</span></span> : <span className="w-hint">Or drop it here, or paste the text.</span>}
-      </div>
-    </div>
-  )
-}
-
 export default function Certificates() {
   const { canWrite, isAdmin, user } = useAuth()
   const qc = useQueryClient()
@@ -68,10 +44,8 @@ export default function Certificates() {
   const [request, setRequest] = useState(false)
   const [imp, setImp] = useState(false)
   const [show, setShow] = useState<'all' | 'ok' | 'soon' | 'bad' | 'pending'>('all')
-  const [pem, setPem] = useState({ name: '', certPem: '', keyPem: '' })
   const refresh = () => qc.invalidateQueries({ queryKey: ['certificates'] })
   const renew = useMutation({ mutationFn: (id: string) => post<Job>(`/certificates/${id}/renew`), onSuccess: (j) => (setJob(j.id), refresh()), onError: (e) => toast(errText(e), 'bad') })
-  const doImport = useMutation({ mutationFn: () => post('/certificates/import', pem), onSuccess: () => (setImp(false), setPem({ name: '', certPem: '', keyPem: '' }), toast('Certificate imported. The engine uses it at once.'), refresh()) })
   const doRemove = useMutation({ mutationFn: (id: string) => del('/certificates/' + id), onSuccess: () => (setRemove(null), toast('Certificate deleted.'), refresh()) })
   const setAuto = useMutation({ mutationFn: (c: Certificate) => put(`/certificates/${c.id}`, { name: c.name, autoRenew: !c.autoRenew }), onSuccess: refresh, onError: (e) => toast(errText(e), 'bad') })
   const canExport = isAdmin && user.canExportCerts
@@ -81,7 +55,7 @@ export default function Certificates() {
       <PageHeader
         title="Certificates"
         description="Wabby requests and renews certificates for websites that use HTTPS. You can also request one yourself or import your own."
-        actions={canWrite ? <><Button icon={FileUp} onClick={() => (doImport.reset(), setImp(true))}>Import</Button><Button variant="primary" icon={Plus} onClick={() => setRequest(true)}>Request certificate</Button></> : undefined}
+        actions={canWrite ? <><Button icon={FileUp} onClick={() => setImp(true)}>Import</Button><Button variant="primary" icon={Plus} onClick={() => setRequest(true)}>Request certificate</Button></> : undefined}
       />
       {waiting ? <AccountSetupCard className="mb-5" /> : null}
       {certs.data?.length ? <Figures all={certs.data} /> : null}
@@ -167,17 +141,7 @@ export default function Certificates() {
 
       <RequestCertificateDialog open={request} onClose={() => (setRequest(false), refresh())} />
 
-      <Dialog open={imp} onClose={() => setImp(false)} title="Import a certificate" icon={FileUp} tone="blue" description="Wabby does not renew it. Import the new one before this one runs out." width={680} footer={<><Button onClick={() => setImp(false)}>Cancel</Button><Button variant="primary" busy={doImport.isPending} onClick={() => doImport.mutate()}>Import</Button></>}>
-        <FormErrors error={doImport.error}>
-          <div className="space-y-4">
-            <PemField label="Certificate with its chain (PEM)" name="certPem" rows={5} value={pem.certPem} onChange={(v) => setPem((p) => ({ ...p, certPem: v }))} placeholder="-----BEGIN CERTIFICATE-----" fileLabel="Certificate file" accept=".pem,.crt,.cer,.txt" />
-            <PemField label="Private key (PEM, without a passphrase)" name="keyPem" rows={4} value={pem.keyPem} onChange={(v) => setPem((p) => ({ ...p, keyPem: v }))} placeholder="-----BEGIN PRIVATE KEY-----" fileLabel="Key file" accept=".pem,.key,.txt" />
-            <TextField label="Name (optional)" value={pem.name} onChange={(v) => setPem({ ...pem, name: v })} />
-            <p className="flex items-center gap-2 text-[13px] text-muted"><Lock size={14} className="shrink-0" aria-hidden />The key is stored encrypted and is never shown again.</p>
-            <SaveError error={doImport.error} />
-          </div>
-        </FormErrors>
-      </Dialog>
+      <ImportCertificateDialog open={imp} onClose={() => setImp(false)} />
 
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} title="Delete certificate?" name={remove?.domains.join(', ')} busy={doRemove.isPending} error={doRemove.error} onConfirm={() => remove && doRemove.mutate(remove.id)}>
         Visitors of these domains get a certificate warning until another certificate covers them.

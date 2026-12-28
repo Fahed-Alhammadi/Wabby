@@ -11,7 +11,8 @@ import { CategoryIcon } from '../CategoryIcon'
 import { Badge, Button, Choice, Dialog, FormErrors, FormSection, Load, Notice, PageHeader, SaveBar, SaveError, TextField, errText, useToast } from '../ui'
 import { Status } from '../status'
 import { RecoveryCodes, TotpKey } from '../twofactor'
-import { ConsoleAddressDialog, useConsoleSite } from '../consoleAddress'
+import { SecureDialog } from '../consoleAddress'
+import { useConsoleAddress } from '../secure'
 import { roleLabel } from './Users'
 
 type Passkey = { id: string; name: string; rpId: string; synced: boolean; createdAt: string; lastUsedAt: string }
@@ -39,7 +40,7 @@ function Line({ icon, title, text, children }: { icon: ReactNode; title: ReactNo
 
 export default function Account() {
   const { user, role, isAdmin, twoFactorRequired } = useAuth()
-  const { site: consoleSite, url: consoleURL } = useConsoleSite()
+  const { site: consoleSite, url: consoleURL } = useConsoleAddress()
   const [secureAddress, setSecureAddress] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
@@ -258,7 +259,7 @@ export default function Account() {
           </div>
         </FormErrors>
       </Dialog>
-      {isAdmin ? <ConsoleAddressDialog open={secureAddress} onClose={() => setSecureAddress(false)} /> : null}
+      {isAdmin ? <SecureDialog open={secureAddress} onClose={() => setSecureAddress(false)} /> : null}
       <Dialog icon={Fingerprint} open={!!pkAdd} onClose={() => setPkAdd(null)} title="Add a passkey" footer={<><Button onClick={() => setPkAdd(null)}>Cancel</Button><Button variant="primary" icon={Fingerprint} busy={addPasskey.isPending} disabled={user.hasPassword && !pkAdd?.password} onClick={() => addPasskey.mutate()}>Continue</Button></>}>
         {pkAdd ? (
           <FormErrors error={addPasskey.error}>

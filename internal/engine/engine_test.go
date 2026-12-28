@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -578,6 +579,25 @@ func TestTLS(t *testing.T) {
 		t.Errorf("the renewed certificate was not picked up")
 	}
 	c2.Close()
+
+	// One that yields at a name comes last there, but only while another one is valid.
+	shown := func(certs ...config.Certificate) string {
+		t.Helper()
+		if err := te.SetCertificates(certs); err != nil {
+			t.Fatal(err)
+		}
+		return te.certs.lookup("a.test").id
+	}
+	short, wild := te.ca.issue(t, "short", time.Now().Add(time.Hour), "a.test"), te.ca.issue(t, "wild", time.Now().Add(time.Hour), "*.test")
+	gone := te.ca.issue(t, "gone", time.Now().Add(-time.Minute), "a.test")
+	renewed.YieldsAt = []string{"a.test"}
+	if got := []string{shown(renewed, short), shown(renewed, wild), shown(renewed, gone), shown(renewed)}; !slices.Equal(got, []string{"short", "wild", "ca2", "ca2"}) {
+		t.Errorf("shown at a.test: %v", got)
+	}
+	renewed.YieldsAt = []string{"b.test"}
+	if got := shown(renewed, short); got != "ca2" {
+		t.Errorf("one that yields elsewhere: %s", got)
+	}
 
 	// A bad set is refused and the old one stays.
 	if err := te.SetCertificates([]config.Certificate{{ID: "bad", CertPEM: "x", KeyPEM: "y"}}); err == nil {

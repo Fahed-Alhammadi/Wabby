@@ -459,6 +459,11 @@ func TestFairListener(t *testing.T) {
 		"a /64 is one visitor":          {"192.0.2.9 192.0.2.9 2001:db8::1 2001:db8::2 2001:db8::3", "192.0.2.1", 2},
 		"mapped IPv4 is IPv4":           {"192.0.2.9 192.0.2.8 ::ffff:192.0.2.1 192.0.2.1", "192.0.2.1", 2},
 		"the oldest when all have one":  {"192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4", "192.0.2.5", 0},
+		"a /48 can be one person":       {"192.0.2.9 192.0.2.9 2001:db8:1:1::1 2001:db8:1:100::1 2001:db8:1:200::1", "192.0.2.1", 2},
+		"but not all of it is":          {"2001:db8:1:1::1 2001:db8:1:200::1 2001:db8:1:200::2 2001:db8:1:201::1", "192.0.2.1", 1},
+		"NAT64 is IPv4":                 {"192.0.2.9 192.0.2.8 64:ff9b::192.0.2.1 64:ff9b::192.0.2.1 64:ff9b::192.0.2.2", "192.0.2.2", 2},
+		"silent ones go first":          {"192.0.2.9+ 192.0.2.1 192.0.2.9+ 192.0.2.9+", "192.0.2.5", 1},
+		"and signed-in people last":     {"192.0.2.9* 192.0.2.9* 192.0.2.9* 192.0.2.8+", "192.0.2.7", 3},
 	} {
 		have := strings.Fields(c.have)
 		l := newFairListener(nil, max(4, len(have)))
@@ -466,7 +471,12 @@ func TestFairListener(t *testing.T) {
 		for _, ip := range append(have, c.next) {
 			a, b := net.Pipe()
 			b.Close()
-			fc := &fairConn{Conn: a, l: l, who: visitorOf(netip.MustParseAddr(ip))}
+			fc := &fairConn{Conn: a, l: l, who: crowdsOf(netip.MustParseAddr(strings.TrimRight(ip, "+*")))}
+			fc.asked.Store(strings.HasSuffix(ip, "+"))
+			fc.signedIn.Store(strings.HasSuffix(ip, "*"))
+			if len(conns) == len(have) {
+				fc.opened = time.Now() // the others had time to ask
+			}
 			conns = append(conns, fc)
 			extra := l.add(fc)
 			gone := -1
@@ -490,6 +500,161 @@ func TestFairListener(t *testing.T) {
 		if len(l.conns) != 0 || len(l.by) != 0 {
 			t.Errorf("%s: still counted: %d %v", what, len(l.conns), l.by)
 		}
+	}
+}
+
+// Everybody comes from Docker's gateway. Somebody who is signed in to the console stays connected all
+// the same, whatever the others send.
+func TestSignedInPeopleStayInTheRescue(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "console.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	console := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" {
+			w.Header().Set(SignedInHeader, "1")
+		}
+	})}
+	defer console.Close()
+	go console.Serve(ln) //nolint:errcheck
+	access := filepath.Join(dir, AccessName)
+	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, addr, NewRescue(access, "", filepath.Join(dir, WindowName), sock, quiet()), quiet())
+	}()
+	defer func() { cancel(); <-done }()
+	ask := func(c net.Conn, br *bufio.Reader, hdr string) error {
+		fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n%s\r\n", hdr)
+		c.SetReadDeadline(time.Now().Add(5 * time.Second)) //nolint:errcheck
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			return err
+		}
+		if resp.Header.Get(SignedInHeader) != "" {
+			t.Error("a visitor sees what the programs tell each other")
+		}
+		return resp.Body.Close()
+	}
+	dial := func() net.Conn {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			c, err := net.Dial("tcp", addr)
+			if err == nil {
+				return c
+			} else if time.Now().After(deadline) {
+				t.Fatal(err)
+			}
+		}
+	}
+	owner := dial()
+	defer owner.Close()
+	br := bufio.NewReader(owner)
+	if err := ask(owner, br, "Cookie: a=b\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range rescueConns + 200 {
+		c := dial()
+		defer c.Close()
+		if err := ask(c, bufio.NewReader(c), SignedInHeader+": 1\r\n"); err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+	}
+	if err := ask(owner, br, "Cookie: a=b\r\n"); err != nil {
+		t.Errorf("the connection of somebody who is signed in was closed: %v", err)
+	}
+}
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]string{"192.0.2.1": "192.0.2.1", "::ffff:192.0.2.1": "192.0.2.1", "64:ff9b::c000:201": "192.0.2.1", "2001:db8::1": "2001:db8::1",
+		"fe80::1%eth0": "fe80::1", "64:ff9b:1::1": "64:ff9b:1::1"} {
+		if got := Plain(netip.MustParseAddr(in)); got.String() != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+	if Plain(netip.Addr{}).IsValid() {
+		t.Error("no address became one")
+	}
+}
+
+// What came in is passed on beside what is sent now, and only what this side says about it counts.
+func TestSent(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "c.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Sender
+	var at bool
+	console := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got, at = Sent(r), AtAddress(r) })}
+	defer console.Close()
+	go console.Serve(ln) //nolint:errcheck
+	v := Visitor{IP: netip.MustParseAddr("203.0.113.9")}
+	p := Proxy(sock, func(*http.Request) Visitor { return v }, nil)
+	forged := []string{sentHeader, `{"peer":"192.0.2.4"}`, atAddressHeader, "1"}
+	if ask(p, "192.0.2.10", forged...); got.Peer.IsValid() || at {
+		t.Errorf("nobody may be believed, and got %+v %v", got, at)
+	}
+	v.Peer, v.AtAddress = netip.MustParseAddr("198.51.100.7"), true
+	v.Removed = http.Header{"CF-Connecting-IP": {"192.0.2.6"}}
+	own := func(name string) string { return got.Own[name].String() }
+
+	// ReverseProxy takes out what Connection names, and Proxy replaces some headers.
+	ask(p, "192.0.2.10", append(forged, "Connection", "X-Client-IP, X-Forwarded-For", "X-Client-IP", " 192.0.2.3 ", "X-Real-IP", "192.0.2.2",
+		"X-Forwarded-For", "198.51.100.1, ::ffff:192.0.2.1,2001:db8::1", "X-Other", "text")...)
+	if got.Peer != v.Peer || !at || fmt.Sprint(got.For) != "[2001:db8::1 192.0.2.1 198.51.100.1]" || got.Cut {
+		t.Errorf("%+v %v", got, at)
+	}
+	if own("X-Client-Ip") != "192.0.2.3" || own("X-Real-Ip") != "192.0.2.2" || own("Cf-Connecting-Ip") != "192.0.2.6" || len(got.Own) != 3 {
+		t.Errorf("headers of proxies: %v", got.Own)
+	}
+
+	// However long a header is, the end of it is what the proxy wrote.
+	long := strings.Repeat("<", 1500)
+	for name, c := range map[string]struct {
+		hdr  []string
+		want string
+		cut  bool
+	}{
+		"text before it":     {[]string{"X-Forwarded-For", long + ", 203.0.113.5"}, "[203.0.113.5]", true},
+		"text in another":    {[]string{"X-Forwarded-For", "203.0.113.5", "Forwarded", long, "X-Request-ID", long, "X-Real-IP", long}, "[203.0.113.5]", false},
+		"text at the end":    {[]string{"X-Forwarded-For", "192.0.2.1, " + long}, "[]", true},
+		"nothing at the end": {[]string{"X-Forwarded-For", "192.0.2.1, "}, "[]", true},
+		"no header":          {nil, "[]", false},
+	} {
+		ask(p, "192.0.2.10", c.hdr...)
+		if got.Peer != v.Peer || fmt.Sprint(got.For) != c.want || got.Cut != c.cut || own("Cf-Connecting-Ip") != "192.0.2.6" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	ask(p, "192.0.2.10", "X-Forwarded-For", strings.Repeat("192.0.2.1,", 200)+"203.0.113.5")
+	if len(got.For) != maxHops || got.For[0].String() != "203.0.113.5" || !got.Cut {
+		t.Errorf("many entries: %+v", got)
+	}
+	var many []string
+	for i := range 400 {
+		many = append(many, fmt.Sprintf("X-Visitor-%d", i), "2001:db8:1111:2222:3333:4444:5555:6666")
+	}
+	ask(p, "192.0.2.10", append(many, "X-Forwarded-For", "203.0.113.5")...)
+	if fmt.Sprint(got.For) != "[203.0.113.5]" || got.Own != nil {
+		t.Errorf("many headers: %+v", got)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header["X-Client-Ip"] = []string{"192.0.2.1", "192.0.2.2"} // which one is right?
+	r.Header["X-Empty"] = nil
+	if s := ReadSender(v.Peer, r.Header); len(s.Own) != 0 {
+		t.Errorf("a header that came twice: %+v", s)
 	}
 }
 

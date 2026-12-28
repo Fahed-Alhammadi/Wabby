@@ -33,6 +33,14 @@ func (m *Manager) repairRoutes() {
 		m.hub.publish("engine", nil)
 		return c.json(202, map[string]any{"startsWithoutWebsites": true})
 	})
+	m.route("DELETE", "/engine/start-without-websites", roleAdmin, "Engine", "Take back that the engine starts once without the websites", func(c *ctx) error {
+		if err := control.ForgetWithoutWebsites(m.controlDir()); err != nil {
+			return err
+		}
+		c.audit("engine.start", "engine", "", "", "The engine is no longer asked to start without the websites")
+		m.hub.publish("engine", nil)
+		return c.noContent()
+	})
 	m.route("POST", "/engine/start-websites", roleOperator, "Engine", "Send the active revision to an engine that was started without the websites", func(c *ctx) error {
 		if err := m.startWebsites(c.r.Context()); err != nil {
 			return err

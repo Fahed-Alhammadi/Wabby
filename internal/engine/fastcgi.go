@@ -378,11 +378,13 @@ const (
 	maxHeldBody = 1 << 30
 	// defaultUploadSpace is how much all requests together may store, unless the settings say otherwise.
 	defaultUploadSpace = 4 << 30
-	// youngUpload is the age up to which an upload is too new to be called slow.
-	youngUpload = 10 * time.Second
+	// slowUpload is how long an upload would need at its present speed to send again what it holds,
+	// before it counts as slow. One that fills the whole share of a visitor over a line of 10 Mbit/s
+	// stays below it.
+	slowUpload = 15 * time.Minute
 	// leastSpeed is counted on top of the measured speed, in bytes a second. It is about what every
-	// upload has to send anyway (see minUpload), so a phone that loses its connection for some seconds
-	// does not go before an attacker who sends just that.
+	// upload has to send anyway (see minUpload), so a small photo from a phone that loses its
+	// connection for some seconds is not called slow.
 	leastSpeed = minUpload / 60
 	// speedSlot is a third of the time over which the speed of an upload is measured.
 	speedSlot = 5 * time.Second
@@ -392,11 +394,12 @@ const (
 // with uploads. One visitor may use a quarter of it. A route with a higher limit lets a visitor
 // store more; that part does not count for the others.
 //
-// When it is full, the upload has to go that is the slowest for its size. Otherwise a few visitors
-// who hardly send anything could keep everybody else out. Speed and size count together, and nothing
-// else does: not who sent an upload, nor what the others hold, because an attacker with many addresses
-// chooses both. Whoever wants to hold the space against an upload that takes a minute has to send
-// about half of the whole space every minute, however it is divided.
+// When it is full, uploads that are slow for what they hold make room, the slowest first. Otherwise a
+// few visitors who hardly send anything could keep everybody else out. An upload that really moves is
+// never ended for a new one: with many honest visitors nobody would get to the end. The new one is
+// then refused. Only speed and size count, not who sent an upload, nor what the others hold,
+// because an attacker with many addresses chooses both. Whoever wants to hold the whole space has
+// to send about as much again every slowUpload.
 type uploadSpace struct {
 	now  func() time.Time
 	size atomic.Int64 // changed only under mu
@@ -493,42 +496,82 @@ func (s *uploadSpace) count(who string, v *uploader, n int64) {
 	}
 }
 
-// makeRoom ends the uploads that are the slowest for their size until n more bytes of u fit, or until
-// it is the turn of u itself. A small photo from a slow phone is not what fills the space, so it stays
-// longer than a large upload of the same speed.
+// makeRoom ends slow uploads until n more bytes of u fit. It chooses first: nobody is ended when that
+// would not be enough, nor when it is the turn of u itself.
 func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
-	type candidate struct {
-		f     *heldFile
-		young bool
-		rate  float64 // speed for every byte that it holds
-	}
-	var slow []candidate
+	var slow []slowOne
 	now := s.now()
 	for _, v := range s.by {
 		for f := range v.files {
-			slow = append(slow, candidate{f, now.Sub(f.since) < youngUpload, (f.speed(now) + leastSpeed) / float64(f.n)})
+			// Of a visitor above the share only the share counts, so each upload counts for its part of it.
+			holds := float64(f.n) / float64(v.n) * float64(s.counted(v.n))
+			if again := holds / (f.speed(now) + leastSpeed); again > slowUpload.Seconds() {
+				slow = append(slow, slowOne{f, again})
+			}
 		}
 	}
-	slices.SortFunc(slow, func(a, b candidate) int {
-		if a.young != b.young {
-			if a.young {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(cmp.Compare(a.rate, b.rate), cmp.Compare(b.f.n, a.f.n))
+	slices.SortFunc(slow, func(a, b slowOne) int {
+		return cmp.Or(cmp.Compare(b.again, a.again), cmp.Compare(b.f.n, a.f.n))
 	})
-	// A little more than needed, so that thousands of tiny uploads are not sorted again for every write.
-	spare, before := min(s.size.Load()/256, 16<<20), s.used
+	had := int64(0)
+	if v := s.by[u.who]; v != nil {
+		had = v.n
+	}
+	// left is what a visitor would still have, and free what the shared room would get back.
+	left := map[string]int64{}
+	free, need := int64(0), int64(0)
+	end := func(f *heldFile, back bool) {
+		was, ok := left[f.who]
+		if !ok {
+			was = s.by[f.who].n
+		}
+		is := was - f.n
+		if back {
+			is = was + f.n
+		}
+		left[f.who] = is
+		free += s.counted(was) - s.counted(is)
+		if f.who == u.who {
+			had = is
+		}
+		need = s.used + s.counted(had+n) - s.counted(had) - s.size.Load()
+	}
+	// A little more than needed, so that thousands of small uploads are not sorted again for every write.
+	spare := min(s.size.Load()/256, 16<<20)
+	enough := func() bool { return free >= need+spare }
+	need = s.used + s.counted(had+n) - s.counted(had) - s.size.Load()
+	var chosen []*heldFile
 	for _, c := range slow {
-		if c.f == u || s.fits(u.who, n) && (c.young || before-s.used >= spare) {
+		if c.f == u || enough() {
 			break
 		}
-		s.drop(c.f)
-		c.f.ended = true
-		ended = append(ended, c.f)
+		end(c.f, false)
+		chosen = append(chosen, c.f)
+	}
+	if free < need {
+		return nil
+	}
+	// Not one more than that takes: ending an upload of somebody above the share may give nothing back.
+	goal := min(free, need+spare)
+	for i := len(chosen) - 1; i >= 0; i-- {
+		f := chosen[i]
+		if end(f, true); free >= max(goal, need) {
+			continue
+		}
+		end(f, false)
+		ended = append(ended, f)
+	}
+	for _, f := range ended {
+		s.drop(f)
+		f.ended = true
 	}
 	return ended
+}
+
+// slowOne is an upload that may have to go, with the seconds it would need to send again what it holds.
+type slowOne struct {
+	f     *heldFile
+	again float64
 }
 
 // drop gives the space of an upload back.

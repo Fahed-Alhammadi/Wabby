@@ -123,7 +123,7 @@ func TestAddressClosesAfterTheSignIn(t *testing.T) {
 	v.login()
 	r.atAddress(404)
 	r.wantMode(door.ModeClosed)
-	if a := r.state(); a.ConfirmedHost != "console.test" {
+	if a := r.state(); a.Host() != "console.test" {
 		t.Errorf("confirmed: %+v", a)
 	}
 	select {
@@ -196,7 +196,7 @@ func TestWhatDoesNotCloseTheAddress(t *testing.T) {
 	r.withConsoleSite()
 	stays := func(why string) {
 		t.Helper()
-		if a := r.state(); a.Mode != door.ModeSetup || a.ConfirmedHost != "" {
+		if a := r.state(); a.Mode != door.ModeSetup || a.Host() != "" {
 			t.Fatalf("%s: %+v", why, a)
 		}
 	}
@@ -410,7 +410,7 @@ func TestAddressOpensAgain(t *testing.T) {
 	r.wantMode(door.ModeSetup)
 
 	// Also when the console stopped before it could look, and when nothing says which name it was.
-	for _, a := range []door.Access{{Mode: door.ModeClosed, ConfirmedHost: "gone.test"}, {Mode: door.ModeClosed}} {
+	for _, a := range []door.Access{{Mode: door.ModeClosed, Names: []door.ProvenName{{Host: "gone.test"}}}, {Mode: door.ModeClosed}} {
 		r.stopConsole()
 		if err := door.WriteAccess(r.accessFile(), a); err != nil {
 			t.Fatal(err)
@@ -434,7 +434,7 @@ func TestAddressOfAnExistingInstallStaysClosed(t *testing.T) {
 	id := r.withConsoleSite()
 	r.visit(consoleName).login()
 	r.wantMode(door.ModeOff)
-	if a := r.state(); a.ConfirmedHost != "console.test" {
+	if a := r.state(); a.Host() != "console.test" {
 		t.Errorf("confirmed: %+v", a)
 	}
 	r.call("DELETE", "/sites/"+id, nil, nil)

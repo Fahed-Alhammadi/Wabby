@@ -121,6 +121,9 @@ func (m *Manager) activeCertificates(ctx context.Context) ([]config.Certificate,
 	if err != nil {
 		return nil, err
 	}
+	m.accessMu.Lock()
+	a := m.access
+	m.accessMu.Unlock()
 	out := []config.Certificate{}
 	for _, c := range certs {
 		if c.certPEM == "" || c.keySecret == "" {
@@ -131,7 +134,7 @@ func (m *Manager) activeCertificates(ctx context.Context) ([]config.Certificate,
 			m.log.Warn("certificate key cannot be read", "certificate", c.Name)
 			continue
 		}
-		out = append(out, config.Certificate{ID: c.ID, Domains: c.Domains, CertPEM: c.certPEM, KeyPEM: key})
+		out = append(out, config.Certificate{ID: c.ID, Domains: c.Domains, CertPEM: c.certPEM, KeyPEM: key, YieldsAt: yieldsAt(a, c)})
 	}
 	return out, nil
 }
@@ -817,6 +820,9 @@ func (m *Manager) certRoutes() {
 		if _, err := tls.X509KeyPair([]byte(in.CertPEM), []byte(in.KeyPEM)); err != nil {
 			return errInvalid([]fieldError{{"keyPem", "The private key does not belong to this certificate, or it is protected by a password."}}, "The key does not match.")
 		}
+		if err := c.keepsConsoleCert(certDomains(leaf)); err != nil {
+			return err
+		}
 		if strings.TrimSpace(in.Name) == "" {
 			in.Name = leaf.Subject.CommonName
 			if in.Name == "" && len(leaf.DNSNames) > 0 {
@@ -861,6 +867,9 @@ func (m *Manager) certRoutes() {
 		checkKeyType(&in.KeyType, &f)
 		if len(f) > 0 {
 			return errInvalid(f, "Check the marked fields.")
+		}
+		if err := c.keepsConsoleCert(domains); err != nil {
+			return err
 		}
 		if strings.TrimSpace(in.Name) == "" {
 			in.Name = domains[0]
@@ -916,6 +925,11 @@ func (m *Manager) certRoutes() {
 		if cert.Source == "imported" {
 			in.AutoRenew = false
 		}
+		if cert.AutoRenew && !in.AutoRenew { // later nobody could open the console any more
+			if err := c.keepsConsoleCert(cert.Domains); err != nil {
+				return err
+			}
+		}
 		if _, err := m.db.ExecContext(c.r.Context(), "UPDATE certificates SET name = ?, auto_renew = ?, updated_at = ? WHERE id = ?",
 			cutText(in.Name, 100), in.AutoRenew, now(), cert.ID); err != nil {
 			return err
@@ -932,6 +946,9 @@ func (m *Manager) certRoutes() {
 		}
 		if cert.SiteID != "" {
 			return errConflict("This certificate is managed for a site with automatic certificates. Change the site's certificate setting first, then publish.")
+		}
+		if err := c.keepsConsoleCert(cert.Domains); err != nil {
+			return err
 		}
 		if _, err := m.db.ExecContext(rctx, "DELETE FROM certificates WHERE id = ?", cert.ID); err != nil {
 			return err

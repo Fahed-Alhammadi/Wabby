@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,8 @@ type certEntry struct {
 	id   string
 	cert *tls.Certificate
 	leaf *x509.Certificate
+	// yieldsAt are names that this certificate leaves to any other valid one.
+	yieldsAt []string
 }
 
 // certIndex maps server names to certificates. It is immutable once built.
@@ -58,7 +61,7 @@ func buildCertIndex(certs []config.Certificate) (*certIndex, error) {
 			return nil, fmt.Errorf("certificate %s: %v", c.ID, err)
 		}
 		pair.Leaf = leaf
-		e := &certEntry{id: c.ID, cert: &pair, leaf: leaf}
+		e := &certEntry{id: c.ID, cert: &pair, leaf: leaf, yieldsAt: c.YieldsAt}
 		idx.all = append(idx.all, e)
 		for _, name := range leaf.DNSNames {
 			name = strings.ToLower(name)
@@ -80,14 +83,26 @@ func (s *certStore) set(idx *certIndex) { s.idx.Store(idx) }
 func (s *certStore) lookup(name string) *certEntry {
 	idx := s.idx.Load()
 	now := time.Now()
-	best := pickCert(idx.exact[name], now)
+	exact, wildcard := idx.exact[name], []*certEntry(nil)
+	if i := strings.IndexByte(name, '.'); i > 0 {
+		wildcard = idx.wildcard[name[i+1:]]
+	}
+	yields := func(e *certEntry) bool { return slices.Contains(e.yieldsAt, name) }
+	if slices.ContainsFunc(exact, yields) || slices.ContainsFunc(wildcard, yields) {
+		if e := lookupIn(slices.DeleteFunc(slices.Clone(exact), yields), slices.DeleteFunc(slices.Clone(wildcard), yields), now); e != nil && certValid(e, now) {
+			return e
+		}
+	}
+	return lookupIn(exact, wildcard, now)
+}
+
+func lookupIn(exact, wildcard []*certEntry, now time.Time) *certEntry {
+	best := pickCert(exact, now)
 	if best != nil && certValid(best, now) {
 		return best
 	}
-	if i := strings.IndexByte(name, '.'); i > 0 {
-		if w := pickCert(idx.wildcard[name[i+1:]], now); w != nil && (best == nil || certValid(w, now)) {
-			return w
-		}
+	if w := pickCert(wildcard, now); w != nil && (best == nil || certValid(w, now)) {
+		return w
 	}
 	return best
 }

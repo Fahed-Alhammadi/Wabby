@@ -66,7 +66,7 @@ func main() {
 		// Started by `wabby` in place of an engine that keeps failing. It opens no database and
 		// reads no secrets, and must stay before anything that does.
 		run := filepath.Dir(*sock)
-		h := door.NewRescue(filepath.Join(*dataDir, door.AccessName), filepath.Join(run, door.WindowName), filepath.Join(run, "console.sock"), log)
+		h := door.NewRescue(filepath.Join(*dataDir, door.AccessName), filepath.Join(env("WABBY_ENGINE_STATE", "/data/engine"), "iprules.json"), filepath.Join(run, door.WindowName), filepath.Join(run, "console.sock"), log)
 		// The next try of the engine is at most 30 seconds away, and `wabby` ends this program
 		// before it. Should nobody do that, it leaves by itself: the engine must get its port back.
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

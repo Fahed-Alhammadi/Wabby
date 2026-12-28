@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -244,6 +245,9 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode, Expires: s.ExpiresAt})
+	if !mfaPending {
+		m.rememberBrowser(w, r, u)
+	}
 	return s, nil
 }
 
@@ -513,6 +517,9 @@ func (m *Manager) hState(c *ctx) error {
 	return c.ok(out)
 }
 
+// addressKey names what counts the wrong tries of one address.
+func (c *ctx) addressKey() string { return "ip:" + cmp.Or(signInNetwork(c.ip), c.ip) }
+
 func (m *Manager) hLogin(c *ctx) error {
 	var in struct{ Username, Password string }
 	if err := c.bind(&in); err != nil {
@@ -532,9 +539,14 @@ func (m *Manager) hLogin(c *ctx) error {
 	if len(name) > 64 { // no account has such a name, and it would stay in memory
 		name = sha256hex(name)
 	}
-	ipKey, userKey, nameKey := "ip:"+c.ip, "user:"+name+"|"+c.ip, "name:"+name
+	ipKey, userKey, nameKey := c.addressKey(), "user:"+name+"|"+c.addressKey(), "name:"+name
 	window, lock := 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute
 	tries := []loginTry{{key: ipKey, max: st.LoginMaxFailures * 4}, {key: userKey, max: st.LoginMaxFailures}, {key: nameKey, max: st.LoginMaxFailures * 20}}
+	// A browser that signed in to this account before counts for itself.
+	if id, known := m.knownBrowser(rctx, c.r); known != nil && strings.EqualFold(known.Username, in.Username) {
+		userKey = id
+		tries = []loginTry{{key: userKey, max: st.LoginMaxFailures}}
+	}
 	if d := m.limiter.takeAll(tries, window, lock); d > 0 {
 		c.w.Header().Set("Retry-After", fmt.Sprint(int(d.Seconds())+1))
 		return &apiError{Status: 429, Code: "locked", Message: fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(d.Minutes())+1)}
@@ -564,7 +576,7 @@ func (m *Manager) hLogin(c *ctx) error {
 	if u.TOTPEnabled {
 		return c.ok(map[string]any{"mfaRequired": true})
 	}
-	m.loginDone(rctx, c.r, u, c.ip, "password")
+	m.loginDone(rctx, c.r, s, u, c.ip, "password")
 	return c.ok(map[string]any{"user": u, "csrf": s.CSRF})
 }
 
@@ -581,6 +593,9 @@ func (m *Manager) hMFA(c *ctx) error {
 	}
 	rctx := c.r.Context()
 	key := "mfa:" + c.user.ID
+	if id, known := m.knownBrowser(rctx, c.r); known != nil && known.ID == c.user.ID {
+		key += "|" + id // somebody else who has the password cannot lock this one
+	}
 	if d := m.limiter.takeAll([]loginTry{{key, 5}}, 10*time.Minute, 15*time.Minute); d > 0 {
 		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong codes. Try again later."}
 	}
@@ -611,7 +626,7 @@ func (m *Manager) hMFA(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	m.loginDone(rctx, c.r, c.user, c.ip, how)
+	m.loginDone(rctx, c.r, s, c.user, c.ip, how)
 	return c.ok(map[string]any{"user": c.user, "csrf": s.CSRF})
 }
 
@@ -754,9 +769,12 @@ func (m *Manager) hPassword(c *ctx) error {
 		return err
 	}
 	rctx := c.r.Context()
-	if _, err := m.db.ExecContext(rctx, "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", m.hashPassword(in.New), now(), c.user.ID); err != nil {
+	hash := m.hashPassword(in.New)
+	if _, err := m.db.ExecContext(rctx, "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", hash, now(), c.user.ID); err != nil {
 		return err
 	}
+	c.user.passwordHash = hash
+	m.rememberBrowser(c.w, c.r, c.user)
 	// Every other session ends: whoever knew the old password is signed out.
 	m.db.ExecContext(rctx, "DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?", c.user.ID, c.sess.IDHash)
 	c.audit("user.password", "user", c.user.ID, c.user.Username, "Password changed")
@@ -826,6 +844,8 @@ func (m *Manager) hTOTPEnable(c *ctx) error {
 		mustJSON(hashes), now(), c.user.ID); err != nil {
 		return err
 	}
+	c.user.TOTPEnabled = true
+	m.rememberBrowser(c.w, c.r, c.user)
 	c.audit("user.totp", "user", c.user.ID, c.user.Username, "Two-factor sign-in turned on")
 	return c.ok(map[string]any{"recoveryCodes": codes})
 }
@@ -848,6 +868,8 @@ func (m *Manager) hTOTPDisable(c *ctx) error {
 		now(), c.user.ID); err != nil {
 		return err
 	}
+	c.user.TOTPEnabled = false
+	m.rememberBrowser(c.w, c.r, c.user)
 	c.audit("user.totp", "user", c.user.ID, c.user.Username, "Two-factor sign-in turned off")
 	return c.noContent()
 }

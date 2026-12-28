@@ -21,6 +21,7 @@ func (m *Manager) buildRoutes() {
 	m.signInAppRoutes()
 	m.notifyRoutes()
 	m.settingsRoutes()
+	m.accessRoutes()
 	m.miscRoutes()
 	m.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeAPIError(w, errMissing) })
 }

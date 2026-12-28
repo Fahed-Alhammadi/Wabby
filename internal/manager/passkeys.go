@@ -171,6 +171,14 @@ func (m *Manager) anyPasskey(ctx context.Context) bool {
 
 // ---- sign-in ----
 
+// passkeyTries names what counts wrong passkeys: the address, or a browser that signed in before.
+func (c *ctx) passkeyTries() string {
+	if id, known := c.m.knownBrowser(c.r.Context(), c.r); known != nil {
+		return "passkeys of " + id
+	}
+	return c.addressKey()
+}
+
 func (m *Manager) hPasskeyLoginBegin(c *ctx) error {
 	if !sameOrigin(c.r, m.isHTTPS(c.r)) {
 		return errForbidden("The request came from another website and was refused.")
@@ -178,7 +186,7 @@ func (m *Manager) hPasskeyLoginBegin(c *ctx) error {
 	if p := m.setupProblem.Load(); p != nil {
 		return errUnavailable("%s", *p)
 	}
-	if d := m.limiter.blocked("ip:" + c.ip); d > 0 {
+	if d := m.limiter.blocked(c.passkeyTries()); d > 0 {
 		return &apiError{Status: 429, Code: "locked", Message: "Too many failed attempts. Try again later."}
 	}
 	w, rpID, ae := m.passkeyRP(c.r)
@@ -207,8 +215,8 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 	}
 	rctx := c.r.Context()
 	st := m.settings(rctx)
-	ipKey := "ip:" + c.ip
-	if d := m.limiter.blocked(ipKey); d > 0 {
+	triesKey := c.passkeyTries()
+	if d := m.limiter.blocked(triesKey); d > 0 {
 		return &apiError{Status: 429, Code: "locked", Message: "Too many failed attempts. Try again later."}
 	}
 	w, rpID, ae := m.passkeyRP(c.r)
@@ -220,7 +228,7 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 		return &apiError{Status: 401, Code: "expired", Message: "That took too long. Try again."}
 	}
 	denied := func(who, why string) error {
-		m.limiter.fail(ipKey, st.LoginMaxFailures*4, 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute)
+		m.limiter.fail(triesKey, st.LoginMaxFailures*4, 10*time.Minute, time.Duration(st.LockoutMinutes)*time.Minute)
 		m.auditRaw(rctx, who, "", c.ip, "auth.login", "user", "", who, "denied", why)
 		return &apiError{Status: 401, Code: "bad_credentials", Message: "This passkey is not known here. Sign in with your password."}
 	}
@@ -271,7 +279,7 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	m.loginDone(rctx, c.r, u, c.ip, "passkey")
+	m.loginDone(rctx, c.r, s, u, c.ip, "passkey")
 	return c.ok(map[string]any{"user": u, "csrf": s.CSRF})
 }
 

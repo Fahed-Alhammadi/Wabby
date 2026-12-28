@@ -58,21 +58,26 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer e.finish(rec, r, info, start)
 
-	if r.Method == http.MethodConnect || r.URL.Path == "" || r.RequestURI == "*" {
+	unusual := r.Method == http.MethodConnect || r.URL.Path == "" || r.RequestURI == "*"
+	host, err := parseHost(r.Host)
+	if c := dropped(r); c != nil {
+		info.Host = host
+		if unusual || !e.windowOpen() || !e.atAddress(rt, r, info) {
+			e.connDropped(peerAddr(r.RemoteAddr))
+			info.Shield, info.closed = "ip", true
+			panic(http.ErrAbortHandler) // closes the connection without an answer
+		}
+		c.answer.Store(true)
+	}
+	if unusual {
 		plainError(rec, r, http.StatusBadRequest, "")
 		return
 	}
-	host, err := parseHost(r.Host)
 	if err != nil {
 		plainError(rec, r, http.StatusBadRequest, "Malformed Host header")
 		return
 	}
 	info.Host = host
-	if wasDropped(r) && !(e.windowOpen() && e.atAddress(rt, r, info)) {
-		e.connDropped(peerAddr(r.RemoteAddr))
-		info.Shield, info.closed = "ip", true
-		panic(http.ErrAbortHandler) // closes the connection without an answer
-	}
 
 	// ACME HTTP-01 answers come before any redirect or site lookup, for the exact host and token.
 	if r.TLS == nil && strings.HasPrefix(r.URL.Path, acmeChallengePrefix) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {

@@ -238,7 +238,7 @@ export type EngineStatus = {
   listeners: { name: string; address: string; error?: string }[]
   certificates: { id: string; domains: string[]; notAfter: string; issuer: string }[]
   upstreams: UpstreamStatus[]; activeConns: number; inFlight: number; goroutines: number; memoryBytes: number; cpuSeconds: number
-  droppedLogs: number; activeBans: number; geoipLoaded: boolean; http3: boolean; siteRoots: string[]; lastGoodSaved: boolean
+  droppedLogs: number; activeBans: number; geoipLoaded: boolean; http3: boolean; siteRoots: string[]; lastGoodSaved: boolean; withoutWebsites: boolean
 }
 export type Summary = {
   requests: number; bytesIn: number; bytesOut: number; status: Record<string, number>; errorRate: number

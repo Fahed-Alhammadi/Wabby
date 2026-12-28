@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -380,4 +383,160 @@ func TestAnswerLimits(t *testing.T) {
 	if got := limit(newSignInHandler("x").consoleHandler); got != 5*time.Minute {
 		t.Errorf("the sign-in page may take %v", got)
 	}
+}
+
+// A website that leads back to this engine and sends an IP address as Host does not show the
+// console at its own name.
+func TestConsoleAtTheAddressIsNotForWebsites(t *testing.T) {
+	te := newTestEngine(t)
+	echoConsole(t, te)
+	var sites []config.Site
+	for _, policy := range []string{"upstream", "preserve"} {
+		s := site(policy, []string{policy + ".test"}, proxyRoute("r", "/", "self"))
+		s.Routes[0].Action.Proxy.HostPolicy = policy
+		sites = append(sites, s)
+	}
+	te.apply(snapshot("r1", sites, pool("self", "http://"+te.Addr("http"))))
+	check := func(when string) {
+		t.Helper()
+		for host, want := range map[string]int{"upstream.test": 404, "preserve.test": 508} {
+			if resp, body := te.get("http://" + host + "/"); resp.StatusCode != want || strings.Contains(body, "CONSOLE") {
+				t.Errorf("%s, %s: %d %q, want %d", when, host, resp.StatusCode, body, want)
+			}
+		}
+	}
+	te.access(false, true)
+	check("closed")
+	te.access(true, false)
+	te.asks("192.168.1.20", "CONSOLE")
+	check("open")
+	te.access(false, true)
+	te.openWindow()
+	te.asks("192.168.1.20", "CONSOLE")
+	check("window")
+}
+
+// An address with a drop rule gets nothing but the console while the window is open, also for
+// requests that net/http or the first checks would answer.
+func TestDroppedAddressGetsNoAnswerInTheWindow(t *testing.T) {
+	te := newTestEngine(t)
+	echoConsole(t, te)
+	te.apply(snapshot("r1", []config.Site{fixed("a", "A", "a.test")}))
+	raw := func(requests ...string) string {
+		t.Helper()
+		c, err := net.Dial("tcp", te.Addr("http"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, strings.Join(requests, ""))
+		b, err := io.ReadAll(c)
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Errorf("%q: the connection stays open", requests)
+		}
+		return string(b)
+	}
+	const page = "GET / HTTP/1.1\r\nHost: 192.168.1.20\r\n\r\n"
+	odd := map[string]string{ // and what everybody else gets
+		"CONNECT a.test:443 HTTP/1.1\r\nHost: a.test:443\r\nConnection: close\r\n\r\n":           "400",
+		"CONNECT 192.168.1.20:80 HTTP/1.1\r\nHost: 192.168.1.20:80\r\nConnection: close\r\n\r\n": "400",
+		"GET / HTTP/1.1\r\nHost: a..test\r\nConnection: close\r\n\r\n":                           "400",
+		"OPTIONS * HTTP/1.1\r\nHost: 192.168.1.20\r\nConnection: close\r\n\r\n":                  "200",
+		"OPTIONS * HTTP/1.1\r\nHost: a.test\r\nConnection: close\r\n\r\n":                        "200",
+		"GET * HTTP/1.1\r\nHost: 192.168.1.20\r\nConnection: close\r\n\r\n":                      "400",
+		"garbage\r\n\r\n": "400",
+		"GET / HTTP/1.1\r\nHost: 192.168.1.20\r\nHost: a.test\r\n\r\n": "400",
+	}
+	for req, want := range odd {
+		if got := raw(req); !strings.HasPrefix(got, "HTTP/1.1 "+want+" ") {
+			t.Errorf("without a rule, %q: %q, want %s", req, got, want)
+		}
+	}
+	te.openWindow()
+	if err := te.SetIPRules([]config.IPRule{{ID: "d", CIDR: "127.0.0.0/8", Action: "deny", Drop: true}}); err != nil {
+		t.Fatal(err)
+	}
+	for req := range odd {
+		if got := raw(req); got != "" {
+			t.Errorf("%q got an answer in spite of the drop rule: %q", req, got)
+		}
+		// Nor after a request for the console on the same connection, which gets its own.
+		if got := raw(page, page, req); strings.Count(got, "HTTP/1.1 ") != 2 || strings.Count(got, "CONSOLE") != 2 {
+			t.Errorf("%q after two requests for the console: %q", req, got)
+		}
+	}
+}
+
+// While the engine is away, the rescue refuses the same addresses as the engine by the typed rules
+// for every website.
+func TestRescueFollowsTheSameRules(t *testing.T) {
+	dir := t.TempDir()
+	access, file := filepath.Join(dir, door.AccessName), filepath.Join(dir, "iprules.json")
+	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rnd := rand.New(rand.NewPCG(1, 2))
+	addr := func() netip.Addr {
+		if rnd.IntN(3) == 0 {
+			a := netip.MustParseAddr("2001:db8::").As16()
+			a[7], a[15] = byte(rnd.IntN(2)), byte(rnd.IntN(2))
+			return netip.AddrFrom16(a)
+		}
+		return netip.AddrFrom4([4]byte{198, 51, byte(rnd.IntN(2)), byte(rnd.IntN(2))})
+	}
+	denied := 0
+	for range 200 {
+		var rules []config.IPRule
+		for i := range rnd.IntN(6) {
+			ip := addr()
+			p, _ := ip.Prefix(ip.BitLen() - []int{0, 1, 2, 8, 64, 128}[rnd.IntN(4)])
+			r := config.IPRule{ID: fmt.Sprint(i), CIDR: p.String(), Action: []string{"allow", "deny"}[rnd.IntN(2)]}
+			switch rnd.IntN(8) {
+			case 0:
+				r.SiteID = "a"
+			case 1:
+				r.ProfileID = "p"
+			case 2:
+				past := time.Now().Add(-time.Minute)
+				r.ExpiresAt = &past
+			case 3:
+				r.CIDR, r.ListID = "", "list"
+			case 4:
+				r.Drop = r.Action == "deny"
+			}
+			rules = append(rules, r)
+		}
+		store := newIPRuleStore(nil)
+		if err := store.set(rules); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSONAtomic(file, rules); err != nil {
+			t.Fatal(err)
+		}
+		h := door.NewRescue(access, file, filepath.Join(dir, "window"), filepath.Join(dir, "none.sock"), slog.New(slog.DiscardHandler))
+		for range 10 {
+			ip := addr()
+			r := httptest.NewRequest("GET", "http://192.168.1.20/", nil)
+			r.RemoteAddr = netip.AddrPortFrom(ip, 4000).String()
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			want := http.StatusBadGateway // let through, but there is no console here
+			if v, _ := store.verdict(ip, "", ""); v == "deny" {
+				want = http.StatusServiceUnavailable
+				denied++
+			}
+			if w.Code != want {
+				t.Fatalf("%s with %s: %d, want %d", ip, mustJSON(rules), w.Code, want)
+			}
+		}
+	}
+	if denied < 100 {
+		t.Errorf("only %d of the addresses were denied", denied)
+	}
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

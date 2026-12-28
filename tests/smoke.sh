@@ -168,6 +168,11 @@ inside mv /data/console/access.kept /data/console/access.json # back to a new in
 wait_for 60 answers 127.0.0.1 200
 wait_for 45 answers smoke.localhost 503 # a website's name never leads to the console
 wait_for 45 signed_in
+# An address that an IP rule blocks for every website is blocked here too.
+inside sh -c 'cd /data/engine; [ ! -e iprules.json ] || mv iprules.json iprules.kept; echo "[{\"cidr\":\"0.0.0.0/0\",\"action\":\"deny\"}]" > iprules.json'
+wait_for 60 answers 127.0.0.1 503
+inside sh -c 'cd /data/engine; rm iprules.json; [ ! -e iprules.kept ] || mv iprules.kept iprules.json'
+wait_for 60 answers 127.0.0.1 200
 # A frozen console with a request waiting for it must not keep the port from the engine.
 inside kill -STOP "$console_pid"
 wait_for 60 rescue
@@ -183,11 +188,100 @@ wait_for 30 answers 127.0.0.1 200 # now through the engine again
 wait "$waiting" || true
 wait_for 30 inside wabby healthcheck
 
+step "A saved configuration that stops the engine: start without the websites, then an earlier revision"
+good="$(api GET /config/status | sed -n 's/.*"active":{"id":\([0-9]*\),.*/\1/p')"
+[ -n "$good" ] || fail "cannot read the active revision"
+api POST /config/publish '{"comment":"the last one"}' >/dev/null
+# Nothing can read a file of this size into memory, so the engine really crashes over its saved configuration.
+inside sh -c 'truncate -s 4611686018427387904 /dev/shm/huge && ln -sf /dev/shm/huge /data/engine/snapshot.json'
+inside kill -KILL "$(child wabby-engine)"
+wait_for 60 rescue
+api80() { # api80 <method> <path>: on port 80 alone, with a sign-in of its own
+    curl -fsS -m 10 -b "$WORK/jar80" -X "$1" -H 'Content-Type: application/json' -H "Origin: http://127.0.0.1:$HTTP" \
+        -H "X-CSRF-Token: $(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$(curl -fsS -m 5 -b "$WORK/jar80" "http://127.0.0.1:$HTTP/api/v1/auth/me")")" \
+        -d '{}' "http://127.0.0.1:$HTTP/api/v1$2"
+}
+wait_for 45 signed_in
+ask_without() { api80 POST /engine/start-without-websites; } # again while the rescue makes room for a try of the engine
+wait_for 45 ask_without
+off() { grep -q '"withoutWebsites":true' <<<"$(curl -fsS -m 5 -b "$WORK/jar80" "http://127.0.0.1:$HTTP/api/v1/engine/status")"; }
+wait_for 60 off
+sleep 8 # the console looks at the engine every 3 seconds, and must not send what stopped it
+off || fail "the console sent the configuration by itself"
+[ "$(port80 smoke.localhost /)" = 404 ] || fail "a website answers although the engine runs without them"
+api80 POST "/config/revisions/$good/rollback" >/dev/null || fail "going back to an earlier revision failed"
+wait_for 10 served
+wait_for 30 https_ok
+inside sh -c 'rm /dev/shm/huge; test ! -L /data/engine/snapshot.json' || fail "the engine did not save the earlier revision"
+inside kill -KILL "$(child wabby-engine)" # an ordinary crash: the websites come back by themselves
+wait_for 60 served
+
 step "Websites are served again after the container restarts"
 docker restart "$NAME" >/dev/null
 wait_for 30 served
 wait_for 60 healthy "$NAME"
 wait_for 20 answers 127.0.0.1 200 # nobody has signed in at a name of the console yet
+
+step "The first sign-in at the console's own name closes the IP address"
+api POST /sites '{"data":{"name":"Console","enabled":true,"type":"console","domains":["console.localhost"],"tls":{"enabled":true,"redirectHttp":true,"hsts":null},"certMode":"internal","accessLog":true,"routes":[{"match":{"path":"/","pathType":"prefix"},"action":{"type":"console","console":{}}}]}}' >"$WORK/site"
+site="$(sed -n 's/^{"kind":"[^"]*","id":"\([^"]*\)".*/\1/p' "$WORK/site")"
+[ -n "$site" ] || fail "the website for the console was not created"
+api POST /config/publish '{}' >/dev/null
+named_in() {
+    curl -fsSk -m 5 -o /dev/null --resolve "console.localhost:$HTTPS:127.0.0.1" -H 'Content-Type: application/json' -H "Origin: https://console.localhost:$HTTPS" \
+        -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "https://console.localhost:$HTTPS/api/v1/auth/login"
+}
+answers 127.0.0.1 200 || fail "the IP address closed before anybody signed in at the name"
+wait_for 30 named_in
+wait_for 10 answers 127.0.0.1 404
+if grep -qi console "$WORK/port80"; then fail "the closed IP address tells of the console: $(cat "$WORK/port80")"; fi
+to="$(curl -s -m 5 -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: console.localhost' "http://127.0.0.1:$HTTP/login")"
+[ "$to" = "308 https://console.localhost/login" ] || fail "http at the console's name does not lead to https: $to"
+docker exec "$NAME" wabby console open >/dev/null
+wait_for 10 signed_in
+docker exec "$NAME" wabby console close >/dev/null
+wait_for 10 answers 127.0.0.1 404 # the way back in changed nothing
+api PUT /console-access '{"keepOpen":true}' >/dev/null
+wait_for 10 answers 127.0.0.1 200
+docker restart "$NAME" >/dev/null
+wait_for 60 healthy "$NAME"
+wait_for 20 answers 127.0.0.1 200
+api PUT /console-access '{"keepOpen":false}' >/dev/null
+wait_for 10 answers 127.0.0.1 404
+docker restart "$NAME" >/dev/null
+wait_for 60 healthy "$NAME"
+answers 127.0.0.1 404 || fail "the IP address is open again after a restart"
+api DELETE "/sites/$site" >/dev/null
+grep -q 'console.localhost' <<<"$(api GET /config/warnings)" || fail "no warning that the console loses its name"
+api POST /config/publish '{}' >/dev/null
+wait_for 10 answers 127.0.0.1 200 # nobody is locked out
+
+step "Only trusted networks can open the console"
+# Docker shows the gateway of its network instead of this script's address, so nothing can be saved from here.
+said="$(curl -s -m 5 -b "$WORK/jar" -X PUT -H 'Content-Type: application/json' -H "Origin: $BASE" -H "X-CSRF-Token: $CSRF" \
+    -d '{"networks":["0.0.0.0/1","128.0.0.0/1"]}' "$BASE/api/v1/console-access")"
+grep -q 'gateway' <<<"$said" || fail "a list of networks was not refused although the address is hidden: $said"
+subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "${PROJECT}_default")"
+inside sh -c "echo '{\"mode\":\"setup\",\"networks\":[\"$subnet\"]}' > /data/console/access.json"
+docker restart "$NAME" >/dev/null
+wait_for 60 healthy "$NAME" # the health check is not subject to the list
+wait_for 20 answers 127.0.0.1 200
+for path in / /api/v1/system/state; do
+    [ "$(port80 127.0.0.1 "$path")" = 403 ] || fail "$path at the IP address is open to the gateway, which is in the list"
+    grep -q 'wabby console open' "$WORK/port80" || fail "the refusal does not say how to get in: $(cat "$WORK/port80")"
+    [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE$path")" = 403 ] || fail "$path on the console's own port is open to the gateway"
+done
+address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")"
+for port in 80 8090; do # another container has an address of its own in that network
+    said="$(docker run --rm --network "${PROJECT}_default" --entrypoint wget "$IMAGE" -q -T 5 -O - "http://$address:$port/api/v1/system/state" || true)"
+    grep -q '"version"' <<<"$said" || fail "a trusted network cannot open the console on port $port"
+done
+docker exec "$NAME" wabby console open >/dev/null
+wait_for 10 signed_in
+api PUT /console-access '{"networks":[]}' >/dev/null
+docker exec "$NAME" wabby console close >/dev/null
+sleep 2
+signed_in || fail "the console is not open to everyone again"
 
 step "Locked out in every way: wabby console open leads back to the sign-in page"
 inside sh -c 'echo "{\"mode\":\"off\"}" > /data/console/access.json' # an install that keeps the console away from port 80

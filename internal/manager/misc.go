@@ -156,6 +156,10 @@ func (m *Manager) hStream(c *ctx) error {
 		delete(m.hub.clients, ch)
 		m.hub.mu.Unlock()
 	}()
+	// The list of trusted networks may have changed since the check, before this page was counted.
+	if why := m.keptOut(c.ip); why != "" {
+		return &apiError{Status: 403, Code: "network", Message: why}
+	}
 	c.w.Header().Set("Content-Type", "text/event-stream")
 	c.w.Header().Set("Cache-Control", "no-store")
 	c.w.Header().Set("X-Accel-Buffering", "no")

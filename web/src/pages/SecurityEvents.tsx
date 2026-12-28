@@ -37,7 +37,7 @@ export function ruleName(id: string, own?: Map<string, string>): { name: string;
     const names = [...new Set(ids.map((x) => families[x.slice(0, 3)]).filter(Boolean))]
     return { name: names.join(', ') || (ids.length > 1 ? 'Firewall rules' : 'Firewall rule'), detail: ids.length > 1 ? `Rules ${ids.join(', ')}` : `Rule ${id}` }
   }
-  const words: Record<string, string> = { 'body-limit': 'Request body too large', concurrency: 'Too many requests at once', crowdsec: 'CrowdSec decision', drop: 'Dropped connections' }
+  const words: Record<string, string> = { 'body-limit': 'Request body too large', concurrency: 'Too many requests at once', crowdsec: 'CrowdSec decision', drop: 'Dropped connections', uploads: 'No room for uploads' }
   if (words[id]) return { name: words[id], detail: id }
   if (id.startsWith('scanner ')) return { name: `Scanner: ${id.slice(8)}`, detail: 'Bot rule' }
   if (/^[A-Z]{2}$/.test(id)) return { name: countryName(id), detail: 'Country rule' }

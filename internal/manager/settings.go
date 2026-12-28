@@ -29,6 +29,9 @@ type Settings struct {
 	UploadMaxMB      int    `json:"uploadMaxMB"`
 	PublicURL        string `json:"publicUrl"`
 	RequireTwoFactor string `json:"requireTwoFactor"` // off, admins, everyone
+	// RequireTwoFactorSeen is what a page was shown. The rule can also be changed at
+	// /console-access, and a page that was open meanwhile must not put the old one back.
+	RequireTwoFactorSeen string `json:"requireTwoFactorSeen,omitempty"`
 	// SignIn is for visitors at the sign-in page, not for the console.
 	SignIn struct {
 		RequireSecondFactor bool `json:"requireSecondFactor"`
@@ -319,6 +322,7 @@ func (m *Manager) settingsRoutes() {
 		s.Backup.PassphraseSet, s.Backup.Passphrase = s.Backup.Passphrase != "", ""
 		s.OIDC.ClientSecretSet, s.OIDC.ClientSecret = s.OIDC.ClientSecret != "", ""
 		s.Backup.Remote.hide()
+		s.RequireTwoFactorSeen = s.RequireTwoFactor
 		return c.ok(s)
 	})
 	m.route("PUT", "/settings", roleAdmin, "Settings", "Change console settings", func(c *ctx) error {
@@ -330,9 +334,14 @@ func (m *Manager) settingsRoutes() {
 			return err
 		}
 		in.SignIn = old.SignIn // these have a page of their own (PUT /signin-page)
+		// Not changed on that page.
+		if in.RequireTwoFactor == in.RequireTwoFactorSeen {
+			in.RequireTwoFactor = old.RequireTwoFactor
+		}
+		in.RequireTwoFactorSeen = ""
 		in.clamp()
-		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && c.user.passwordHash != "" && !c.user.TOTPEnabled {
-			return errInvalid([]fieldError{{"requireTwoFactor", "Set up two-factor sign-in on your own account first."}}, "Set up two-factor sign-in on your own account first.")
+		if ae := c.secondFactorProblem(in.RequireTwoFactor, old.RequireTwoFactor); ae != nil {
+			return ae
 		}
 		remote, ae := m.mergeRemote(in.Backup.Remote, old.Backup.Remote, true)
 		if ae != nil {

@@ -68,7 +68,7 @@ func (m *Manager) knownSignIn(ctx context.Context, userID, ip string) bool {
 
 // loginDone records a complete sign-in, however it was made, and reports one from an address
 // the account has not used lately. The first sign-in ever is not reported.
-func (m *Manager) loginDone(ctx context.Context, r *http.Request, u *User, ip, how string) {
+func (m *Manager) loginDone(ctx context.Context, r *http.Request, s *session, u *User, ip, how string) {
 	if address := signInNetwork(ip); address != "" {
 		if u.LastLoginAt != "" && m.settings(ctx).Alerts.NewSignIn && !m.knownSignIn(ctx, u.ID, ip) {
 			m.notify(ctx, "warning", "security", "New sign-in to the console as "+truncate(u.Username, 64),
@@ -80,4 +80,5 @@ func (m *Manager) loginDone(ctx context.Context, r *http.Request, u *User, ip, h
 	}
 	m.db.ExecContext(ctx, "UPDATE users SET last_login_at = ? WHERE id = ?", now(), u.ID)
 	m.auditRaw(ctx, u.Username, u.ID, ip, "auth.login", "user", u.ID, u.Username, "ok", "Signed in ("+how+")")
+	m.consoleReached(ctx, r, s, u, ip)
 }

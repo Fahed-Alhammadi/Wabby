@@ -58,7 +58,15 @@ type Manager struct {
 	masterKey []byte
 	engine    *control.Client
 	trusted   []netip.Prefix
-	access    door.Access // how the console is reached at the IP address (access.go)
+
+	// how the console is reached at the IP address (access.go)
+	accessMu      sync.Mutex
+	access        door.Access
+	accessDamaged bool // the file cannot be read, so it is not written either
+	accessTold    bool // what the engine was told last; guarded by syncMu
+	// who may open the console (networks.go)
+	networks atomic.Pointer[[]netip.Prefix]
+	window   *door.WindowReader
 
 	mux     *http.ServeMux
 	routes  []routeInfo
@@ -148,6 +156,7 @@ func New(opt Options) (*Manager, error) {
 	m := &Manager{openTarget: openBackupTarget, opt: opt, log: opt.Logger, db: db, insights: ins, masterKey: key,
 		engine: control.NewClient(opt.ControlSocket), hub: newHub(), limiter: newLoginLimiter(), visitorTries: newLoginLimiter(), lookup: lookupName,
 		hashGate: make(chan struct{}, 2), visitorGate: make(chan struct{}, 2), kickCh: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
+	m.window = door.NewWindowReader(filepath.Join(filepath.Dir(opt.ControlSocket), door.WindowName))
 	for _, c := range opt.TrustedProxies {
 		p, err := config.ParseCIDR(c)
 		if err != nil {

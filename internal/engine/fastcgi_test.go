@@ -354,6 +354,14 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 	for i := range 1024 {
 		tiny = append(tiny, upload{fmt.Sprintf("tiny%04d-", i), 1. / 16, float64(i) / 1e5, old, false})
 	}
+	decoys := []upload{{"honest", 6, 3.6, old, false}, {"a", 16, 4.5, old, false}, {"b", 16, 4.5, old, false}}
+	for i := range 26 {
+		decoys = append(decoys, upload{"decoy" + string(rune('a'+i)), 1, .006 + float64(i)/1e3, old, false})
+	}
+	waiting := []upload{{"x", 16, 9, old, true}, {"y", 16, 9, old, true}, {"z", 16, 9, old, true}}
+	for i := range 16 {
+		waiting = append(waiting, upload{"silent" + string(rune('a'+i)), 1, float64(i) / 1e3, old, false})
+	}
 	for what, c := range map[string]struct {
 		have  []upload
 		asks  string
@@ -361,7 +369,7 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 		err   error
 	}{
 		"the slowest": {[]upload{{"a", 16, 3, old, false}, {"b", 16, 0, old, false}, {"c", 16, 1, old, false}, {"d", 16, 2, old, false}}, "new", "b", nil},
-		"not the small one of a slow phone": {[]upload{{"phone", 2, 0, old, false}, {"a", 16, 4, old, false}, {"b", 16, 3, old, false}, {"c", 16, 5, old, false}, {"d", 14, 6, old, false}},
+		"not the small one of a slow phone": {[]upload{{"phone", 2, 0, old, false}, {"a", 16, .04, old, false}, {"b", 16, .03, old, false}, {"c", 16, .05, old, false}, {"d", 14, .06, old, false}},
 			"new", "b", nil},
 		"many slow ones cannot hide behind a large fast one": {hiding, "new", "slowa", nil},
 		"nor keep it from going on":                          {hiding, "honest", "slowa", nil},
@@ -371,7 +379,9 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 		"a new one comes last":                               {[]upload{{"a", 16, 1, old, false}, {"b", 16, 0, 9 * time.Second, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "a", nil},
 		"all that a visitor has beyond the share": {[]upload{{"x1", 30, 0, old, false}, {"x2", 30, 1, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
 			"new", "x1 x2", nil},
-		"a few more of the tiny ones": {tiny, "new", "tiny0000- tiny0001- tiny0002- tiny0003-", nil},
+		"many small ones do not put an honest one in their place": {decoys, "new", "decoya", nil},
+		"nor do those that wait for PHP protect silent ones":      {waiting, "new", "silenta", nil},
+		"a few more of the tiny ones":                             {tiny, "new", "tiny0000- tiny0001- tiny0002- tiny0003-", nil},
 	} {
 		s, _ := testSpace(1 << 40)
 		files := map[string]*heldFile{"new": s.file("new", 1<<40)}
@@ -405,7 +415,7 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 		if got := strings.Join(ended, " "); got != c.ended || err != c.err {
 			t.Errorf("%s: ended %q %v, want %q %v", what, got, err, c.ended, c.err)
 		}
-		if s.used > s.size {
+		if s.used > s.size.Load() {
 			t.Errorf("%s: %d used at the end", what, s.used)
 		}
 		s.resize(32 * mb) // a change of the setting meanwhile does not upset the counters
@@ -413,6 +423,75 @@ func TestTheSlowestUploadMakesRoom(t *testing.T) {
 			f.Close()
 		}
 		noUploadsLeft(t, s)
+	}
+}
+
+// Large uploads that are faster than an honest one, small ones by the thousand that send just enough to
+// stay open, and a new one again and again that takes what is left: the honest ones still arrive.
+func TestDecoysDoNotPushOutHonestUploads(t *testing.T) {
+	const kb, mb = 1 << 10, 1 << 20
+	for _, decoy := range []struct{ many, size int64 }{{0, 0}, {2900, 650 * kb}, {15000, 128 * kb}} {
+		s, wait := testSpace(defaultUploadSpace)
+		n := 0
+		start := func(size int64) *heldFile {
+			n++
+			f := s.file(fmt.Sprint(n), 1<<30)
+			s.take(f, size) //nolint:errcheck
+			return f
+		}
+		keep := func(fs []*heldFile, size, more int64) {
+			for i, f := range fs {
+				if s.take(f, more) != nil {
+					f.Close()
+					fs[i] = start(size)
+				}
+			}
+		}
+		large := make([]*heldFile, (defaultUploadSpace-decoy.many*decoy.size)/(1000*mb))
+		decoys := make([]*heldFile, decoy.many)
+		for i := range large {
+			large[i] = start(900 * mb)
+		}
+		for i := range decoys {
+			decoys[i] = start(decoy.size)
+		}
+		type honest struct {
+			*heldFile
+			left int64
+		}
+		var sending []*honest
+		filler := start(0) // never old enough to be called slow
+		arrived, ended := 0, 0
+		for sec := range 150 {
+			keep(large, 100*mb, 375*kb)
+			keep(decoys[sec%60*len(decoys)/60:(sec%60+1)*len(decoys)/60], decoy.size, 32*kb)
+			if sec >= 20 { // the speed of the others can be measured by now
+				if sec%9 == 0 {
+					filler.Close()
+					filler = start(min(s.size.Load()-s.used, 1000*mb))
+				}
+				if sec%3 == 0 {
+					sending = append(sending, &honest{start(0), 6 * mb})
+				}
+			}
+			sending = slices.DeleteFunc(sending, func(h *honest) bool {
+				err := s.take(h.heldFile, 300*kb)
+				if h.left -= 300 * kb; err == nil && h.left > 0 {
+					return false
+				}
+				if err != nil {
+					ended++
+				} else {
+					arrived++
+				}
+				h.Close()
+				return true
+			})
+			wait(time.Second)
+		}
+		if ended != 0 || arrived < 30 {
+			t.Errorf("%d small ones: %d honest uploads arrived and %d were ended", decoy.many, arrived, ended)
+		}
 	}
 }
 
@@ -550,13 +629,37 @@ func TestManyUploadsAtOnce(t *testing.T) {
 	noUploadsLeft(t, h.uploads)
 }
 
+// Pages do not wait while room is made for uploads.
+func TestPagesDoNotWaitForUploads(t *testing.T) {
+	h := phpHandler(t, phpServer(t, countBody))
+	h.uploads.mu.Lock()
+	defer h.uploads.mu.Unlock()
+	done := make(chan int, 2)
+	go func() {
+		code, _ := ask(h, "GET", 0, http.NoBody)
+		done <- code
+		code, _ = ask(h, "POST", -1, strings.NewReader("small"))
+		done <- code
+	}()
+	for _, what := range []string{"a page", "a small form"} {
+		select {
+		case code := <-done:
+			if code != 200 {
+				t.Errorf("%s: %d", what, code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waits for the uploads", what)
+		}
+	}
+}
+
 // The size comes from the settings, and a quarter of it is the largest body without a limit of the route.
 func TestUploadSpaceSetting(t *testing.T) {
 	addr := phpServer(t, countBody)
 	for size, want := range map[int64]int64{0: defaultUploadSpace, 1 << 30: 1 << 30, 8 << 30: 8 << 30} {
 		te := phpEngine(t, addr, func(s *config.Snapshot) { s.Global.PHPUploadSpaceBytes = size })
-		if te.uploads.size != want {
-			t.Errorf("%d: the space is %d", size, te.uploads.size)
+		if te.uploads.size.Load() != want {
+			t.Errorf("%d: the space is %d", size, te.uploads.size.Load())
 		}
 		h := te.rt.Load().findSite("app.test").routes[0].handler.(*fastcgiHandler)
 		if code, _ := ask(h, "POST", want/4+1, strings.NewReader("x")); size == 1<<30 && code != 413 {

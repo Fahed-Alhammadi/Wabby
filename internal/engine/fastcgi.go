@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
@@ -379,6 +380,10 @@ const (
 	defaultUploadSpace = 4 << 30
 	// youngUpload is the age up to which an upload is too new to be called slow.
 	youngUpload = 10 * time.Second
+	// leastSpeed is counted on top of the measured speed, in bytes a second. It is about what every
+	// upload has to send anyway (see minUpload), so a phone that loses its connection for some seconds
+	// does not go before an attacker who sends just that.
+	leastSpeed = minUpload / 60
 	// speedSlot is a third of the time over which the speed of an upload is measured.
 	speedSlot = 5 * time.Second
 )
@@ -387,13 +392,16 @@ const (
 // with uploads. One visitor may use a quarter of it. A route with a higher limit lets a visitor
 // store more; that part does not count for the others.
 //
-// When it is full, the slowest upload has to go. Otherwise a few visitors who hardly send anything
-// could keep everybody else out.
+// When it is full, the upload has to go that is the slowest for its size. Otherwise a few visitors
+// who hardly send anything could keep everybody else out. Speed and size count together, and nothing
+// else does: not who sent an upload, nor what the others hold, because an attacker with many addresses
+// chooses both. Whoever wants to hold the space against an upload that takes a minute has to send
+// about half of the whole space every minute, however it is divided.
 type uploadSpace struct {
-	now func() time.Time
+	now  func() time.Time
+	size atomic.Int64 // changed only under mu
 
 	mu   sync.Mutex
-	size int64
 	used int64                // what counts of all visitors
 	by   map[string]*uploader // per visitor, as limitKeyIP names them
 }
@@ -401,33 +409,32 @@ type uploadSpace struct {
 // uploader is what one visitor has stored.
 type uploader struct {
 	n     int64
-	open  int64                  // the part of n in uploads that are still coming in
-	files map[*heldFile]struct{} // these uploads
+	files map[*heldFile]struct{} // the uploads that are still coming in
 }
 
 func newUploadSpace() *uploadSpace {
-	return &uploadSpace{now: time.Now, size: defaultUploadSpace, by: map[string]*uploader{}}
+	s := &uploadSpace{now: time.Now, by: map[string]*uploader{}}
+	s.size.Store(defaultUploadSpace)
+	return s
 }
 
 // resize changes how much may be stored. Uploads that are too much now go when the next one needs room.
 func (s *uploadSpace) resize(size int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.size, s.used = size, 0
+	s.size.Store(size)
+	s.used = 0
 	for _, v := range s.by {
 		s.used += s.counted(v.n)
 	}
 }
 
 // own is how much one visitor may store at the same time on a route that allows bodies of this size.
-func (s *uploadSpace) own(allowed int64) int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return max(s.counted(s.size), allowed)
-}
+// Every request to PHP asks this, so it does not wait for the lock.
+func (s *uploadSpace) own(allowed int64) int64 { return max(s.size.Load()/4, allowed) }
 
 // counted is how much of a visitor's n bytes counts for the limit that everybody shares.
-func (s *uploadSpace) counted(n int64) int64 { return min(n, s.size/4) }
+func (s *uploadSpace) counted(n int64) int64 { return min(n, s.size.Load()/4) }
 
 // file starts an upload of a visitor who may store own bytes at the same time.
 func (s *uploadSpace) file(who string, own int64) *heldFile {
@@ -464,7 +471,6 @@ func (s *uploadSpace) takeLocked(u *heldFile, n int64) (ended []*heldFile, err e
 		s.by[u.who] = v
 	}
 	v.files[u] = struct{}{}
-	v.open += n
 	s.count(u.who, v, n)
 	u.n += n
 	u.speed(s.now()) // starts a new slot if it is time
@@ -477,7 +483,7 @@ func (s *uploadSpace) fits(who string, n int64) bool {
 	if v := s.by[who]; v != nil {
 		had = v.n
 	}
-	return s.used+s.counted(had+n)-s.counted(had) <= s.size
+	return s.used+s.counted(had+n)-s.counted(had) <= s.size.Load()
 }
 
 func (s *uploadSpace) count(who string, v *uploader, n int64) {
@@ -487,24 +493,20 @@ func (s *uploadSpace) count(who string, v *uploader, n int64) {
 	}
 }
 
-// makeRoom ends the slowest uploads until n more bytes of u fit, or until u itself is the slowest.
-// A visitor who holds less than half of the average is left alone: a small photo from a slow phone
-// is not what fills the space. Half and not all of it, because many slow uploads could otherwise hide
-// below the average behind one large honest one. This way those left alone never hold half of the space.
+// makeRoom ends the uploads that are the slowest for their size until n more bytes of u fit, or until
+// it is the turn of u itself. A small photo from a slow phone is not what fills the space, so it stays
+// longer than a large upload of the same speed.
 func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
 	type candidate struct {
 		f     *heldFile
 		young bool
-		speed float64
+		rate  float64 // speed for every byte that it holds
 	}
 	var slow []candidate
 	now := s.now()
 	for _, v := range s.by {
-		if 2*int64(len(s.by))*s.counted(v.open) < s.used {
-			continue
-		}
 		for f := range v.files {
-			slow = append(slow, candidate{f, now.Sub(f.since) < youngUpload, f.speed(now)})
+			slow = append(slow, candidate{f, now.Sub(f.since) < youngUpload, (f.speed(now) + leastSpeed) / float64(f.n)})
 		}
 	}
 	slices.SortFunc(slow, func(a, b candidate) int {
@@ -514,10 +516,10 @@ func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
 			}
 			return -1
 		}
-		return cmp.Or(cmp.Compare(a.speed, b.speed), cmp.Compare(b.f.n, a.f.n))
+		return cmp.Or(cmp.Compare(a.rate, b.rate), cmp.Compare(b.f.n, a.f.n))
 	})
 	// A little more than needed, so that thousands of tiny uploads are not sorted again for every write.
-	spare, before := min(s.size/256, 16<<20), s.used
+	spare, before := min(s.size.Load()/256, 16<<20), s.used
 	for _, c := range slow {
 		if c.f == u || s.fits(u.who, n) && (c.young || before-s.used >= spare) {
 			break
@@ -535,10 +537,7 @@ func (s *uploadSpace) drop(u *heldFile) {
 	if v == nil || u.n == 0 {
 		return
 	}
-	if !u.whole {
-		v.open -= u.n
-		delete(v.files, u)
-	}
+	delete(v.files, u)
 	s.count(u.who, v, -u.n)
 	u.n = 0
 }
@@ -550,17 +549,15 @@ func (s *uploadSpace) complete(u *heldFile) error {
 	if u.ended {
 		return errUploadEnded
 	}
-	if v := s.by[u.who]; v != nil && !u.whole {
-		v.open -= u.n
+	if v := s.by[u.who]; v != nil {
 		delete(v.files, u)
 	}
-	u.whole = true
 	return nil
 }
 
 var (
 	errHeldFull    = errors.New("no room for another upload")
-	errUploadEnded = fmt.Errorf("%w, so the slowest one was ended", errHeldFull)
+	errUploadEnded = fmt.Errorf("%w, so one that was slow for its size was ended", errHeldFull)
 )
 
 // heldFile is a request body in a file that has no name any more. It goes with Close.
@@ -573,7 +570,6 @@ type heldFile struct {
 
 	// These belong to the lock of the space.
 	n      int64
-	whole  bool // all of it has arrived
 	ended  bool // it had to make room, and the file is closed
 	recent [3]int64
 	slot   int64 // the newest of recent, counted from since

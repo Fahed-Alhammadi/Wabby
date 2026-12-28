@@ -177,7 +177,7 @@ func (r *rig) signInFrom(ip string) (titles []string, body string) {
 	}
 	req := httptest.NewRequest("POST", "/", nil)
 	req.Header.Set("User-Agent", "TestBrowser/1.0")
-	r.m.loginDone(ctx, req, u, ip, "password")
+	r.m.loginDone(ctx, req, &session{Method: "password"}, u, ip, "password")
 	rows, err := r.m.db.Query("SELECT title, body FROM notifications WHERE kind = 'security' AND severity = 'warning' ORDER BY id")
 	if err != nil {
 		r.t.Fatal(err)

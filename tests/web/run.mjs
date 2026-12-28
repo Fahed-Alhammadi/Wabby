@@ -180,6 +180,45 @@ step('discarding the draft leaves the page of a website that was only in it', as
   await page.getByText('short-lived.test').first().waitFor({ state: 'detached' })
 })
 
+step('an engine that keeps stopping can be started without the websites', async () => {
+  // The engine really runs; only what it says about itself is changed here. tests/smoke.sh does it for real.
+  let state = { online: false, message: 'The engine is not reachable.' }
+  let asked = []
+  await page.route('**/api/v1/engine/status', (route) => route.fulfill({ json: state }))
+  await page.route('**/api/v1/engine/start-*', (route) => {
+    asked.push(new URL(route.request().url()).pathname.split('/').pop())
+    if (asked.length === 1) state = { online: false, startsWithoutWebsites: true }
+    return route.fulfill({ status: 202, json: {} })
+  })
+  try {
+    await open('/')
+    const bar = page.getByRole('alert').filter({ hasText: 'The console cannot reach the engine.' })
+    await bar.getByRole('button', { name: 'Start without the websites' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText(/^All websites stay off until/).waitFor()
+    check(asked.length === 0, 'the websites were switched off without a question')
+    await dialog.getByRole('button', { name: 'Start without the websites' }).click()
+    await bar.getByText(/at its next try/).waitFor()
+    check((await bar.getByRole('button', { name: 'Start without the websites' }).count()) === 0, 'it can be asked for twice')
+
+    const real = await (await context.request.get(base + '/api/v1/engine/status?real')).json()
+    state = { online: true, status: { ...real.status, revision: 'empty', withoutWebsites: true } }
+    await open('/')
+    const off = page.getByRole('alert').filter({ hasText: 'All websites are off.' })
+    await off.getByRole('link', { name: 'Earlier revisions' }).click()
+    await page.getByRole('heading', { name: 'Configuration history' }).waitFor()
+    state = real
+    await off.getByRole('button', { name: 'Try again' }).click()
+    await page.getByText('The engine runs the websites again.').waitFor()
+    await off.waitFor({ state: 'detached' })
+    check(asked.join() === 'start-without-websites,start-websites', `asked for ${asked}`)
+  } finally {
+    await page.unroute('**/api/v1/engine/status')
+    await page.unroute('**/api/v1/engine/start-*')
+    await open('/')
+  }
+})
+
 step('the configuration history has the name it has in the menu', async () => {
   await menu('Configuration history')
   await page.getByRole('heading', { name: 'Configuration history', exact: true }).waitFor()
@@ -567,6 +606,24 @@ step('Cache: the disk is switched on, and an address and the whole cache are cle
   await page.getByLabel('Also keep cached answers on disk').uncheck()
   await page.getByRole('button', { name: 'Save to draft' }).click()
   await page.getByText('Saved to the draft.').first().waitFor()
+})
+
+step('the space for uploads to PHP websites is changed', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/engine#limits'); dispatchEvent(new PopStateEvent('popstate')) })
+  const space = page.getByLabel('Space for uploads to PHP websites')
+  await space.waitFor()
+  check(await space.inputValue() === '4096', 'the default is not shown: ' + await space.inputValue())
+  const save = async (mb) => {
+    await space.fill(mb)
+    // The answer and not the message: that of the save before may still be there.
+    const answer = page.waitForResponse((r) => r.url().endsWith('/api/v1/settings/engine') && r.request().method() === 'PUT')
+    await page.getByRole('button', { name: 'Save to draft' }).click()
+    check((await answer).ok(), `saving ${mb} MB was refused`)
+    const saved = await page.evaluate(() => fetch('/api/v1/settings/engine').then((r) => r.json()))
+    check(saved.settings.phpUploadSpaceMB === Number(mb), `not saved as ${mb} MB: ` + saved.settings.phpUploadSpaceMB)
+  }
+  await save('8192')
+  await save('4096') // so that later steps publish what they expect
 })
 
 step('Data retention: access log files are kept for a number of days', async () => {

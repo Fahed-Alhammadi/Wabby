@@ -338,6 +338,17 @@ func (m *Manager) handler() http.Handler {
 		if m.isHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
+		// First of all, for every way in: the name, the IP address, the console's own port and the
+		// rescue. The sign-in page for visitors has a handler of its own.
+		if why := m.keptOut(m.clientIP(r)); why != "" && !m.openToEveryone(r) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeAPIError(w, &apiError{Status: 403, Code: "network", Message: why})
+				return
+			}
+			h.Set("Cache-Control", "no-store")
+			http.Error(w, why, http.StatusForbidden)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			m.mux.ServeHTTP(w, r)
 			return

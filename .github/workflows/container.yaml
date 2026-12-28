@@ -127,6 +127,8 @@ jobs:
         run: tests/smoke.sh "$IMAGE"
       - name: An update from the released version, with its data
         run: tests/update.sh "$IMAGE"
+      - name: A backup of 1.5.3 restored on a new installation
+        run: tests/restore.sh "$IMAGE"
 
   candidate:
     name: Keep the checked digest

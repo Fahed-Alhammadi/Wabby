@@ -15,7 +15,7 @@ import { Avatar, displayName } from './avatar'
 import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
 import { cls, fmtDate } from './lib'
-import { Badge, Button, Code, Dialog, IconButton, Load, Logo, Notice, PageIconCtx, SaveError, TextField, useShowOpen, useToast } from './ui'
+import { Badge, Button, Code, ConfirmDialog, Dialog, IconButton, LinkButton, Load, Logo, Notice, PageIconCtx, SaveError, TextField, errText, useShowOpen, useToast } from './ui'
 
 // under: pages that belong to this item and are reached by its tabs. hidden: found by search only.
 type NavItem = { to: string; label: string; icon: LucideIcon; write?: boolean; admin?: boolean; end?: boolean; under?: string[]; hidden?: boolean }
@@ -460,6 +460,62 @@ function UserMenu() {
   )
 }
 
+/** Shown while the engine is away, or runs without the websites because its configuration stopped it. */
+function EngineBar({ online }: { online?: boolean }) {
+  const { isAdmin, canWrite } = useAuth()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const engine = useEngine(10000)
+  const [asking, setAsking] = useState(false)
+  const without = useMutation({
+    mutationFn: () => post('/engine/start-without-websites'),
+    onSuccess: () => setAsking(false),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['engine'] }),
+  })
+  const again = useMutation({
+    mutationFn: () => post('/engine/start-websites'),
+    onSuccess: () => toast('The engine runs the websites again.'),
+    onError: (e) => toast(errText(e), 'bad'),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['engine'] })
+      qc.invalidateQueries({ queryKey: ['config'] })
+    },
+  })
+  useEffect(() => {
+    if (online) setAsking(false)
+  }, [online])
+  const bar = 'flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-[13px] md:px-6'
+  if (online === false)
+    return (
+      <div className={cls(bar, 'border-bad/30 bg-bad/10 text-bad')} role="alert">
+        <p className="min-w-0 flex-1 basis-60">
+          The console cannot reach the engine.{' '}
+          {engine.data?.startsWithoutWebsites
+            ? 'It starts without the websites at its next try, usually within 30 seconds.'
+            : 'Websites may still be served, but changes cannot be published and live figures are missing.'}
+        </p>
+        {isAdmin && !engine.data?.startsWithoutWebsites ? <Button small onClick={() => (without.reset(), setAsking(true))}>Start without the websites</Button> : null}
+        <ConfirmDialog open={asking} onClose={() => setAsking(false)} danger={false} title="Start without the websites?" confirmLabel="Start without the websites" busy={without.isPending} error={without.error} onConfirm={() => without.mutate()}>
+          All websites stay off until you bring them back. Use this only when the engine keeps stopping. If the last configuration is the reason, you can then go back to an earlier revision. A start that fails for another reason, such as a port in use, is not helped by this.
+        </ConfirmDialog>
+      </div>
+    )
+  if (!engine.data?.status?.withoutWebsites) return null
+  return (
+    <div className={cls(bar, 'border-bad/30 bg-bad/10 text-bad')} role="alert">
+      <p className="min-w-0 flex-1 basis-60">
+        All websites are off. The engine was started without them, because it kept stopping.{canWrite ? ' Go back to an earlier revision, publish a change, or try the last configuration again.' : ''}
+      </p>
+      {canWrite ? (
+        <>
+          <LinkButton small to="/revisions" icon={History}>Earlier revisions</LinkButton>
+          <Button small busy={again.isPending} onClick={() => again.mutate()}>Try again</Button>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
 export function Shell() {
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 1100)
   const [drawer, setDrawer] = useState(false)
@@ -515,7 +571,7 @@ export function Shell() {
             ) : (
               <Badge tone="bad" title={engine.data?.message}><span className="max-[400px]:sr-only">Engine </span>offline</Badge>
             )}
-            {status.data?.active ? <Link to="/revisions" className="hidden text-[13px] text-muted hover:text-ink lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</Link> : null}
+            {status.data?.active && status.data.engineRevision !== 'empty' && !engine.data?.status?.withoutWebsites ? <Link to="/revisions" className="hidden text-[13px] text-muted hover:text-ink lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</Link> : null}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <button type="button" onClick={() => setSearch(true)} aria-label="Search" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} className="mr-1 flex h-8 items-center gap-2 rounded-input border border-line bg-bg px-2.5 text-[13px] text-muted transition-colors duration-150 hover:border-muted/50 hover:text-ink lg:w-56">
@@ -545,11 +601,7 @@ export function Shell() {
           </div>
         ) : null}
         {!live ? <div className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-[13px] text-warn md:px-6" role="status">Live updates are interrupted. What you see may be out of date; reconnecting…</div> : null}
-        {online === false ? (
-          <div className="border-b border-bad/30 bg-bad/10 px-4 py-1.5 text-[13px] text-bad md:px-6" role="alert">
-            The console cannot reach the engine. Websites may still be served, but changes cannot be published and live figures are missing.
-          </div>
-        ) : null}
+        <EngineBar online={online} />
         {/* Relative: hidden labels (sr-only) are absolute and would otherwise make the whole document longer. */}
         <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none">
           <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">

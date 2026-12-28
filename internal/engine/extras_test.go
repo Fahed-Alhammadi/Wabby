@@ -167,9 +167,7 @@ func TestTCPStreams(t *testing.T) {
 		return ln
 	}
 	plain, v1, v2 := echo("a:"), echo("b:"), echo("c:")
-	dead, _ := net.Listen("tcp", "127.0.0.1:0")
-	deadAddr := dead.Addr().String()
-	dead.Close()
+	const deadAddr = "127.0.0.1:1" // a port that nothing gets by chance
 
 	snap := snapshot("r1", nil)
 	snap.Sites = []config.Site{}
@@ -519,24 +517,33 @@ func TestCrowdSecDecisions(t *testing.T) {
 	})
 }
 
-// freeAddr returns a loopback address with a port that was free a moment ago.
+// freeAddr returns an address that nothing uses, and never the same one twice.
 func freeAddr(t testing.TB, network string) string {
 	t.Helper()
-	if network == "udp" {
-		c, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+	for {
+		var c io.Closer
+		var addr string
+		if network == "udp" {
+			p, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, addr = p, p.LocalAddr().String()
+		} else {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, addr = l, l.Addr().String()
 		}
-		defer c.Close()
-		return c.LocalAddr().String()
+		defer c.Close() // open until there is a new one, so that the next try gets another
+		if _, used := givenAddrs.LoadOrStore(network+addr, true); !used {
+			return addr
+		}
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
 }
+
+var givenAddrs sync.Map
 
 // A browser reuses one connection for every name its certificate covers (HTTP/2 and HTTP/3
 // connection reuse). A request for another website on such a connection is served when that

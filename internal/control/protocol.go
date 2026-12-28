@@ -42,6 +42,9 @@ type Status struct {
 	HTTP3         bool             `json:"http3"`
 	SiteRoots     []string         `json:"siteRoots"`
 	LastGoodSaved bool             `json:"lastGoodSaved"`
+	// WithoutWebsites: it was started without its saved configuration (AskWithoutWebsites) and
+	// has not been given another one yet.
+	WithoutWebsites bool `json:"withoutWebsites"`
 }
 
 // CacheStatus says what the response cache holds.

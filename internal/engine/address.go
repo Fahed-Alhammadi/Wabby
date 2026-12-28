@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
@@ -50,21 +51,34 @@ func (e *Engine) windowOpen() bool {
 
 // droppedConn is a connection that an IP rule closes at once, but which was let in on port 80 while
 // the window was open. Before the request is read nobody can tell whether it is for the console.
-// Everything else on it is closed without an answer, also after the window has ended.
-type droppedConn struct{ net.Conn }
+// Everything else on it is closed without an answer, also after the window has ended. That
+// includes what net/http answers by itself, such as a request it cannot read.
+type droppedConn struct {
+	net.Conn
+	answer atomic.Bool // the request that is being answered is for the console
+}
+
+func (c *droppedConn) Write(p []byte) (int, error) {
+	if !c.answer.Load() {
+		c.Close()
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
 
 type droppedKey struct{}
 
 func markDropped(ctx context.Context, c net.Conn) context.Context {
-	if _, ok := c.(droppedConn); ok {
-		return context.WithValue(ctx, droppedKey{}, true)
+	if d, ok := c.(*droppedConn); ok {
+		return context.WithValue(ctx, droppedKey{}, d)
 	}
 	return ctx
 }
 
-func wasDropped(r *http.Request) bool {
-	v, _ := r.Context().Value(droppedKey{}).(bool)
-	return v
+// dropped returns the connection of a request if an IP rule closes it, else nil.
+func dropped(r *http.Request) *droppedConn {
+	c, _ := r.Context().Value(droppedKey{}).(*droppedConn)
+	return c
 }
 
 // addressOpen says whether the console may be opened at the IP address now. An engine that has no
@@ -78,12 +92,13 @@ func (e *Engine) addressOpen(rt *runtime) bool {
 // atAddress says whether a request is for the console at the server's IP address: over plain
 // HTTP, with an IP address or "localhost" as Host, while that way is open. It is asked before the
 // websites, because a name such as *.168.1.20 would match an address there. A website that is
-// really called localhost comes first, and so does everything of a certificate check.
+// really called localhost comes first, and so does everything of a certificate check. A website
+// that leads back to this engine never gets in here: it would show the console at its own name.
 func (e *Engine) atAddress(rt *runtime, r *http.Request, info *reqInfo) bool {
 	if r.TLS != nil || info.HTTPS || !door.IsAddress(r.Host) || strings.HasPrefix(r.URL.Path, acmeChallengePrefix) {
 		return false
 	}
-	return rt.exact[info.Host] == nil && e.addressOpen(rt)
+	return r.Header.Get(loopHeader) != e.instance && rt.exact[info.Host] == nil && e.addressOpen(rt)
 }
 
 // serveAtAddress passes a request on to the console. No website and so no security profile

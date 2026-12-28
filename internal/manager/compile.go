@@ -437,6 +437,10 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		warnings = append(warnings, fmt.Sprintf("The website %s leads to this console, so the firewall of its security profile is off for it. The rest of the profile still applies.", name))
 	}
 	m.db.ExecContext(ctx, "UPDATE revisions SET status = 'applied', applied_at = ?, warnings = ? WHERE id = ?", now(), mustJSON(warnings), id)
+	if err := m.reviewAccess(ctx); err != nil {
+		m.log.Error("cannot tell whether the console still has a name of its own", "error", err.Error())
+	}
+	m.accessDirty.Store(true) // so that the next pass looks again
 	m.certsDirty.Store(true)
 	m.kick()
 	// A site that just turned HTTPS on should not wait for the next minute's pass.
@@ -775,17 +779,24 @@ func (m *Manager) configRoutes() {
 		}
 		c.audit("config.import", "config", "", "", fmt.Sprintf("Configuration imported (%d objects), not yet published", n))
 		m.hub.publish("config", nil)
-		return c.ok(map[string]any{"objects": n})
+		out := map[string]any{"objects": n}
+		if d, err := m.loadDraft(c.r.Context(), m.db); err == nil {
+			if w, err := m.accessWarnings(c.r.Context(), d); err == nil {
+				out["warnings"] = w
+			}
+		}
+		return c.ok(out)
 	})
 	m.route("GET", "/engine/status", roleViewer, "Engine", "Live state of the engine", func(c *ctx) error {
 		ectx, cancel := context.WithTimeout(c.r.Context(), 3*time.Second)
 		defer cancel()
 		st, err := m.engine.Status(ectx)
 		if err != nil {
-			return c.ok(map[string]any{"online": false, "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
+			return c.ok(map[string]any{"online": false, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
 		}
 		return c.ok(map[string]any{"online": true, "status": st})
 	})
+	m.repairRoutes()
 	m.route("GET", "/engine/bans", roleViewer, "Engine", "Addresses the engine banned automatically", func(c *ctx) error {
 		bans, err := m.engine.Bans(c.r.Context())
 		if err != nil {
@@ -890,6 +901,10 @@ func (m *Manager) syncEngine(ctx context.Context) {
 		m.hub.publish("engine", map[string]any{"online": true})
 	}
 	m.engineStatus.Store(st)
+	if time.Since(st.StartedAt) > steadyEngine {
+		// It came back by itself after somebody asked for a start without the websites.
+		control.ForgetWithoutWebsites(m.controlDir())
+	}
 	restarted := !st.StartedAt.Equal(m.engineStarted)
 
 	// Lists first, so a rule or CDN group never refers to a list the engine lacks.
@@ -902,7 +917,9 @@ func (m *Manager) syncEngine(ctx context.Context) {
 		cancel()
 	}
 
-	if m.publishMu.TryLock() {
+	// An engine that was started without the websites gets the active revision only from a person
+	// (startWebsites, publish): it may be what stopped it.
+	if !st.WithoutWebsites && m.publishMu.TryLock() {
 		if rev, err := m.activeRevision(ctx); err == nil && (st.Revision != rev.Name || m.resend) {
 			if d, err := rev.load(); err == nil {
 				if snap, err := m.compile(d, rev.Name); err == nil {
@@ -936,6 +953,7 @@ func (m *Manager) syncEngine(ctx context.Context) {
 			m.certsDirty.Store(true)
 			m.log.Warn("certificates could not be sent to the engine", "error", err.Error())
 		}
+		m.accessDirty.Store(true) // the certificate of the console's own name may be gone
 	}
 	if restarted || m.rulesDirty.Swap(false) {
 		rules, err := m.activeIPRules(ctx)
@@ -949,7 +967,7 @@ func (m *Manager) syncEngine(ctx context.Context) {
 	}
 	// After the IP rules, so that they hold before the address opens.
 	if restarted || m.accessDirty.Swap(false) {
-		if err := m.engine.SetConsoleAccess(ctx, m.engineAccess()); err != nil {
+		if err := m.pushAccess(ctx); err != nil {
 			m.accessDirty.Store(true)
 			m.log.Warn("the engine could not be told whether the console is open at the IP address", "error", err.Error())
 		}

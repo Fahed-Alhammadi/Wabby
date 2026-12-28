@@ -71,7 +71,7 @@ export function useConfigStatus() {
 }
 
 export function useEngine(interval = 5000) {
-  return useQuery({ queryKey: ['engine', 'status'], queryFn: () => get<{ online: boolean; status?: EngineStatus; message?: string }>('/engine/status'), refetchInterval: interval })
+  return useQuery({ queryKey: ['engine', 'status'], queryFn: () => get<{ online: boolean; status?: EngineStatus; message?: string; startsWithoutWebsites?: boolean }>('/engine/status'), refetchInterval: interval })
 }
 
 /** Follows a background job until it ends. */

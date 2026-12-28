@@ -439,8 +439,17 @@ func (m *Manager) reapply(ctx context.Context) error {
 	return m.reapplyLocked(ctx)
 }
 
-// reapplyLocked is reapply for a caller that holds publishMu.
+// reapplyLocked is reapply for a caller that holds publishMu. An engine that was started without
+// the websites is left alone: it loads the folders when it gets a configuration again.
 func (m *Manager) reapplyLocked(ctx context.Context) error {
+	if st, err := m.engine.Status(ctx); err != nil || st.WithoutWebsites {
+		return err
+	}
+	return m.sendActive(ctx)
+}
+
+// sendActive sends the active revision to the engine. The caller holds publishMu.
+func (m *Manager) sendActive(ctx context.Context) error {
 	rev, err := m.activeRevision(ctx)
 	if err != nil {
 		return nil

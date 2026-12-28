@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -192,6 +193,56 @@ func ask(h http.Handler, host string, header ...string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
+// An address that is blocked for every website does not get the console here either, except while
+// the window is open.
+func TestRescueByIPRule(t *testing.T) {
+	dir := t.TempDir()
+	access, rules, window := filepath.Join(dir, AccessName), filepath.Join(dir, "iprules.json"), filepath.Join(dir, WindowName)
+	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sock := consoleSocket(t)
+	past, later := time.Now().Add(-time.Minute).Format(time.RFC3339), time.Now().Add(time.Hour).Format(time.RFC3339)
+	for _, c := range []struct {
+		rules string // the visitor is 198.51.100.7
+		open  bool
+	}{
+		{`null`, true},
+		{`[{"cidr":"198.51.100.7/32","action":"deny"}]`, false},
+		{`[{"cidr":"198.51.100.7","action":"deny","drop":true}]`, false},
+		{`[{"cidr":"0.0.0.0/0","action":"deny"},{"cidr":"192.168.1.0/24","action":"allow"}]`, false},
+		{`[{"cidr":"0.0.0.0/0","action":"deny"},{"cidr":"198.51.100.0/24","action":"allow"}]`, true},
+		{`[{"cidr":"198.51.100.0/24","action":"allow"},{"cidr":"0.0.0.0/0","action":"deny"}]`, true},
+		{`[{"cidr":"198.51.100.0/24","action":"deny"},{"cidr":"198.51.100.0/24","action":"allow"}]`, false},
+		{`[{"cidr":"198.51.100.0/24","action":"allow"},{"cidr":"198.51.100.0/24","action":"deny"}]`, false},
+		{`[{"cidr":"198.51.100.0/24","action":"deny","expiresAt":"` + past + `"}]`, true},
+		{`[{"cidr":"198.51.100.0/24","action":"deny","expiresAt":"` + later + `"}]`, false},
+		{`[{"cidr":"198.51.100.0/24","action":"deny","siteId":"a"}]`, true},
+		{`[{"cidr":"198.51.100.0/24","action":"deny","profileId":"p"}]`, true},
+		{`[{"listId":"l","action":"deny"}]`, true},
+		{`[{"cidr":`, true}, // as in the engine
+	} {
+		if err := os.WriteFile(rules, []byte(c.rules), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := NewRescue(access, rules, window, sock, quiet())
+		want := http.StatusServiceUnavailable
+		if c.open {
+			want = http.StatusOK
+		}
+		if code, body := ask(h, "192.168.1.20"); code != want {
+			t.Errorf("%s: %d %q, want %d", c.rules, code, body, want)
+		}
+		writeWindow(t, window, openWindow())
+		if code, body := ask(NewRescue(access, rules, window, sock, quiet()), "192.168.1.20"); code != http.StatusOK {
+			t.Errorf("%s, with the window open: %d %q", c.rules, code, body)
+		}
+		if err := os.Remove(window); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Who gets through while the engine is away, by the state of the console's address.
 func TestRescueByState(t *testing.T) {
 	sock := consoleSocket(t)
@@ -222,7 +273,7 @@ func TestRescueByState(t *testing.T) {
 		if c.window {
 			writeWindow(t, window, openWindow())
 		}
-		h := NewRescue(access, window, sock, quiet())
+		h := NewRescue(access, filepath.Join(dir, "iprules.json"), window, sock, quiet())
 		want := http.StatusServiceUnavailable
 		if c.open {
 			want = http.StatusOK
@@ -248,7 +299,7 @@ func TestRescueSetsTheHeadersItself(t *testing.T) {
 	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := NewRescue(access, filepath.Join(dir, WindowName), consoleSocket(t), quiet())
+	h := NewRescue(access, filepath.Join(dir, "iprules.json"), filepath.Join(dir, WindowName), consoleSocket(t), quiet())
 	_, body := ask(h, "192.168.1.20", "X-Real-IP", "127.0.0.1", "X-Forwarded-Proto", "https", "X-Forwarded-Host", "evil.example",
 		"X-Forwarded-For", "127.0.0.1", "Forwarded", "for=127.0.0.1", "X-Request-ID", "chosen")
 	if want := "console host=192.168.1.20 real=198.51.100.7 proto=http fhost=192.168.1.20 for= id="; body != want {
@@ -262,7 +313,7 @@ func TestRescueWithoutTheConsole(t *testing.T) {
 	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := NewRescue(access, filepath.Join(dir, WindowName), filepath.Join(dir, "nothing.sock"), quiet())
+	h := NewRescue(access, filepath.Join(dir, "iprules.json"), filepath.Join(dir, WindowName), filepath.Join(dir, "nothing.sock"), quiet())
 	if code, _ := ask(h, "192.168.1.20"); code != http.StatusBadGateway {
 		t.Fatalf("got %d, want 502", code)
 	}
@@ -290,7 +341,7 @@ func TestServeGivesThePortBack(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, "not-an-address, "+addr, NewRescue(access, filepath.Join(dir, WindowName), ln.Addr().String(), quiet()), quiet())
+		done <- Serve(ctx, "not-an-address, "+addr, NewRescue(access, filepath.Join(dir, "iprules.json"), filepath.Join(dir, WindowName), ln.Addr().String(), quiet()), quiet())
 	}()
 	var c net.Conn
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -324,6 +375,121 @@ func TestServeGivesThePortBack(t *testing.T) {
 	c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := bufio.NewReader(c).ReadByte(); err == nil {
 		t.Error("the waiting request got an answer")
+	}
+}
+
+// One stranger who opens more connections than the rescue takes, and never finishes a request, does
+// not keep others out.
+func TestOneStrangerCannotHoldTheRescue(t *testing.T) {
+	dir := t.TempDir()
+	access := filepath.Join(dir, AccessName)
+	if err := os.WriteFile(access, []byte(`{"mode":"setup"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, addr, NewRescue(access, "", filepath.Join(dir, WindowName), consoleSocket(t), quiet()), quiet())
+	}()
+	defer func() { cancel(); <-done }()
+	from := func(ip string) net.Dialer {
+		return net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(ip)}, Timeout: 5 * time.Second}
+	}
+	stranger, owner := from("127.0.0.1"), from("127.0.0.2")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if c, err := stranger.Dial("tcp", addr); err == nil {
+			c.Close()
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: owner.DialContext, MaxIdleConnsPerHost: 1}}
+	defer client.CloseIdleConnections()
+	get := func(when string) {
+		t.Helper()
+		resp, err := client.Get("http://" + addr + "/")
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		defer resp.Body.Close()
+		if b, _ := io.ReadAll(resp.Body); !strings.HasPrefix(string(b), "console ") {
+			t.Fatalf("%s: %q", when, b)
+		}
+	}
+	var first net.Conn
+	for i := range rescueConns + 100 {
+		c, err := stranger.Dial("tcp", addr)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		defer c.Close()
+		if first == nil {
+			first = c
+		}
+		fmt.Fprint(c, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+		if i == rescueConns/2 {
+			get("half way")
+		}
+	}
+	get("the same connection, afterwards")
+	client.CloseIdleConnections()
+	get("a new connection")
+	first.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadAll(first); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Error("the stranger may keep more connections than the rescue takes")
+	}
+}
+
+// Who has to go when there is one connection too many.
+func TestFairListener(t *testing.T) {
+	for what, c := range map[string]struct {
+		have, next string
+		gone       int // index in have, len(have) for the new one
+	}{
+		"room is left":                  {"192.0.2.1 192.0.2.1", "192.0.2.1", -1},
+		"the oldest of the greedy one":  {"192.0.2.9 192.0.2.1 192.0.2.1 192.0.2.1", "192.0.2.2", 1},
+		"also when the greedy one asks": {"192.0.2.9 192.0.2.1 192.0.2.1 192.0.2.9", "192.0.2.1", 1},
+		"a /64 is one visitor":          {"192.0.2.9 192.0.2.9 2001:db8::1 2001:db8::2 2001:db8::3", "192.0.2.1", 2},
+		"mapped IPv4 is IPv4":           {"192.0.2.9 192.0.2.8 ::ffff:192.0.2.1 192.0.2.1", "192.0.2.1", 2},
+		"the oldest when all have one":  {"192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4", "192.0.2.5", 0},
+	} {
+		have := strings.Fields(c.have)
+		l := newFairListener(nil, max(4, len(have)))
+		var conns []*fairConn
+		for _, ip := range append(have, c.next) {
+			a, b := net.Pipe()
+			b.Close()
+			fc := &fairConn{Conn: a, l: l, who: visitorOf(netip.MustParseAddr(ip))}
+			conns = append(conns, fc)
+			extra := l.add(fc)
+			gone := -1
+			for i, o := range conns {
+				if o == extra {
+					gone = i
+				}
+			}
+			want := -1
+			if len(conns) > len(have) {
+				want = c.gone
+			}
+			if gone != want {
+				t.Errorf("%s: connection %d goes, want %d", what, gone, want)
+			}
+		}
+		for _, fc := range conns {
+			fc.Close()
+			fc.Close()
+		}
+		if len(l.conns) != 0 || len(l.by) != 0 {
+			t.Errorf("%s: still counted: %d %v", what, len(l.conns), l.by)
+		}
 	}
 }
 

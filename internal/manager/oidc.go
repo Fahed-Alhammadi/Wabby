@@ -358,10 +358,11 @@ func (m *Manager) oidcRoutes() {
 		if err != nil || u.Disabled {
 			return fail("This account is disabled.")
 		}
-		if _, err := m.newSession(rctx, c.w, c.r, u, false, "sso"); err != nil {
+		s, err := m.newSession(rctx, c.w, c.r, u, false, "sso")
+		if err != nil {
 			return fail("The session could not be created.")
 		}
-		m.loginDone(rctx, c.r, u, c.ip, "single sign-on")
+		m.loginDone(rctx, c.r, s, u, c.ip, "single sign-on")
 		http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
 		http.Redirect(c.w, c.r, "/", http.StatusFound)
 		return nil

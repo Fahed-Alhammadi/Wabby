@@ -85,6 +85,7 @@ type Engine struct {
 	altSvc        atomic.Pointer[string]
 	startedAt     time.Time
 	lastGoodSaved atomic.Bool
+	withoutSites  atomic.Bool // control.Status.WithoutWebsites
 	closed        atomic.Bool
 
 	mu         sync.Mutex
@@ -161,7 +162,24 @@ func New(opt Options) (*Engine, error) {
 		Hash     string          `json:"hash"`
 		Snapshot json.RawMessage `json:"snapshot"`
 	}
-	err = readJSON(filepath.Join(opt.StateDir, "snapshot.json"), &saved)
+	if opt.ControlSocket != "" {
+		skip, err := control.TakeWithoutWebsites(filepath.Dir(opt.ControlSocket))
+		if err != nil {
+			e.log.Error("the request to start without the websites cannot be removed, so it does not count", "error", err)
+		}
+		e.withoutSites.Store(skip)
+	}
+	snapFile := filepath.Join(opt.StateDir, "snapshot.json")
+	if e.withoutSites.Load() {
+		// Not even opened: whatever is in it may be what stopped the engine. It stays where it
+		// is, so the next start uses it again.
+		e.log.Warn("starting without the websites, as asked in the console")
+		_, serr := os.Stat(snapFile)
+		e.lastGoodSaved.Store(serr == nil)
+		err = os.ErrNotExist
+	} else {
+		err = readJSON(snapFile, &saved)
+	}
 	switch {
 	case err == nil && len(saved.Snapshot) > 0 && string(saved.Snapshot) != "null":
 		sum := sha256.Sum256(saved.Snapshot)
@@ -255,6 +273,7 @@ func (e *Engine) Apply(snap *config.Snapshot, wantHash string) (warnings []strin
 	}
 	e.lastGoodSaved.Store(true)
 	e.install(rt)
+	e.withoutSites.Store(false)
 	warnings = append(warnings, e.streams.reconcile(snap.Streams)...)
 	warnings = append(warnings, e.reconcileHTTP3(snap.Global.HTTP3)...)
 	g, b := snap.Global, e.bootGlobal
@@ -295,8 +314,12 @@ func (e *Engine) Start() error {
 	}
 	g := e.rt.Load().snap.Global
 	errLog := log.New(&slogWriter{e.log}, "", 0)
-	connState := func(_ net.Conn, s http.ConnState) {
+	connState := func(c net.Conn, s http.ConnState) {
 		switch s {
+		case http.StateIdle:
+			if d, ok := c.(*droppedConn); ok {
+				d.answer.Store(false) // the next request is looked at again
+			}
 		case http.StateNew:
 			e.conns.Add(1)
 		case http.StateClosed, http.StateHijacked:
@@ -457,7 +480,7 @@ func (e *Engine) Status() control.Status {
 		Revision: rt.snap.Revision, Hash: rt.hash, AppliedAt: rt.appliedAt, Sites: len(rt.snap.Sites),
 		ActiveConns: e.conns.Load(), InFlight: e.inFlight.Load(), Goroutines: goruntime.NumGoroutine(),
 		DroppedLogs: e.logs.dropped.Load(), ActiveBans: e.bans.count(), Cache: e.cache.status(), GeoIPLoaded: e.geo.loaded(),
-		HTTP3: e.h3 != nil, SiteRoots: e.opt.SiteRoots, LastGoodSaved: e.lastGoodSaved.Load(),
+		HTTP3: e.h3 != nil, SiteRoots: e.opt.SiteRoots, LastGoodSaved: e.lastGoodSaved.Load(), WithoutWebsites: e.withoutSites.Load(),
 		Listeners: []control.ListenerStatus{}, Certificates: []control.CertStatus{}, Upstreams: []control.UpstreamStatus{}}
 	var ms goruntime.MemStats
 	goruntime.ReadMemStats(&ms)
@@ -500,7 +523,7 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		}
 		if peer := peerAddr(c.RemoteAddr().String()); l.e.ipRules.dropped(peer) {
 			if l.plain && l.e.windowOpen() {
-				return droppedConn{c}, nil // only for the console (address.go)
+				return &droppedConn{Conn: c}, nil // only for the console (address.go)
 			}
 			c.Close()
 			l.e.connDropped(peer)

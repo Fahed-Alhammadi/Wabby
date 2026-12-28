@@ -1,0 +1,26 @@
+# The docker-compose.yaml of the 1.5 releases, as people have it on their servers, with the version
+# pinned. tests/restore.sh makes its backups with it. Not for a new installation, and never brought up to date.
+services:
+  wabby:
+    image: ghcr.io/fahed-alhammadi/wabby:1.5.3
+    container_name: wabby
+    restart: unless-stopped
+    ports:
+      - "80:80"                     # HTTP
+      - "443:443"                   # HTTPS
+      - "443:443/udp"               # HTTP/3; remove this line if you do not want it
+      - "8090:8090"                 # the web interface; only on this machine: "127.0.0.1:8090:8090"
+    env_file: .env
+    volumes:
+      - wabby-data:/data            # settings, certificates, backups, logs
+      - wabby-sites:/sites          # website files uploaded through Wabby
+      # Your own website folders, one line each.
+      # - /path/to/website:/mounts/website:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]  # lets a reverse proxy reach apps on this host
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]  # used only at startup to switch to PUID/PGID
+
+volumes:
+  wabby-data:
+  wabby-sites:

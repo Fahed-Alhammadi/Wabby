@@ -1,9 +1,12 @@
 // wabby is what the container runs: it starts wabby-engine and wabby-console as two separate
 // processes and keeps both running. If the console stops, the engine goes on serving websites
-// while the console is started again.
+// while the console is started again. If the engine keeps failing, `wabby-console rescue` answers
+// on port 80 between the tries, so the console can still be reached (internal/door).
 //
 //	wabby               run the engine and the console
 //	wabby healthcheck   exit 0 when both answer
+//	wabby console open  open the console at the server's IP address for 30 minutes
+//	wabby console close end that now
 //	wabby version
 package main
 
@@ -47,8 +50,10 @@ func main() {
 			}
 		}
 		return
+	case "console":
+		os.Exit(consoleCommand(os.Args[2:], os.Stdout, os.Stderr))
 	default:
-		fmt.Fprintf(os.Stderr, "wabby: unknown command %q (use: wabby, wabby healthcheck, wabby version)\n", arg)
+		fmt.Fprintf(os.Stderr, "wabby: unknown command %q (use: wabby, wabby console open, wabby console close, wabby healthcheck, wabby version)\n", arg)
 		os.Exit(64)
 	}
 
@@ -69,7 +74,8 @@ func main() {
 			log.Warn("could not take the administrator's credentials out of the environment; continuing with them in it", "error", err)
 		}
 	}
-	programs := []launcher.Program{{Name: "wabby-engine", Path: engine, Env: clean}}
+	programs := []launcher.Program{{Name: "wabby-engine", Path: engine, Env: clean,
+		Standby: &launcher.Program{Name: "wabby-console rescue", Path: console, Args: []string{"rescue"}, Env: clean}}}
 	if viaPipe {
 		programs = append(programs, launcher.Program{Name: "wabby-console", Path: console, Env: clean, Input: admin})
 	} else {

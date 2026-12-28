@@ -61,6 +61,25 @@ certificate() {
     openssl s_client -connect "127.0.0.1:$HTTPS" -servername update.localhost </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 }
 
+# What a visitor gets without the name of a website: on port 80, on 443, and the console on its own
+# port. The request id is different every time.
+ways_in() {
+    local h
+    for h in "127.0.0.1:$HTTP" 127.0.0.1 192.168.1.20 '[::1]' localhost unknown.example; do
+        for p in / /api/healthz /.well-known/acme-challenge/unknown-token; do
+            echo "== http $h $p"
+            curl -s -m 5 -w '%{http_code}\n' -H "Host: $h" "http://127.0.0.1:$HTTP$p" | grep -v '^Request ID: ' || true
+        done
+        echo "== https $h"
+        curl -sk -m 5 -w '%{http_code}\n' -H "Host: $h" --resolve "update.localhost:$HTTPS:127.0.0.1" "https://update.localhost:$HTTPS/" | grep -v '^Request ID: ' || true
+    done
+    echo "== https without a name"
+    curl -sk -m 5 -w '%{http_code} %{exitcode}\n' "https://127.0.0.1:$HTTPS/" | grep -v '^Request ID: ' || true
+    echo "== console"
+    curl -s -m 5 -w '%{http_code}\n' "$BASE/api/healthz"
+}
+access_mode() { docker exec "$NAME" wabby-entrypoint cat /data/console/access.json 2>/dev/null || echo none; }
+
 cp "$ROOT/.env.example" "$WORK/.env"
 sed -i.bak "s|^WABBY_ADMIN_PASSWORD=.*|WABBY_ADMIN_PASSWORD=$PASSWORD|" "$WORK/.env"
 
@@ -77,6 +96,8 @@ wait_for 40 certificate
 page > "$WORK/page.before"
 certificate > "$WORK/cert.before"
 [ -s "$WORK/page.before" ] && [ -s "$WORK/cert.before" ] || fail "the old version did not serve the website"
+ways_in > "$WORK/ways.before"
+mode="$(access_mode)"
 
 step "The new version on the same data: $NEW"
 start "$NEW"
@@ -87,7 +108,26 @@ step "The website, its files and its certificate are the same"
 page | cmp - "$WORK/page.before" || fail "the page changed"
 certificate | cmp - "$WORK/cert.before" || fail "the certificate changed"
 
+step "The ways in on ports 80, 443 and 8090 are the same, also after a restart"
+if [ "$mode" = none ]; then
+    # Made before 1.6: port 80 never led to the console, and the update must not change that.
+    [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP/api/healthz")" = 404 ] || fail "port 80 at the IP address does not answer 404"
+    mode='{"mode":"off"}'
+fi
+same_ways_in() {
+    [ "$(access_mode)" = "$mode" ] || fail "how the console is reached changed from $mode to $(access_mode)"
+    # The console tells the engine within seconds after its start. Nothing may open then.
+    sleep 5
+    ways_in | diff "$WORK/ways.before" - || fail "a way in changed with the update"
+}
+same_ways_in
+docker restart "$NAME" >/dev/null
+wait_for 90 healthy
+wait_for 40 page
+same_ways_in
+
 step "Users and settings are still there, and both people can sign in"
+api GET /auth/me >/dev/null || fail "the sign-in from before the update does not count any more"
 CSRF="$(sign_in olivia "$USERPASS")"
 [ -n "$CSRF" ] || fail "the user cannot sign in after the update"
 CSRF="$(sign_in admin "$PASSWORD")"

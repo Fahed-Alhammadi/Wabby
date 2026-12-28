@@ -334,7 +334,7 @@ type signInHandler struct {
 }
 
 func newSignInHandler(socket string) *signInHandler {
-	h := &signInHandler{consoleHandler: newConsoleHandler(socket)}
+	h := &signInHandler{consoleHandler: newConsoleHandler(socket).answerSoon()}
 	h.rp.ModifyResponse = func(resp *http.Response) error {
 		if resp.Header.Get(strikeHeader) != "" {
 			resp.Header.Del(strikeHeader)

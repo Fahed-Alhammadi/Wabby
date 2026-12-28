@@ -99,6 +99,23 @@ CSRF="$(printf '%s' "$login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 if grep -Eqi '^set-cookie:.*; *secure' "$WORK/headers"; then fail "the cookie is marked Secure over HTTP"; fi
 api GET /auth/me >/dev/null
 
+step "A new installation is set up at the IP address, on port 80 alone"
+# The status of a path on port 80 for a Host header; the answer is kept in $WORK/port80.
+port80() { curl -s -m 5 -o "$WORK/port80" -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$HTTP${2:-/api/healthz}" || true; }
+answers() { [ "$(port80 "$1")" = "$2" ]; }
+signed_in() { # on port 80; what the browser claims about itself must not count
+    curl -fsS -m 5 -o /dev/null -c "$WORK/jar80" -H 'Content-Type: application/json' -H "Origin: http://127.0.0.1:$HTTP" \
+        -H 'X-Real-IP: 203.0.113.66' -H 'X-Forwarded-For: 203.0.113.66' -H 'X-Forwarded-Proto: https' \
+        -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "http://127.0.0.1:$HTTP/api/v1/auth/login"
+}
+wait_for 20 answers 127.0.0.1 200
+signed_in || fail "sign-in at the IP address on port 80 failed"
+sessions="$(curl -fsS -b "$WORK/jar80" "http://127.0.0.1:$HTTP/api/v1/auth/sessions")"
+if grep -q '203.0.113.66' <<<"$sessions"; then fail "the console believed a forged address: $sessions"; fi
+[ "$(port80 unknown.example /)" = 404 ] || fail "an unknown name on port 80 does not get 404"
+[ "$(port80 127.0.0.1 /.well-known/acme-challenge/unknown-token)" = 404 ] || fail "a certificate check reached the console"
+[ "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$HTTPS/")" != 200 ] || fail "the console answers at the IP address over HTTPS"
+
 step "Create a website, publish, serve it over HTTP and HTTPS"
 api POST /sites '{"data":{"name":"Smoke","enabled":true,"type":"static","domains":["smoke.localhost"],"tls":{"enabled":true,"redirectHttp":false,"hsts":null},"certMode":"internal","acmeChallenge":"http-01","dnsProviderId":"","profileId":"balanced","accessPolicyId":"","accessLog":true,"allowEncodedSlashes":false,"notes":"","responseHeaders":{},"routes":[{"match":{"path":"/","pathType":"prefix"},"action":{"type":"static","static":{"root":"@managed","index":["index.html"],"compress":true}}}]}}' >/dev/null
 published="$(api POST /config/publish '{"comment":"smoke test"}')"
@@ -127,16 +144,85 @@ console_back() { local p; p="$(child wabby-console)" && [ -n "$p" ] && [ "$p" !=
 wait_for 30 console_back
 [ "$(child wabby-engine)" = "$engine_pid" ] || fail "the engine was restarted along with the console"
 
+step "An engine that keeps failing: port 80 leads to the console, and goes back to the websites"
+# Another program takes port 443, so every new start of the engine fails until it is gone.
+# shellcheck disable=SC2016 # the script is for the shell inside the container
+docker exec -d "$NAME" wabby-entrypoint sh -c 'touch /tmp/blocked; while [ -e /tmp/blocked ]; do nc -lk -p 443 -e true; sleep 0.05; done'
+wait_for 10 inside test -e /tmp/blocked
+console_pid="$(child wabby-console)"
+inside mv /data/console/access.json /data/console/access.kept
+inside kill -KILL "$engine_pid"
+# shellcheck disable=SC2016
+rescue() { local p; p="$(inside sh -c 'for p in $(cat /proc/1/task/*/children); do if tr "\0" " " < "/proc/$p/cmdline" | grep -q "wabby-console rescue"; then echo "$p"; fi; done')" && [ -n "$p" ]; }
+wait_for 60 rescue
+# Without the file that says so (every install made before 1.6) nothing leads to the console.
+wait_for 20 answers 127.0.0.1 503
+if inside wabby healthcheck >/dev/null 2>&1; then fail "the health check passes without the engine"; fi
+# The command that opens the console for a while works also there.
+docker exec "$NAME" wabby console open >/dev/null || fail "wabby console open failed while the engine is down"
+wait_for 45 signed_in
+wait_for 45 answers smoke.localhost 503 # a website's name never leads to the console
+docker exec "$NAME" wabby console close >/dev/null
+wait_for 45 answers 127.0.0.1 503
+inside mv /data/console/access.kept /data/console/access.json # back to a new installation
+wait_for 60 answers 127.0.0.1 200
+wait_for 45 answers smoke.localhost 503 # a website's name never leads to the console
+wait_for 45 signed_in
+# A frozen console with a request waiting for it must not keep the port from the engine.
+inside kill -STOP "$console_pid"
+wait_for 60 rescue
+curl -s -m 60 -o /dev/null "http://127.0.0.1:$HTTP/" &
+waiting=$!
+# shellcheck disable=SC2016
+inside sh -c 'rm /tmp/blocked; kill $(pidof nc)'
+wait_for 60 served
+if rescue; then fail "the rescue still runs next to the engine"; fi
+inside kill -CONT "$console_pid"
+wait_for 30 answers 127.0.0.1 200 # now through the engine again
+[ "$(port80 unknown.example)" = 404 ] || fail "an unknown name does not get 404 with the engine running"
+wait "$waiting" || true
+wait_for 30 inside wabby healthcheck
+
 step "Websites are served again after the container restarts"
 docker restart "$NAME" >/dev/null
 wait_for 30 served
 wait_for 60 healthy "$NAME"
+wait_for 20 answers 127.0.0.1 200 # nobody has signed in at a name of the console yet
+
+step "Locked out in every way: wabby console open leads back to the sign-in page"
+inside sh -c 'echo "{\"mode\":\"off\"}" > /data/console/access.json' # an install that keeps the console away from port 80
+docker restart "$NAME" >/dev/null
+wait_for 60 healthy "$NAME"
+wait_for 20 answers 127.0.0.1 404
+locked() {
+    [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $BASE" \
+        -d '{"username":"admin","password":"a wrong password"}' "$BASE/api/v1/auth/login")" = 429 ]
+}
+wait_for 30 locked
+rule="$(api POST /ip-rules '{"data":{"cidr":"0.0.0.0/0","action":"deny","drop":true,"reason":"smoke test"}}' | sed -n 's/^{"kind":"[^"]*","id":"\([^"]*\)".*/\1/p')"
+[ -n "$rule" ] || fail "the IP rule was not created"
+wait_for 20 answers smoke.localhost 000 # no answer at all
+answers 127.0.0.1 000 || fail "the drop rule does not hold at the IP address"
+said="$(docker exec "$NAME" wabby console open)"
+grep -q 'http://SERVER-IP$' <<<"$said" || fail "wabby console open does not say what to open: $said"
+grep -Eq 'for 30 minutes, until [0-9]{2}:[0-9]{2} ' <<<"$said" || fail "wabby console open does not say until when: $said"
+wait_for 10 signed_in
+answers smoke.localhost 000 || fail "a website answers a blocked address while the console is open for a while"
+if https_ok; then fail "a website answers a blocked address over HTTPS while the console is open for a while"; fi
+docker exec "$NAME" wabby console close >/dev/null
+wait_for 5 answers 127.0.0.1 000
+api DELETE "/ip-rules/$rule" >/dev/null
+wait_for 20 served
+answers 127.0.0.1 404 || fail "the IP address still leads to the console"
 
 step "Password reset through docker exec"
 NEW="reset-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\n' "$NEW" | docker exec -i "$NAME" wabby-console reset-password admin >/dev/null
 curl -fsS -o /dev/null -H 'Content-Type: application/json' -H "Origin: $BASE" \
     -d "{\"username\":\"admin\",\"password\":\"$NEW\"}" "$BASE/api/v1/auth/login" || fail "sign-in with the reset password failed"
+PASSWORD="$NEW"
+docker exec "$NAME" wabby console open >/dev/null
+wait_for 10 signed_in
 
 step "The administrator's password from a secret file (WABBY_ADMIN_PASSWORD_FILE)"
 compose down -v >/dev/null

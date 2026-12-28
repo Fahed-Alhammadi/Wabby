@@ -18,6 +18,7 @@ import (
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // Options is everything the console needs before it can read its own settings.
@@ -57,6 +58,7 @@ type Manager struct {
 	masterKey []byte
 	engine    *control.Client
 	trusted   []netip.Prefix
+	access    door.Access // how the console is reached at the IP address (access.go)
 
 	mux     *http.ServeMux
 	routes  []routeInfo
@@ -89,8 +91,10 @@ type Manager struct {
 	engineOnline  atomic.Bool
 	engineStatus  atomic.Pointer[control.Status]
 	engineStarted time.Time
+	resend        bool // a backup was put back (resendMarker); guarded by syncMu
 	certsDirty    atomic.Bool
 	rulesDirty    atomic.Bool
+	accessDirty   atomic.Bool
 	listsDirty    atomic.Bool
 	listSyncMu    sync.Mutex // one list download at a time
 	lists         listCache
@@ -164,6 +168,13 @@ func New(opt Options) (*Manager, error) {
 		m.Close()
 		return nil, errors.New("master.key does not belong to this database; restore the key that was saved with it")
 	}
+	if err := m.loadAccess(ctx); err != nil {
+		m.Close()
+		return nil, err
+	}
+	if _, err := os.Stat(filepath.Join(opt.DataDir, resendMarker)); err == nil {
+		m.resend = true
+	}
 	if err := m.seed(ctx); err != nil {
 		m.Close()
 		return nil, err
@@ -212,6 +223,7 @@ func (m *Manager) Start() error {
 			}
 		}
 	}()
+	m.background("console window", time.Second, m.watchWindow())
 	m.background("insights", 5*time.Second, m.collect)
 	m.background("certificates", time.Minute, m.certificateTick)
 	m.background("deliveries", 10*time.Second, m.deliveryTick)

@@ -126,6 +126,14 @@ type IPRulesRequest struct {
 	Rules []config.IPRule `json:"rules"`
 }
 
+// ConsoleAccess tells the engine whether the console may be opened at the IP address on port 80.
+// It is no part of the configuration, so going back to an older one neither opens nor closes it.
+type ConsoleAccess struct {
+	Open bool `json:"open"`
+	// OffMode: not even an engine that runs without any configuration may open it.
+	OffMode bool `json:"offMode"`
+}
+
 // IPListState is a list the engine holds: its ID, the SHA-256 of the text it was sent and the
 // number of entries read from it.
 type IPListState struct {

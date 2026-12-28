@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -150,6 +151,7 @@ type EngineSettings struct {
 	IdleTimeoutSec       int                 `json:"idleTimeoutSec"`
 	MaxConnections       int                 `json:"maxConnections"`
 	DefaultMaxBodyMB     int                 `json:"defaultMaxBodyMB"`
+	PHPUploadSpaceMB     int                 `json:"phpUploadSpaceMB,omitempty"`
 	CacheMB              int                 `json:"cacheMB"`          // memory for cached upstream answers
 	CacheDiskMB          int                 `json:"cacheDiskMB"`      // 0: no cache on disk
 	CacheMaxObjectMB     int                 `json:"cacheMaxObjectMB"` // largest answer cached
@@ -181,6 +183,10 @@ const defaultHSTSMaxAgeSec = 180 * 86400
 func defaultSiteDefaults() SiteDefaults {
 	return SiteDefaults{RedirectHTTP: true, HSTSMaxAgeSec: defaultHSTSMaxAgeSec}
 }
+
+// defaultPHPUploadSpaceMB is stored as 0. An older configuration without it is then the same as before,
+// and an update does not show a change that nobody made.
+const defaultPHPUploadSpaceMB = 4096
 
 func defaultEngineSettings() EngineSettings {
 	e := EngineSettings{TrustedProxies: []string{}, Proxies: []config.ProxyGroup{}, MaxHeaderKB: 64, ReadHeaderTimeoutSec: 10, IdleTimeoutSec: 120, DefaultMaxBodyMB: 100, CacheMB: 64,
@@ -365,6 +371,7 @@ func (m *Manager) settingsRoutes() {
 	m.route("GET", "/settings/engine", roleViewer, "Settings", "Global engine settings (draft)", func(c *ctx) error {
 		e := m.engineSettings(c.r.Context(), m.db)
 		e.CrowdSec.APIKeySet, e.CrowdSec.APIKey = e.CrowdSec.APIKey != "", ""
+		e.PHPUploadSpaceMB = cmp.Or(e.PHPUploadSpaceMB, defaultPHPUploadSpaceMB)
 		_, err := os.Stat(m.geoipPath())
 		return c.ok(map[string]any{"settings": e, "geoipInstalled": err == nil, "geoip": m.geoipInfo()})
 	})
@@ -429,8 +436,15 @@ func (m *Manager) settingsRoutes() {
 		old := m.engineSettings(rctx, m.db)
 		in := old
 		in.CrowdSec.APIKey = ""
+		in.PHPUploadSpaceMB = cmp.Or(old.PHPUploadSpaceMB, defaultPHPUploadSpaceMB)
 		if err := c.bind(&in); err != nil {
 			return err
+		}
+		if in.PHPUploadSpaceMB < 1024 || in.PHPUploadSpaceMB > 1<<20 {
+			return errInvalid([]fieldError{{"phpUploadSpaceMB", "Choose between 1024 and 1048576 MB."}}, "Check the space for uploads to PHP websites.")
+		}
+		if in.PHPUploadSpaceMB == defaultPHPUploadSpaceMB {
+			in.PHPUploadSpaceMB = 0
 		}
 		if in.CrowdSec.APIKey != "" {
 			in.CrowdSec.APIKey = m.seal(in.CrowdSec.APIKey)

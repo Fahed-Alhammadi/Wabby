@@ -236,9 +236,9 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	s := &session{IDHash: sha256hex(raw), UserID: u.ID, CSRF: randomToken(24), MFAPending: mfaPending,
 		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.clientIP(r), UserAgent: truncate(r.UserAgent(), 200), Method: method}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
-		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method)
+	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method, secure)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
+		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method, m.isHTTPS(r))
 	if err != nil {
 		return nil, err
 	}
@@ -252,14 +252,16 @@ func (m *Manager) clearCookie(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
 
-func (m *Manager) sessionUser(ctx context.Context, raw string) (*session, *User) {
+// sessionUser finds the session of a cookie. https says that the request came over HTTPS for sure:
+// a session made over plain HTTP does not count there.
+func (m *Manager) sessionUser(ctx context.Context, raw string, https bool) (*session, *User) {
 	if len(raw) != 64 {
 		return nil, nil
 	}
 	var s session
 	var exp string
 	err := m.db.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method
-		FROM sessions WHERE id_hash = ?`, sha256hex(raw)).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent, &s.Method)
+		FROM sessions WHERE id_hash = ? AND (secure = 1 OR NOT ?)`, sha256hex(raw), https).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent, &s.Method)
 	if err != nil {
 		return nil, nil
 	}
@@ -407,6 +409,13 @@ func (l *loginLimiter) reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.entries, key)
+}
+
+// clear forgets every try and lock.
+func (l *loginLimiter) clear() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	clear(l.entries)
 }
 
 // ---- TOTP (RFC 6238, SHA-1, 6 digits, 30 seconds) ----

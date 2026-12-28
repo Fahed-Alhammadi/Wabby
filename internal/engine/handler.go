@@ -68,6 +68,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.Host = host
+	if wasDropped(r) && !(e.windowOpen() && e.atAddress(rt, r, info)) {
+		e.connDropped(peerAddr(r.RemoteAddr))
+		info.Shield, info.closed = "ip", true
+		panic(http.ErrAbortHandler) // closes the connection without an answer
+	}
 
 	// ACME HTTP-01 answers come before any redirect or site lookup, for the exact host and token.
 	if r.TLS == nil && strings.HasPrefix(r.URL.Path, acmeChallengePrefix) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
@@ -81,6 +86,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+	}
+
+	if e.atAddress(rt, r, info) {
+		e.serveAtAddress(rec, r, info)
+		return
 	}
 
 	site := rt.findSite(host)

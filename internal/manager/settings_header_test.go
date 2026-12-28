@@ -88,3 +88,44 @@ func TestCDNHeadersSetting(t *testing.T) {
 		}
 	}
 }
+
+// The space for uploads to PHP websites reaches the engine. The default is stored as "not set", so an
+// update shows no change that nobody made.
+func TestPHPUploadSpaceSetting(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	r.publish()
+	var e struct {
+		Settings struct{ PHPUploadSpaceMB int }
+	}
+	for _, c := range []struct{ put, stored int }{{0, 0}, {2048, 2048}, {4096, 0}} {
+		if c.put != 0 {
+			r.call("PUT", "/settings/engine", map[string]any{"phpUploadSpaceMB": c.put}, nil)
+		}
+		r.call("PUT", "/settings/engine", map[string]any{"http3": false}, nil) // leaves it alone
+		r.call("GET", "/settings/engine", nil, &e)
+		d, err := r.m.loadDraft(t.Context(), r.m.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := r.m.compile(d, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := c.put
+		if want == 0 {
+			want = 4096
+		}
+		if e.Settings.PHPUploadSpaceMB != want || d.Engine.PHPUploadSpaceMB != c.stored || snap.Global.PHPUploadSpaceBytes != int64(c.stored)<<20 {
+			t.Errorf("%+v: shown %d, stored %d, for the engine %d", c, e.Settings.PHPUploadSpaceMB, d.Engine.PHPUploadSpaceMB, snap.Global.PHPUploadSpaceBytes)
+		}
+		if strings.Contains(mustJSON(d.Engine), "phpUploadSpaceMB") != (c.stored != 0) {
+			t.Errorf("%+v: stored as %s", c, mustJSON(d.Engine))
+		}
+	}
+	for _, bad := range []int{0, 1023, 1<<20 + 1} {
+		if msg := r.fail(422, "PUT", "/settings/engine", map[string]any{"phpUploadSpaceMB": bad}); !strings.Contains(msg, "phpUploadSpaceMB") {
+			t.Errorf("%d: %s", bad, msg)
+		}
+	}
+}

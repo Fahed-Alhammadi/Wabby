@@ -508,6 +508,12 @@ func ApplyPendingRestore(dataDir, sitesDir string, log func(string)) error {
 	if err := os.WriteFile(filepath.Join(dataDir, signOutMarker), nil, 0o600); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(dataDir, resendMarker), nil, 0o600); err != nil {
+		return err
+	}
+	if err := accessAfterRestore(dataDir); err != nil {
+		return err
+	}
 	for _, name := range []string{"wabby.db", "wabby.db-wal", "wabby.db-shm", "master.key"} {
 		if _, err := os.Stat(filepath.Join(dataDir, name)); err == nil {
 			if err := os.Rename(filepath.Join(dataDir, name), filepath.Join(keep, name)); err != nil {

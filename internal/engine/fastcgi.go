@@ -3,15 +3,18 @@ package engine
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/textproto"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,17 +33,21 @@ type fastcgiHandler struct {
 	address string
 	index   string
 	timeout time.Duration // how long PHP may stay silent, not how long an answer may take
+	allowed int64         // the limit of the route for a request body, 0 when it has none
 	maxHeld int64         // the largest request body that is stored before PHP is asked
 	quiet   time.Duration // how long a visitor may send nothing of an upload
+	uploads *uploadSpace
+	full    func(r *http.Request, info *reqInfo, msg string) // tells that an upload found no room
 }
 
-func newFastCGIHandler(cfg *config.FastCGIAction, route *config.Route) (*fastcgiHandler, error) {
+func newFastCGIHandler(cfg *config.FastCGIAction, route *config.Route, uploads *uploadSpace) (*fastcgiHandler, error) {
 	st, err := newStaticHandler(&config.StaticAction{Root: cfg.Root, Index: []string{"index.html"}}, route)
 	if err != nil {
 		return nil, err
 	}
 	h := &fastcgiHandler{cfg: cfg, static: st, network: "tcp", address: cfg.Address, index: cfg.Index,
-		timeout: time.Duration(cfg.TimeoutSec) * time.Second, maxHeld: max(maxHeldBody, route.MaxBodyBytes), quiet: time.Minute}
+		timeout: time.Duration(cfg.TimeoutSec) * time.Second, quiet: time.Minute, uploads: uploads}
+	h.allow(route.MaxBodyBytes)
 	if strings.HasPrefix(cfg.Address, "unix:") {
 		h.network, h.address = "unix", strings.TrimPrefix(cfg.Address, "unix:")
 	}
@@ -52,6 +59,9 @@ func newFastCGIHandler(cfg *config.FastCGIAction, route *config.Route) (*fastcgi
 	}
 	return h, nil
 }
+
+// allow sets the limit of the route for a request body.
+func (h *fastcgiHandler) allow(n int64) { h.allowed, h.maxHeld = n, max(maxHeldBody, n) }
 
 func (h *fastcgiHandler) close() { h.static.close() }
 
@@ -153,15 +163,20 @@ func (h *fastcgiHandler) run(w http.ResponseWriter, r *http.Request, script, pat
 	// of its few workers. One too large to store is refused: PHP-FPM runs the script also with half
 	// of a body, whatever it is told.
 	body, size := io.Reader(nil), r.ContentLength
+	own := h.uploads.own(h.allowed)
+	limit := min(h.maxHeld, own) // a larger one could never fit
 	switch {
 	case r.Body == nil || r.Body == http.NoBody || size == 0:
 		size = 0
-	case size > h.maxHeld:
+	case size > limit:
 		ownError(w, r, http.StatusRequestEntityTooLarge, "")
 		return
 	default:
-		held, n, err := holdBody(newLiveBody(w, r.Body, h.quiet), h.maxHeld, limitKeyIP(info.ClientIP))
+		held, n, err := holdBody(newLiveBody(w, r.Body, h.quiet), limit, h.uploads.file(limitKeyIP(info.ClientIP), own))
 		if err != nil {
+			if h.full != nil && errors.Is(err, errHeldFull) {
+				h.full(r, info, "PHP uploads: "+err.Error())
+			}
 			ownError(w, r, bodyErrorCode(err), "")
 			return
 		}
@@ -360,71 +375,240 @@ const (
 	// maxHeldBody is the largest body that is stored when the route has no higher limit of its own.
 	// The route's limit, if it has one, is already part of the body.
 	maxHeldBody = 1 << 30
-	// maxHeldTotal is how much all requests together may store, so that nobody can fill the disk
-	// with uploads, and maxHeldEach how much of it one visitor may use. A route with a
-	// higher limit lets a visitor store more; that part does not count for the others.
-	maxHeldTotal = 4 << 30
-	maxHeldEach  = 1 << 30
+	// defaultUploadSpace is how much all requests together may store, unless the settings say otherwise.
+	defaultUploadSpace = 4 << 30
+	// youngUpload is the age up to which an upload is too new to be called slow.
+	youngUpload = 10 * time.Second
+	// speedSlot is a third of the time over which the speed of an upload is measured.
+	speedSlot = 5 * time.Second
 )
 
-// heldUploads counts the bytes in the temporary files of all requests.
-var heldUploads = heldBytes{by: map[string]int64{}}
+// uploadSpace is the room for the temporary files of all requests, so that nobody can fill the disk
+// with uploads. One visitor may use a quarter of it. A route with a higher limit lets a visitor
+// store more; that part does not count for the others.
+//
+// When it is full, the slowest upload has to go. Otherwise a few visitors who hardly send anything
+// could keep everybody else out.
+type uploadSpace struct {
+	now func() time.Time
 
-type heldBytes struct {
-	mu  sync.Mutex
-	all int64
-	by  map[string]int64 // per visitor, as limitKeyIP names them
+	mu   sync.Mutex
+	size int64
+	used int64                // what counts of all visitors
+	by   map[string]*uploader // per visitor, as limitKeyIP names them
 }
 
-// take asks for room for n more bytes of a visitor's upload. own is how much the visitor may store
-// at the same time. Only the first maxHeldEach of it count for the limit that everybody shares, so
-// one visitor alone cannot use that up, also not on a route that allows very large uploads.
-func (h *heldBytes) take(who string, n, own int64) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	had := h.by[who]
-	shared := min(had+n, maxHeldEach) - min(had, maxHeldEach)
-	if had+n > own || h.all+shared > maxHeldTotal {
-		return false
+// uploader is what one visitor has stored.
+type uploader struct {
+	n     int64
+	open  int64                  // the part of n in uploads that are still coming in
+	files map[*heldFile]struct{} // these uploads
+}
+
+func newUploadSpace() *uploadSpace {
+	return &uploadSpace{now: time.Now, size: defaultUploadSpace, by: map[string]*uploader{}}
+}
+
+// resize changes how much may be stored. Uploads that are too much now go when the next one needs room.
+func (s *uploadSpace) resize(size int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.size, s.used = size, 0
+	for _, v := range s.by {
+		s.used += s.counted(v.n)
 	}
-	h.all += shared
-	h.by[who] = had + n
-	return true
 }
 
-func (h *heldBytes) give(who string, n int64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	had := h.by[who]
-	h.all -= min(had, maxHeldEach) - min(had-n, maxHeldEach)
-	if h.by[who] = had - n; h.by[who] <= 0 {
-		delete(h.by, who)
+// own is how much one visitor may store at the same time on a route that allows bodies of this size.
+func (s *uploadSpace) own(allowed int64) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(s.counted(s.size), allowed)
+}
+
+// counted is how much of a visitor's n bytes counts for the limit that everybody shares.
+func (s *uploadSpace) counted(n int64) int64 { return min(n, s.size/4) }
+
+// file starts an upload of a visitor who may store own bytes at the same time.
+func (s *uploadSpace) file(who string, own int64) *heldFile {
+	return &heldFile{space: s, who: who, own: own, since: s.now()}
+}
+
+// take asks for room for n more bytes of an upload.
+func (s *uploadSpace) take(u *heldFile, n int64) error {
+	s.mu.Lock()
+	ended, err := s.takeLocked(u, n)
+	s.mu.Unlock()
+	// Before the new bytes are written, but not under the lock: freeing a large file can take a moment.
+	for _, f := range ended {
+		f.f.Close()
+	}
+	return err
+}
+
+func (s *uploadSpace) takeLocked(u *heldFile, n int64) (ended []*heldFile, err error) {
+	if u.ended {
+		return nil, errUploadEnded
+	}
+	if v := s.by[u.who]; n > u.own || v != nil && v.n+n > u.own {
+		return nil, errHeldFull
+	}
+	if !s.fits(u.who, n) {
+		if ended = s.makeRoom(u, n); !s.fits(u.who, n) {
+			return ended, errHeldFull
+		}
+	}
+	v := s.by[u.who]
+	if v == nil {
+		v = &uploader{files: map[*heldFile]struct{}{}}
+		s.by[u.who] = v
+	}
+	v.files[u] = struct{}{}
+	v.open += n
+	s.count(u.who, v, n)
+	u.n += n
+	u.speed(s.now()) // starts a new slot if it is time
+	u.recent[u.slot%int64(len(u.recent))] += n
+	return ended, nil
+}
+
+func (s *uploadSpace) fits(who string, n int64) bool {
+	had := int64(0)
+	if v := s.by[who]; v != nil {
+		had = v.n
+	}
+	return s.used+s.counted(had+n)-s.counted(had) <= s.size
+}
+
+func (s *uploadSpace) count(who string, v *uploader, n int64) {
+	s.used += s.counted(v.n+n) - s.counted(v.n)
+	if v.n += n; v.n == 0 {
+		delete(s.by, who)
 	}
 }
 
-var errHeldFull = errors.New("too many uploads are stored at the same time")
+// makeRoom ends the slowest uploads until n more bytes of u fit, or until u itself is the slowest.
+// A visitor who holds less than half of the average is left alone: a small photo from a slow phone
+// is not what fills the space. Half and not all of it, because many slow uploads could otherwise hide
+// below the average behind one large honest one. This way those left alone never hold half of the space.
+func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
+	type candidate struct {
+		f     *heldFile
+		young bool
+		speed float64
+	}
+	var slow []candidate
+	now := s.now()
+	for _, v := range s.by {
+		if 2*int64(len(s.by))*s.counted(v.open) < s.used {
+			continue
+		}
+		for f := range v.files {
+			slow = append(slow, candidate{f, now.Sub(f.since) < youngUpload, f.speed(now)})
+		}
+	}
+	slices.SortFunc(slow, func(a, b candidate) int {
+		if a.young != b.young {
+			if a.young {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(a.speed, b.speed), cmp.Compare(b.f.n, a.f.n))
+	})
+	// A little more than needed, so that thousands of tiny uploads are not sorted again for every write.
+	spare, before := min(s.size/256, 16<<20), s.used
+	for _, c := range slow {
+		if c.f == u || s.fits(u.who, n) && (c.young || before-s.used >= spare) {
+			break
+		}
+		s.drop(c.f)
+		c.f.ended = true
+		ended = append(ended, c.f)
+	}
+	return ended
+}
+
+// drop gives the space of an upload back.
+func (s *uploadSpace) drop(u *heldFile) {
+	v := s.by[u.who]
+	if v == nil || u.n == 0 {
+		return
+	}
+	if !u.whole {
+		v.open -= u.n
+		delete(v.files, u)
+	}
+	s.count(u.who, v, -u.n)
+	u.n = 0
+}
+
+// complete says that all of an upload has arrived. From then on it is not ended any more.
+func (s *uploadSpace) complete(u *heldFile) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u.ended {
+		return errUploadEnded
+	}
+	if v := s.by[u.who]; v != nil && !u.whole {
+		v.open -= u.n
+		delete(v.files, u)
+	}
+	u.whole = true
+	return nil
+}
+
+var (
+	errHeldFull    = errors.New("no room for another upload")
+	errUploadEnded = fmt.Errorf("%w, so the slowest one was ended", errHeldFull)
+)
 
 // heldFile is a request body in a file that has no name any more. It goes with Close.
 type heldFile struct {
-	f      *os.File
-	who    string
-	n, own int64
+	f     *os.File
+	space *uploadSpace
+	who   string
+	own   int64
+	since time.Time
+
+	// These belong to the lock of the space.
+	n      int64
+	whole  bool // all of it has arrived
+	ended  bool // it had to make room, and the file is closed
+	recent [3]int64
+	slot   int64 // the newest of recent, counted from since
+}
+
+// speed is how many bytes a second came in lately: over the last 10 to 15 seconds.
+func (h *heldFile) speed(now time.Time) float64 {
+	size := int64(len(h.recent))
+	slot := int64(now.Sub(h.since) / speedSlot)
+	first := max(0, slot-size+1)
+	for i := max(first, h.slot+1); i <= slot; i++ {
+		h.recent[i%size] = 0
+	}
+	h.slot = slot
+	sum := int64(0)
+	for _, n := range h.recent {
+		sum += n
+	}
+	return float64(sum) / max(1, (now.Sub(h.since)-time.Duration(first)*speedSlot).Seconds())
 }
 
 func (h *heldFile) Read(p []byte) (int, error) { return h.f.Read(p) }
 
 func (h *heldFile) Write(p []byte) (int, error) {
-	if !heldUploads.take(h.who, int64(len(p)), h.own) {
-		return 0, errHeldFull
+	if err := h.space.take(h, int64(len(p))); err != nil {
+		return 0, err
 	}
-	h.n += int64(len(p))
 	return h.f.Write(p)
 }
 
 func (h *heldFile) Close() error {
 	err := h.f.Close()
-	heldUploads.give(h.who, h.n)
-	h.n = 0
+	h.space.mu.Lock()
+	defer h.space.mu.Unlock()
+	h.space.drop(h)
 	return err
 }
 
@@ -495,8 +679,8 @@ func (l *liveWriter) Write(p []byte) (int, error) {
 	}
 }
 
-// holdBody reads a request body to its end. The caller closes what it returns.
-func holdBody(body io.Reader, limit int64, who string) (io.ReadCloser, int64, error) {
+// holdBody reads a request body to its end, a longer one into f. The caller closes what it returns.
+func holdBody(body io.Reader, limit int64, f *heldFile) (io.ReadCloser, int64, error) {
 	src := &errReader{r: body}
 	var buf bytes.Buffer
 	n, err := io.CopyN(&buf, src, memBody)
@@ -511,9 +695,12 @@ func holdBody(body io.Reader, limit int64, who string) (io.ReadCloser, int64, er
 		return nil, 0, err
 	}
 	os.Remove(file.Name()) // the open file stays usable, and nothing is left behind whatever happens
-	f := &heldFile{f: file, who: who, own: max(maxHeldEach, limit)}
+	f.f = file
 	n, err = io.Copy(f, io.MultiReader(&buf, io.LimitReader(src, limit-memBody+1)))
+	late := f.space.complete(f)
 	switch {
+	case late != nil:
+		err = late // whatever else went wrong: the file was closed
 	case src.err != nil:
 		err = visitorError{src.err}
 	case err == nil && n > limit:

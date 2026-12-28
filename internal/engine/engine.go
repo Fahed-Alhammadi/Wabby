@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // Options configure an engine process. They are infrastructure, known before any snapshot.
@@ -68,10 +70,14 @@ type Engine struct {
 	visitors   *visitorStore
 	ruleHits   ruleHitCounter
 	bans       *banList
+	access     atomic.Pointer[control.ConsoleAccess]
+	window     *door.WindowReader
+	console    *consoleHandler // the way in at the IP address (address.go)
 	geo        *geoDB
 	limiter    *tokenLimiter
 	eventGate  *tokenLimiter
 	perIP      *perIPCounter
+	uploads    *uploadSpace
 
 	applyMu       sync.Mutex
 	inFlight      atomic.Int64
@@ -109,6 +115,10 @@ func New(opt Options) (*Engine, error) {
 		certs: newCertStore(), challenges: newChallengeStore(), health: newHealthRegistry(), stats: newStats(), cache: newRespCache(),
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
+	e.uploads = newUploadSpace()
+	e.console = newConsoleHandler(e.consoleSocket())
+	e.window = door.NewWindowReader(filepath.Join(filepath.Dir(opt.ControlSocket), door.WindowName))
+	e.loadConsoleAccess()
 	e.lists = newListStore(filepath.Join(opt.StateDir, "iplists"))
 	e.ipRules = newIPRuleStore(e.lists)
 	var err error
@@ -192,6 +202,7 @@ func (e *Engine) install(rt *runtime) {
 	g := &rt.snap.Global
 	e.cache.configure(cacheLimits{mem: g.CacheBytes, disk: g.CacheDiskBytes, maxObject: g.CacheMaxObjectBytes,
 		maxTTL: time.Duration(g.CacheMaxTTLSec) * time.Second}, rt.gens)
+	e.uploads.resize(cmp.Or(g.PHPUploadSpaceBytes, defaultUploadSpace))
 	e.logs.enabled.Store(g.AccessLog.Enabled)
 	e.logs.maskIPs.Store(g.AccessLog.MaskIPs)
 	e.logs.file.setLimits(g.AccessLog.MaxSizeMB, g.AccessLog.MaxFiles, g.AccessLog.MaxAgeDays)
@@ -303,8 +314,9 @@ func (e *Engine) Start() error {
 			return fmt.Errorf("cannot listen for HTTP on %s: %v", e.opt.HTTPAddr, err)
 		}
 		e.httpSrv = mk()
+		e.httpSrv.ConnContext = markDropped
 		for _, ln := range lns {
-			go e.httpSrv.Serve(&limitListener{Listener: ln, e: e})
+			go e.httpSrv.Serve(&limitListener{Listener: ln, e: e, plain: true})
 		}
 	}
 	if e.opt.HTTPSAddr != "" {
@@ -433,6 +445,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 	}
 	e.logs.close()
 	e.cache.close()
+	e.console.close()
 	e.saveState()
 	return first
 }
@@ -471,7 +484,8 @@ func (e *Engine) Status() control.Status {
 // exhaust file descriptors or memory.
 type limitListener struct {
 	net.Listener
-	e *Engine
+	e     *Engine
+	plain bool // plain HTTP, where the console may be open at the IP address
 }
 
 func (l *limitListener) Accept() (net.Conn, error) {
@@ -485,6 +499,9 @@ func (l *limitListener) Accept() (net.Conn, error) {
 			continue
 		}
 		if peer := peerAddr(c.RemoteAddr().String()); l.e.ipRules.dropped(peer) {
+			if l.plain && l.e.windowOpen() {
+				return droppedConn{c}, nil // only for the console (address.go)
+			}
 			c.Close()
 			l.e.connDropped(peer)
 			continue

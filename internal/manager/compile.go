@@ -117,6 +117,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 	g.Proxies = e.Proxies
 	g.MaxHeaderBytes, g.ReadHeaderTimeoutSec, g.IdleTimeoutSec = e.MaxHeaderKB<<10, e.ReadHeaderTimeoutSec, e.IdleTimeoutSec
 	g.MaxConnections, g.DefaultMaxBodyBytes = e.MaxConnections, int64(e.DefaultMaxBodyMB)<<20
+	g.PHPUploadSpaceBytes = int64(e.PHPUploadSpaceMB) << 20
 	g.CacheBytes = int64(e.CacheMB) << 20
 	g.CacheDiskBytes, g.CacheMaxObjectBytes = int64(e.CacheDiskMB)<<20, int64(e.CacheMaxObjectMB)<<20
 	g.CacheMaxTTLSec = e.CacheMaxAgeHours * 3600
@@ -902,7 +903,7 @@ func (m *Manager) syncEngine(ctx context.Context) {
 	}
 
 	if m.publishMu.TryLock() {
-		if rev, err := m.activeRevision(ctx); err == nil && st.Revision != rev.Name {
+		if rev, err := m.activeRevision(ctx); err == nil && (st.Revision != rev.Name || m.resend) {
 			if d, err := rev.load(); err == nil {
 				if snap, err := m.compile(d, rev.Name); err == nil {
 					hash, _ := snap.Hash()
@@ -916,6 +917,10 @@ func (m *Manager) syncEngine(ctx context.Context) {
 						m.log.Warn("the engine refused the active revision", "revision", rev.Name, "message", resp.Message)
 					default:
 						m.log.Info("engine brought up to date", "revision", rev.Name)
+						if m.resend {
+							m.resend = false
+							os.Remove(filepath.Join(m.opt.DataDir, resendMarker))
+						}
 					}
 				}
 			}
@@ -940,6 +945,13 @@ func (m *Manager) syncEngine(ctx context.Context) {
 		if err != nil {
 			m.rulesDirty.Store(true)
 			m.log.Warn("IP rules could not be sent to the engine", "error", err.Error())
+		}
+	}
+	// After the IP rules, so that they hold before the address opens.
+	if restarted || m.accessDirty.Swap(false) {
+		if err := m.engine.SetConsoleAccess(ctx, m.engineAccess()); err != nil {
+			m.accessDirty.Store(true)
+			m.log.Warn("the engine could not be told whether the console is open at the IP address", "error", err.Error())
 		}
 	}
 	if restarted || m.visitorsDirty.Load() {

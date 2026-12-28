@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/fahed-alhammadi/wabby/internal/door"
 	"github.com/fahed-alhammadi/wabby/internal/launcher"
 	"github.com/fahed-alhammadi/wabby/internal/manager"
 	"github.com/fahed-alhammadi/wabby/internal/version"
@@ -59,6 +61,20 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println("healthy")
+		return
+	case "rescue":
+		// Started by `wabby` in place of an engine that keeps failing. It opens no database and
+		// reads no secrets, and must stay before anything that does.
+		run := filepath.Dir(*sock)
+		h := door.NewRescue(filepath.Join(*dataDir, door.AccessName), filepath.Join(run, door.WindowName), filepath.Join(run, "console.sock"), log)
+		// The next try of the engine is at most 30 seconds away, and `wabby` ends this program
+		// before it. Should nobody do that, it leaves by itself: the engine must get its port back.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := door.Serve(ctx, env("WABBY_HTTP_ADDR", ":8080"), h, log); err != nil {
+			log.Error("the rescue cannot listen", "error", err.Error())
+			os.Exit(1)
+		}
 		return
 	}
 

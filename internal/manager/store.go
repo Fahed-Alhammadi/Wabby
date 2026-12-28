@@ -171,6 +171,9 @@ var migrations = []string{
 	// email_trusted = 0: somebody who is no administrator chose the address of their own account, so
 	// it proves nothing about whose it is, and single sign-on does not link the account by it.
 	`ALTER TABLE users ADD COLUMN email_trusted INTEGER NOT NULL DEFAULT 1;`,
+	// secure = 0: the session was made over plain HTTP, where its cookie could be read, so it does
+	// not count over HTTPS. How older sessions were made is not known; they stay valid.
+	`ALTER TABLE sessions ADD COLUMN secure INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

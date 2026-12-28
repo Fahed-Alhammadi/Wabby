@@ -49,6 +49,7 @@ func (e *Engine) startControl() error {
 	mux.HandleFunc("POST /v1/apply", e.ctlApply)
 	mux.HandleFunc("PUT /v1/certificates", e.ctlCertificates)
 	mux.HandleFunc("PUT /v1/iprules", e.ctlIPRules)
+	mux.HandleFunc("PUT /v1/console-access", e.ctlConsoleAccess)
 	mux.HandleFunc("PUT /v1/challenges/http", e.ctlPutHTTPChallenge)
 	mux.HandleFunc("DELETE /v1/challenges/http", e.ctlDeleteHTTPChallenge)
 	mux.HandleFunc("PUT /v1/challenges/tlsalpn", e.ctlPutALPNChallenge)
@@ -195,6 +196,18 @@ func (e *Engine) ctlIPRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]int{"rules": len(req.Rules)})
+}
+
+func (e *Engine) ctlConsoleAccess(w http.ResponseWriter, r *http.Request) {
+	var req control.ConsoleAccess
+	if !readBody(w, r, &req) {
+		return
+	}
+	if err := e.SetConsoleAccess(req); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, control.ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"open": req.Open})
 }
 
 func challengeTTL(sec int) time.Duration {

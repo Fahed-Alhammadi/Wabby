@@ -256,11 +256,16 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 			case config.ActionFixed:
 				r.handler = &fixedHandler{cfg: rc.Action.Fixed}
 			case config.ActionFastCGI:
-				h, err := newFastCGIHandler(rc.Action.FastCGI, rc)
+				h, err := newFastCGIHandler(rc.Action.FastCGI, rc, e.uploads)
 				if err != nil {
 					return rt, fmt.Errorf("site %s route %s: %v", sc.ID, rc.ID, err)
 				}
-				h.maxHeld = max(h.maxHeld, r.maxBody) // r.maxBody may come from the default limit
+				h.allow(r.maxBody) // which may come from the default limit
+				h.full = func(req *http.Request, info *reqInfo, msg string) {
+					if e.eventGate.allow("uploads", 1.0/60, 1) { // one a minute for all visitors
+						r.policy.emit(req, info, "ratelimit", "block", "warning", "uploads", msg, false)
+					}
+				}
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
 			}

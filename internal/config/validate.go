@@ -302,6 +302,9 @@ func (v *validator) global(g *Global) {
 	if g.DefaultMaxBodyBytes < 0 {
 		v.add("global.defaultMaxBodyBytes", "must not be negative")
 	}
+	if n := g.PHPUploadSpaceBytes; n != 0 && (n < 1<<30 || n > 1<<40) {
+		v.add("global.phpUploadSpaceBytes", "must be between 1 GB and 1 TB")
+	}
 	if g.AccessLog.MaxSizeMB < 1 || g.AccessLog.MaxSizeMB > 10240 {
 		v.add("global.accessLog.maxSizeMB", "must be between 1 and 10240")
 	}

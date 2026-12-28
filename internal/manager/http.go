@@ -216,7 +216,7 @@ func (m *Manager) authorize(c *ctx, method, path, need string) *apiError {
 		}
 		c.token, c.user = tok, user
 	} else if ck, err := r.Cookie(sessionCookie); err == nil {
-		if s, u := m.sessionUser(r.Context(), ck.Value); s != nil {
+		if s, u := m.sessionUser(r.Context(), ck.Value, m.isHTTPS(r)); s != nil {
 			c.sess, c.user = s, u
 		}
 	}

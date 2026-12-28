@@ -1,55 +1,35 @@
 package engine
 
 import (
-	"context"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // consoleHandler sends requests to the Wabby console over its private socket, so the console
-// can have a name and HTTPS (which passkeys need) without opening its own port. The console
-// believes the forwarding headers only on that socket, and the engine sets them itself: the
-// visitor's address as the engine worked it out, and whether the visitor used HTTPS.
+// can have a name and HTTPS (which passkeys need) without opening its own port. The engine says
+// who the visitor is: the address as the engine worked it out, and whether HTTPS was used.
 type consoleHandler struct {
 	rp *httputil.ReverseProxy
 }
 
 func newConsoleHandler(socket string) *consoleHandler {
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "unix", socket)
-		},
-		MaxIdleConns: 16, IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 5 * time.Minute,
-	}
-	h := &consoleHandler{}
-	h.rp = &httputil.ReverseProxy{
-		Transport:  tr,
-		BufferPool: proxyBuffers,
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			in, out := pr.In, pr.Out
-			info := infoFrom(in)
-			out.URL.Scheme, out.URL.Host = "http", "console"
-			out.Host = in.Host
-			// ReverseProxy has removed the client's own X-Forwarded-* headers; X-Real-IP it keeps.
-			out.Header.Del("X-Real-IP")
-			proto := "http"
-			if info.HTTPS {
-				proto = "https"
-			}
-			out.Header.Set("X-Forwarded-Proto", proto)
-			out.Header.Set("X-Forwarded-Host", in.Host)
-			if info.ClientIP.IsValid() {
-				out.Header.Set("X-Real-IP", info.ClientIP.String())
-			}
-			out.Header.Set("X-Request-ID", info.ID)
-		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			plainError(w, r, http.StatusBadGateway, "The Wabby console is not reachable")
-		},
-	}
+	h := &consoleHandler{rp: door.Proxy(socket, func(r *http.Request) door.Visitor {
+		info := infoFrom(r)
+		return door.Visitor{IP: info.ClientIP, HTTPS: info.HTTPS, RequestID: info.ID}
+	}, func(w http.ResponseWriter, r *http.Request, err error) {
+		plainError(w, r, http.StatusBadGateway, "The Wabby console is not reachable")
+	})}
+	h.rp.BufferPool = proxyBuffers
+	return h
+}
+
+// answerSoon is for what strangers can ask for: nothing there takes long, and a console that hangs
+// must not hold their connections for as long as it may take over a backup.
+func (h *consoleHandler) answerSoon() *consoleHandler {
+	h.rp.Transport.(*http.Transport).ResponseHeaderTimeout = 5 * time.Minute
 	return h
 }
 

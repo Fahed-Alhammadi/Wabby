@@ -37,7 +37,7 @@ func newDeployHook(e *Engine, shield *shieldRT, sc *config.Site) *deployHookRT {
 		path:    config.DeployHookPrefix + sc.DeployHook.Token,
 		target:  "/api/v1/hooks/deploy/" + sc.ID,
 		policy:  p,
-		handler: newConsoleHandler(e.consoleSocket()),
+		handler: newConsoleHandler(e.consoleSocket()).answerSoon(),
 	}
 }
 

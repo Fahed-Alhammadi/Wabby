@@ -159,6 +159,11 @@ func (c *Client) SetIPRules(ctx context.Context, rules []config.IPRule) error {
 	return c.do(ctx, http.MethodPut, "/v1/iprules", IPRulesRequest{Rules: rules}, nil)
 }
 
+// SetConsoleAccess tells the engine whether the console may be opened at the IP address.
+func (c *Client) SetConsoleAccess(ctx context.Context, a ConsoleAccess) error {
+	return c.do(ctx, http.MethodPut, "/v1/console-access", a, nil)
+}
+
 // SetVisitors replaces the engine's visitor list.
 func (c *Client) SetVisitors(ctx context.Context, l *VisitorList) error {
 	return c.do(ctx, http.MethodPut, "/v1/visitors", l, nil)

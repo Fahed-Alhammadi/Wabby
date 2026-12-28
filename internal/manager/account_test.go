@@ -195,6 +195,8 @@ func TestRequestsOfOtherWebsites(t *testing.T) {
 	host := strings.TrimPrefix(r.base, "http://")
 	login := map[string]string{"username": testAdmin, "password": testPassword}
 	r.login()
+	// One session for all cases, which are about the origin: it counts over HTTP and HTTPS.
+	r.m.db.Exec("UPDATE sessions SET secure = 1")
 	for _, c := range []struct {
 		name string
 		want bool

@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"net/http/fcgi"
 	"net/http/httptest"
+	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
@@ -140,7 +143,7 @@ func phpHandler(t *testing.T, addr string) *fastcgiHandler {
 	t.Helper()
 	root := t.TempDir()
 	os.WriteFile(root+"/index.php", []byte("<?php"), 0o644) //nolint:errcheck
-	h, err := newFastCGIHandler(&config.FastCGIAction{Address: addr, ScriptRoot: "/x", Root: root, TimeoutSec: 1}, &config.Route{})
+	h, err := newFastCGIHandler(&config.FastCGIAction{Address: addr, ScriptRoot: "/x", Root: root, TimeoutSec: 1}, &config.Route{}, newUploadSpace())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +275,19 @@ func TestStoredUploadsCannotFillTheDisk(t *testing.T) {
 	if code, _ := ask(h, "POST", -1, io.MultiReader(strings.NewReader(big), iotest.ErrReader(io.ErrUnexpectedEOF))); code != 400 {
 		t.Errorf("a broken upload: %d", code)
 	}
-	if heldUploads.all != 0 || len(heldUploads.by) != 0 {
-		t.Errorf("still counted: %d %v", heldUploads.all, heldUploads.by)
+	noUploadsLeft(t, h.uploads)
+	const each = defaultUploadSpace / 4
+	stored := map[string]*heldFile{}
+	store := func(who string, n, own int64) error {
+		if stored[who] == nil {
+			stored[who] = h.uploads.file(who, own)
+		}
+		err := h.uploads.take(stored[who], n)
+		h.uploads.complete(stored[who]) //nolint:errcheck // so that it is not ended
+		return err
 	}
 	// One visitor cannot take the room of the others.
-	if !heldUploads.take("greedy", maxHeldEach, maxHeldEach) || heldUploads.take("greedy", 1, maxHeldEach) {
+	if h.uploads.own(0) != each || store("greedy", each, each) != nil || store("greedy", 1, each) == nil {
 		t.Error("the share of one visitor")
 	}
 	if code, _ := ask(h, "POST", -1, strings.NewReader(big)); code != 200 {
@@ -284,43 +295,294 @@ func TestStoredUploadsCannotFillTheDisk(t *testing.T) {
 	}
 	// Neither can one on a route that allows far more than everybody shares.
 	const huge = 10 << 30
-	if !heldUploads.take("greedy", huge-maxHeldEach, huge) || heldUploads.all != maxHeldEach {
-		t.Errorf("a huge upload counts as %d", heldUploads.all)
+	if store("huge", huge, h.uploads.own(huge)) != nil || h.uploads.used != 2*each {
+		t.Errorf("a huge upload counts as %d", h.uploads.used-each)
 	}
-	heldUploads.give("greedy", huge-maxHeldEach)
-	others := []string{"greedy", "a", "b", "c"}
-	for _, who := range others[1:] {
-		heldUploads.take(who, maxHeldEach, maxHeldEach)
+	for _, who := range []string{"a", "b"} {
+		store(who, each, each) //nolint:errcheck
 	}
-	if heldUploads.all != maxHeldTotal {
-		t.Errorf("shared: %d", heldUploads.all)
+	if h.uploads.used != defaultUploadSpace {
+		t.Errorf("shared: %d", h.uploads.used)
 	}
-	defer func() {
-		for _, who := range others {
-			heldUploads.give(who, maxHeldEach)
-		}
-		if heldUploads.all != 0 || len(heldUploads.by) != 0 {
-			t.Errorf("at the end: %d %v", heldUploads.all, heldUploads.by)
-		}
-	}()
 	if code, _ := ask(h, "POST", -1, strings.NewReader(big)); code != 503 {
 		t.Errorf("no room: %d, want 503", code)
 	}
 	if code, _ := ask(h, "POST", -1, strings.NewReader("small")); code != 200 {
 		t.Errorf("a small one needs no file: %d", code)
 	}
+	for _, f := range stored {
+		f.Close()
+		f.Close()
+	}
+	noUploadsLeft(t, h.uploads)
+}
+
+func noUploadsLeft(t *testing.T, s *uploadSpace) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used != 0 || len(s.by) != 0 {
+		t.Errorf("still counted: %d %v", s.used, s.by)
+	}
+}
+
+// testSpace is a space whose clock the test moves.
+func testSpace(size int64) (s *uploadSpace, wait func(time.Duration)) {
+	var gone atomic.Int64
+	start := time.Now()
+	s = newUploadSpace()
+	s.resize(size)
+	s.now = func() time.Time { return start.Add(time.Duration(gone.Load())) }
+	return s, func(d time.Duration) { gone.Add(int64(d)) }
+}
+
+// Who has to go when the space is full. Sizes are in MB; the space is 64, so one visitor gets 16.
+func TestTheSlowestUploadMakesRoom(t *testing.T) {
+	const mb = 1 << 20
+	type upload struct {
+		name         string // digits at the end tell the uploads of one visitor apart
+		size, lately float64
+		age          time.Duration
+		whole        bool
+	}
+	const old = time.Minute
+	hiding := []upload{{"honest", 14, 14, old, false}}
+	for i := range 25 {
+		hiding = append(hiding, upload{"slow" + string(rune('a'+i)), 2, float64(i) / 100, old, false})
+	}
+	var tiny []upload
+	for i := range 1024 {
+		tiny = append(tiny, upload{fmt.Sprintf("tiny%04d-", i), 1. / 16, float64(i) / 1e5, old, false})
+	}
+	for what, c := range map[string]struct {
+		have  []upload
+		asks  string
+		ended string
+		err   error
+	}{
+		"the slowest": {[]upload{{"a", 16, 3, old, false}, {"b", 16, 0, old, false}, {"c", 16, 1, old, false}, {"d", 16, 2, old, false}}, "new", "b", nil},
+		"not the small one of a slow phone": {[]upload{{"phone", 2, 0, old, false}, {"a", 16, 4, old, false}, {"b", 16, 3, old, false}, {"c", 16, 5, old, false}, {"d", 14, 6, old, false}},
+			"new", "b", nil},
+		"many slow ones cannot hide behind a large fast one": {hiding, "new", "slowa", nil},
+		"nor keep it from going on":                          {hiding, "honest", "slowa", nil},
+		"never a complete one":                               {[]upload{{"a", 16, 0, old, true}, {"b", 16, 1, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "b", nil},
+		"nobody when all are complete":                       {[]upload{{"a", 16, 0, old, true}, {"b", 16, 0, old, true}, {"c", 16, 0, old, true}, {"d", 16, 0, old, true}}, "new", "", errHeldFull},
+		"nobody when the slowest one asks":                   {[]upload{{"a", 14, 0, old, false}, {"b", 16, 1, old, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}, {"e", 2, 3, old, false}}, "a", "", errHeldFull},
+		"a new one comes last":                               {[]upload{{"a", 16, 1, old, false}, {"b", 16, 0, 9 * time.Second, false}, {"c", 16, 2, old, false}, {"d", 16, 3, old, false}}, "new", "a", nil},
+		"all that a visitor has beyond the share": {[]upload{{"x1", 30, 0, old, false}, {"x2", 30, 1, old, false}, {"b", 16, 2, old, false}, {"c", 16, 3, old, false}, {"d", 16, 4, old, false}},
+			"new", "x1 x2", nil},
+		"a few more of the tiny ones": {tiny, "new", "tiny0000- tiny0001- tiny0002- tiny0003-", nil},
+	} {
+		s, _ := testSpace(1 << 40)
+		files := map[string]*heldFile{"new": s.file("new", 1<<40)}
+		for _, u := range c.have {
+			f := s.file(strings.TrimRight(u.name, "0123456789"), 1<<40)
+			f.since = s.now().Add(-u.age)
+			if err := s.take(f, int64(u.size*mb)); err != nil {
+				t.Fatal(err)
+			}
+			f.recent[f.slot%3] = int64(u.lately * mb)
+			if u.whole {
+				s.complete(f) //nolint:errcheck
+			}
+			files[u.name] = f
+		}
+		s.resize(64 * mb)
+		if s.used != 64*mb {
+			t.Errorf("%s: %d used at the start", what, s.used)
+		}
+		err := s.take(files[c.asks], 32<<10)
+		var ended []string
+		for name, f := range files {
+			if f.ended {
+				ended = append(ended, name)
+				if f.n != 0 || s.take(f, 1) != errUploadEnded || s.complete(f) != errUploadEnded {
+					t.Errorf("%s: %s goes on", what, name)
+				}
+			}
+		}
+		slices.Sort(ended)
+		if got := strings.Join(ended, " "); got != c.ended || err != c.err {
+			t.Errorf("%s: ended %q %v, want %q %v", what, got, err, c.ended, c.err)
+		}
+		if s.used > s.size {
+			t.Errorf("%s: %d used at the end", what, s.used)
+		}
+		s.resize(32 * mb) // a change of the setting meanwhile does not upset the counters
+		for _, f := range files {
+			f.Close()
+		}
+		noUploadsLeft(t, s)
+	}
+}
+
+// The speed is that of the last 10 to 15 seconds, and a new upload is not punished for its age.
+func TestUploadSpeed(t *testing.T) {
+	s, wait := testSpace(1 << 30)
+	f := s.file("a", 1<<30)
+	for _, c := range []struct {
+		wait time.Duration
+		sent int64
+		want float64
+	}{{0, 1000, 1000}, {4 * time.Second, 0, 250}, {4 * time.Second, 1000, 250}, {4 * time.Second, 0, 2000. / 12}, {4 * time.Second, 0, 1000. / 11}, {5 * time.Second, 0, 0},
+		{time.Hour, 0, 0}, {0, 1000, 1000. / 11}} {
+		wait(c.wait)
+		if err := s.take(f, c.sent); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.speed(s.now()); got != c.want {
+			t.Errorf("after %v: %v, want %v", s.now().Sub(f.since), got, c.want)
+		}
+	}
+}
+
+// A few visitors who fill the space and then hardly send anything do not keep the others out. A slow
+// phone with a small photo is not the one that pays for it.
+func TestSlowUploadsDoNotBlockOthers(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	te := phpEngine(t, phpServer(t, countBody), func(s *config.Snapshot) { s.Global.TrustedProxies = []string{"127.0.0.1/32"} })
+	const each = 2 << 20
+	s, wait := testSpace(4 * each)
+	te.uploads.now = s.now
+	te.uploads.resize(4 * each)
+	type sender struct {
+		pw   *io.PipeWriter
+		code chan int
+	}
+	n := 0
+	for proto, c := range map[string]struct {
+		*http.Client
+		url string
+	}{"HTTP/1.1": {te.client(), "http://app.test/"}, "HTTP/2": {te.client(), "https://app.test/"}, "HTTP/3": {h3Client(te), "https://app.test/"}} {
+		post := func(body io.Reader) int {
+			n++
+			req, _ := http.NewRequest("POST", c.url, body)
+			req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", n))
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Errorf("%s: %v", proto, err)
+				return 0
+			}
+			defer resp.Body.Close()
+			io.Copy(io.Discard, resp.Body) //nolint:errcheck
+			return resp.StatusCode
+		}
+		stored := func() (used int64, visitors int) {
+			te.uploads.mu.Lock()
+			defer te.uploads.mu.Unlock()
+			return te.uploads.used, len(te.uploads.by)
+		}
+		start := func(size int) sender {
+			before, _ := stored()
+			pr, pw := io.Pipe()
+			u := sender{pw, make(chan int, 1)}
+			go func() { u.code <- post(unsized{pr}) }()
+			pw.Write(make([]byte, size)) //nolint:errcheck
+			waitFor(t, proto+": the upload is stored", func() bool { now, _ := stored(); return now == before+int64(size) })
+			return u
+		}
+		phone := start(200 << 10)
+		var slow []sender
+		for range 4 {
+			slow = append(slow, start(each-128<<10))
+		}
+		wait(20 * time.Second)
+		for i, u := range slow {
+			before, _ := stored()
+			u.pw.Write(make([]byte, (i+1)*8<<10)) //nolint:errcheck
+			waitFor(t, "a little more", func() bool { now, _ := stored(); return now == before+int64((i+1)*8<<10) })
+		}
+		if code := post(strings.NewReader(strings.Repeat("x", each))); code != 200 {
+			t.Errorf("%s: an honest upload: %d", proto, code)
+		}
+		if _, visitors := stored(); visitors != 4 {
+			t.Errorf("%s: %d visitors still have something stored, want the phone and three of the slow ones", proto, visitors)
+		}
+		for _, u := range append([]sender{phone}, slow...) {
+			go func() {
+				u.pw.Write(make([]byte, 1<<10)) //nolint:errcheck
+				u.pw.Close()
+			}()
+		}
+		if code := <-phone.code; code != 200 {
+			t.Errorf("%s: the phone: %d", proto, code)
+		}
+		for i, u := range slow { // the first one sent the least
+			if code, want := <-u.code, map[bool]int{true: 503, false: 200}[i == 0]; code != want {
+				t.Errorf("%s: slow upload %d: %d, want %d", proto, i, code, want)
+			}
+		}
+		noUploadsLeft(t, te.uploads)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("files left behind: %v", left)
+	}
+	if got := eventsOf(te, "ratelimit"); got != 1 {
+		t.Errorf("%d events in less than a minute, want 1", got)
+	}
+}
+
+// Many uploads at once, more than fit, while the size of the space changes: nothing stays counted, no
+// complete body is cut, and the answer is 200 or 503.
+func TestManyUploadsAtOnce(t *testing.T) {
+	h := phpHandler(t, phpServer(t, countBody))
+	h.uploads.resize(4 << 20)
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			size := 100<<10 + i*20<<10
+			r := httptest.NewRequest("POST", "http://app.test/", iotest.HalfReader(strings.NewReader(strings.Repeat("x", size))))
+			r.ContentLength = -1
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, withInfo(r, &reqInfo{ClientIP: netip.AddrFrom4([4]byte{198, 51, 100, byte(i)})}))
+			want := fmt.Sprintf("POST says %d, got %d <nil>", size, size)
+			if w.Code != 503 && (w.Code != 200 || w.Body.String() != want) {
+				t.Errorf("%d bytes: %d %q", size, w.Code, w.Body)
+			}
+		})
+	}
+	for i := range 20 {
+		time.Sleep(5 * time.Millisecond)
+		h.uploads.resize(int64(4+i%3) << 20)
+	}
+	wg.Wait()
+	noUploadsLeft(t, h.uploads)
+}
+
+// The size comes from the settings, and a quarter of it is the largest body without a limit of the route.
+func TestUploadSpaceSetting(t *testing.T) {
+	addr := phpServer(t, countBody)
+	for size, want := range map[int64]int64{0: defaultUploadSpace, 1 << 30: 1 << 30, 8 << 30: 8 << 30} {
+		te := phpEngine(t, addr, func(s *config.Snapshot) { s.Global.PHPUploadSpaceBytes = size })
+		if te.uploads.size != want {
+			t.Errorf("%d: the space is %d", size, te.uploads.size)
+		}
+		h := te.rt.Load().findSite("app.test").routes[0].handler.(*fastcgiHandler)
+		if code, _ := ask(h, "POST", want/4+1, strings.NewReader("x")); size == 1<<30 && code != 413 {
+			t.Errorf("more than a quarter: %d", code)
+		}
+	}
+	s := config.Empty()
+	for size, ok := range map[int64]bool{0: true, 1 << 30: true, 1 << 40: true, 1<<30 - 1: false, 1<<40 + 1: false, -1: false} {
+		s.Global.PHPUploadSpaceBytes = size
+		if err := config.Validate(s, config.Options{}); (err == nil) != ok {
+			t.Errorf("%d bytes: %v", size, err)
+		}
+	}
 }
 
 // A visitor who does not read the answer must not keep PHP waiting, nor the space of an upload.
 func TestAnswersNobodyTakesEnd(t *testing.T) {
 	freed := make(chan struct{}, 1)
+	var h *fastcgiHandler
 	addr := rawPHP(t, func(send func(byte, string)) {
 		send(6, "Content-Type: text/plain\r\n\r\n")
 		stored := int64(1)
 		for range 100 { // the space is given back right after the last byte went to PHP
-			heldUploads.mu.Lock()
-			stored = heldUploads.all
-			heldUploads.mu.Unlock()
+			h.uploads.mu.Lock()
+			stored = h.uploads.used
+			h.uploads.mu.Unlock()
 			if stored == 0 {
 				break
 			}
@@ -333,7 +595,7 @@ func TestAnswersNobodyTakesEnd(t *testing.T) {
 			send(6, strings.Repeat("x", 32<<10))
 		}
 	}, freed)
-	h := phpHandler(t, addr)
+	h = phpHandler(t, addr)
 	h.quiet = 300 * time.Millisecond
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.run(w, withInfo(r, &reqInfo{}), "index.php", "")

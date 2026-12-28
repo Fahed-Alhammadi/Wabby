@@ -29,6 +29,10 @@ type Program struct {
 	// administrator's credentials without them being in any process environment, where every
 	// process of the same user could read them (/proc/<pid>/environ).
 	Input []byte
+	// Standby, when set, runs while this program keeps failing: from the fourth failure without a
+	// steady minute until the next try. It may hold what the program needs, such as a port:
+	// before every try it is ended, and the try waits until it is gone.
+	Standby *Program
 }
 
 // BootstrapEnv names the variable that tells a program on which file descriptor its input waits.
@@ -38,17 +42,33 @@ const BootstrapEnv = "WABBY_BOOTSTRAP_FD"
 const maxInput = 4096
 
 const (
+	maxDelay = 30 * time.Second
+	// The standby starts at this failure in a row: after waits of 1, 2 and 4 seconds, and with 8
+	// seconds or more to go until the next try.
+	standbyAfter = 4
+	// A standby that is still there this long after SIGTERM gets SIGKILL.
+	standbyGrace = time.Second
+)
+
+// Variables only for the tests.
+var (
 	firstDelay = time.Second
-	maxDelay   = 30 * time.Second
 	// A program that ran this long before stopping starts again with the shortest wait.
 	steadyAfter = time.Minute
 )
 
 type running struct {
-	pid     int
-	started time.Time
-	delay   time.Duration
-	next    time.Time
+	pid      int
+	started  time.Time
+	delay    time.Duration
+	next     time.Time
+	failures int // in a row, without a steady minute in between
+	standby  standby
+}
+
+type standby struct {
+	pid    int
+	killAt time.Time // zero until it was asked to stop
 }
 
 // Run starts every program and returns after ctx is cancelled and all of them have stopped.
@@ -68,35 +88,49 @@ func Run(ctx context.Context, log *slog.Logger, programs []Program, grace time.D
 	defer signal.Stop(chld)
 
 	state := make([]running, len(programs))
-	start := func(i int) {
-		p := programs[i]
+	// again notes a failure and when to try next, and lets the standby take over if there is one.
+	again := func(i int) {
 		s := &state[i]
-		files, env := []*os.File{null, os.Stdout, os.Stderr}, p.Env
-		var input *os.File
-		var err error
-		if p.Input != nil {
-			if input, err = inputPipe(p.Input); err == nil {
-				files = append(files, input)
-				env = append(append([]string{}, p.Env...), BootstrapEnv+"=3")
-			}
-		}
-		var proc *os.Process
-		if err == nil {
-			proc, err = os.StartProcess(p.Path, append([]string{p.Path}, p.Args...), &os.ProcAttr{Env: env, Files: files})
-		}
-		if input != nil {
-			input.Close()
-		}
-		if err != nil {
-			s.delay = nextDelay(s.delay)
-			s.next = time.Now().Add(s.delay)
-			log.Error("could not start "+p.Name, "error", err, "retry_in", s.delay.String())
+		s.delay = nextDelay(s.delay)
+		s.next = time.Now().Add(s.delay)
+		s.failures++
+		sb := programs[i].Standby
+		if sb == nil || s.failures < standbyAfter || s.standby.pid != 0 {
 			return
 		}
-		s.pid, s.started = proc.Pid, time.Now()
-		// Children are collected with wait4 below, not through this handle.
-		_ = proc.Release()
-		log.Info("started "+p.Name, "pid", s.pid)
+		pid, err := spawn(*sb, null)
+		if err != nil {
+			log.Error("could not start "+sb.Name, "error", err)
+			return
+		}
+		s.standby = standby{pid: pid}
+		log.Warn(programs[i].Name+" keeps stopping; started "+sb.Name+" until the next try", "pid", pid)
+	}
+	start := func(i int) {
+		s := &state[i]
+		pid, err := spawn(programs[i], null)
+		if err != nil {
+			again(i)
+			log.Error("could not start "+programs[i].Name, "error", err, "retry_in", s.delay.String())
+			return
+		}
+		s.pid, s.started = pid, time.Now()
+		log.Info("started "+programs[i].Name, "pid", s.pid)
+	}
+	// standbyGone ends the standby and says whether it is gone. It never waits, so a standby that
+	// is slow to stop holds up nothing but the program it stands in for.
+	standbyGone := func(i int, now time.Time) bool {
+		sb := &state[i].standby
+		switch {
+		case sb.pid == 0:
+			return true
+		case sb.killAt.IsZero():
+			_ = syscall.Kill(sb.pid, syscall.SIGTERM)
+			sb.killAt = now.Add(standbyGrace)
+		case !now.Before(sb.killAt):
+			_ = syscall.Kill(sb.pid, syscall.SIGKILL)
+		}
+		return false
 	}
 	// reap collects every finished child: Wabby's programs and, as process 1, any orphan.
 	reap := func(stopping bool) {
@@ -111,6 +145,14 @@ func Run(ctx context.Context, log *slog.Logger, programs []Program, grace time.D
 			}
 			for i := range state {
 				s := &state[i]
+				if s.standby.pid == pid {
+					if !stopping && s.standby.killAt.IsZero() {
+						// It is not started again by itself: the next failure does that.
+						log.Warn(programs[i].Standby.Name+" stopped", "status", describe(ws))
+					}
+					s.standby = standby{}
+					continue
+				}
 				if s.pid != pid {
 					continue
 				}
@@ -119,10 +161,9 @@ func Run(ctx context.Context, log *slog.Logger, programs []Program, grace time.D
 					continue
 				}
 				if time.Since(s.started) >= steadyAfter {
-					s.delay = 0
+					s.delay, s.failures = 0, 0
 				}
-				s.delay = nextDelay(s.delay)
-				s.next = time.Now().Add(s.delay)
+				again(i)
 				log.Warn(programs[i].Name+" stopped; starting it again", "status", describe(ws), "in", s.delay.String())
 			}
 		}
@@ -145,7 +186,7 @@ loop:
 		reap(false)
 		now := time.Now()
 		for i := range state {
-			if state[i].pid == 0 && !now.Before(state[i].next) {
+			if state[i].pid == 0 && !now.Before(state[i].next) && standbyGone(i, now) {
 				start(i)
 			}
 		}
@@ -153,7 +194,7 @@ loop:
 
 	alive := func() bool {
 		for i := range state {
-			if state[i].pid != 0 {
+			if state[i].pid != 0 || state[i].standby.pid != 0 {
 				return true
 			}
 		}
@@ -161,8 +202,10 @@ loop:
 	}
 	send := func(sig syscall.Signal) {
 		for i := range state {
-			if state[i].pid != 0 {
-				_ = syscall.Kill(state[i].pid, sig)
+			for _, pid := range []int{state[i].pid, state[i].standby.pid} {
+				if pid != 0 {
+					_ = syscall.Kill(pid, sig)
+				}
 			}
 		}
 	}
@@ -182,6 +225,27 @@ loop:
 		time.Sleep(20 * time.Millisecond)
 	}
 	return nil
+}
+
+// spawn starts a program. Children are collected with wait4 in Run, not through a handle.
+func spawn(p Program, null *os.File) (pid int, err error) {
+	files, env := []*os.File{null, os.Stdout, os.Stderr}, p.Env
+	if p.Input != nil {
+		input, err := inputPipe(p.Input)
+		if err != nil {
+			return 0, err
+		}
+		defer input.Close()
+		files = append(files, input)
+		env = append(append([]string{}, p.Env...), BootstrapEnv+"=3")
+	}
+	proc, err := os.StartProcess(p.Path, append([]string{p.Path}, p.Args...), &os.ProcAttr{Env: env, Files: files})
+	if err != nil {
+		return 0, err
+	}
+	pid = proc.Pid
+	_ = proc.Release()
+	return pid, nil
 }
 
 func nextDelay(d time.Duration) time.Duration {

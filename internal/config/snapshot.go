@@ -78,7 +78,10 @@ type Global struct {
 	IdleTimeoutSec       int          `json:"idleTimeoutSec"`
 	MaxConnections       int          `json:"maxConnections"`
 	DefaultMaxBodyBytes  int64        `json:"defaultMaxBodyBytes"`
-	CacheBytes           int64        `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
+	// PHPUploadSpaceBytes is how much uploads to PHP websites may store together while they come in
+	// and wait for PHP. 0 is the default of 4 GB.
+	PHPUploadSpaceBytes int64 `json:"phpUploadSpaceBytes,omitempty"`
+	CacheBytes          int64 `json:"cacheBytes"` // memory for cached upstream responses, for all routes together
 	// CacheDiskBytes turns the cache on disk on (0 = off): cached answers are also kept in the
 	// cache folder, up to this size, and survive a restart.
 	CacheDiskBytes int64 `json:"cacheDiskBytes,omitempty"`

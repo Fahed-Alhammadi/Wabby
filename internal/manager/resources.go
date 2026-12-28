@@ -479,6 +479,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		}
 		s.Name = strings.TrimSpace(s.Name)
 		s.Domains = normDomains(s.Domains, &f)
+		refuseNumberNames(s.Domains, oldDoc, &f)
 		if s.Own == nil { // written down at the first save, so a later change of the values cannot flip it
 			own := s.own()
 			s.Own = &own
@@ -537,6 +538,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		}
 		r.Name = strings.TrimSpace(r.Name)
 		r.Domains = normDomains(r.Domains, &f)
+		refuseNumberNames(r.Domains, oldDoc, &f)
 		if r.Code == 0 {
 			r.Code = 308
 		}

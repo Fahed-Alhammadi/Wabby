@@ -19,13 +19,14 @@ test:           ## run every test with the race detector
 
 lint:           ## the checks CI runs besides the tests
 	test -z "$$(gofmt -l cmd internal)"
-	shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh
+	shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/web/run.sh scripts/run-local.sh
 	cd web && pnpm typecheck
 
 image:          ## build the container image locally
 	docker build -f docker/Dockerfile --build-arg VERSION=$(VERSION) --build-arg BUILD=$(BUILD) --build-arg GEOIP_MONTH=$(shell date -u +%Y-%m) -t wabby:local .
 smoke:          ## container smoke test (needs `make image` first)
 	tests/smoke.sh wabby:local
+	tests/update.sh wabby:local
 screenshots: all   ## retake screenshots/web and the website pictures (macOS, needs Google Chrome)
 	tests/screenshots/run.sh
 

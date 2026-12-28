@@ -1,8 +1,13 @@
 name: Publish container
+# In two halves, so that what is published is exactly what was checked:
+# 1. Started by hand on main: builds the image once, pushes it without a tag, tests it and keeps its
+#    digest. Nobody gets it with `docker compose pull`. This is the time to try it.
+# 2. The release tag on the same commit gives that digest its version. Nothing is built again.
 on:
+  workflow_dispatch:
   push:
     tags: ["v*.*.*"]
-# A second tag pushed during a build waits instead of racing it for the :latest tag.
+# A second tag pushed meanwhile waits instead of racing for the :latest tag.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
@@ -14,6 +19,7 @@ jobs:
   # anything is built. A skipped job is no proof: then CI must be started by hand first.
   ci-passed:
     name: CI passed on this commit
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -50,20 +56,21 @@ jobs:
           done
           echo "::error::CI on $SHA did not finish in 30 minutes"; exit 1
 
-  publish:
+  build:
+    name: Build the candidate
     needs: ci-passed
     runs-on: ubuntu-latest
     timeout-minutes: 60 # a stuck step ends here instead of holding a runner for six hours
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # every release tag, to tell whether this one is the newest
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -71,25 +78,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: version
-        env:
-          REF: ${{ github.ref_name }}
         run: |
-          version="${REF#v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $REF"; exit 1; }
-          # The tag must match the version written in the code, or the image would call itself
-          # something else in places (a forgotten version bump).
-          make_v="$(sed -n 's/^VERSION ?= //p' Makefile)"
+          # The two places in the code must agree, or the image would call itself something else in
+          # places (a forgotten version bump).
+          version="$(sed -n 's/^VERSION ?= //p' Makefile)"
           go_v="$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)"
-          if [ "$make_v" != "$version" ] || [ "$go_v" != "$version" ]; then
-            echo "::error::Tag $REF does not match the code (Makefile $make_v, version.go $go_v). Bump the version first."; exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          # The month picks the release of the built-in country database.
-          echo "geoip=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
-
-      # The image is pushed by digest first, without a tag. Tags are added only after the smoke test.
-      - name: Build the candidate
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $version"; exit 1; }
+          [ "$version" = "$go_v" ] || { echo "::error::Makefile says $version, version.go $go_v"; exit 1; }
+          {
+            echo "version=$version"
+            echo "build=${GITHUB_SHA::7}"
+            echo "geoip=$(date -u +%Y-%m)" # the month picks the release of the built-in country database
+          } >> "$GITHUB_OUTPUT"
+      - name: Build and push without a tag
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -107,22 +108,97 @@ jobs:
           provenance: mode=max
           sbom: true
 
-      - name: Smoke test the candidate
-        env:
-          IMAGE: ghcr.io/fahed-alhammadi/wabby@${{ steps.image.outputs.digest }}
+  check:
+    name: Check the candidate (${{ matrix.runner }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm] # both kinds of processor the image is for
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/fahed-alhammadi/wabby@${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A new installation
         run: tests/smoke.sh "$IMAGE"
+      - name: An update from the released version, with its data
+        run: tests/update.sh "$IMAGE"
 
+  candidate:
+    name: Keep the checked digest
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/fahed-alhammadi/wabby
-          subject-digest: ${{ steps.image.outputs.digest }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+      - env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          echo "$VERSION $DIGEST" > candidate.txt
+          echo "Candidate $VERSION: \`ghcr.io/fahed-alhammadi/wabby@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: candidate.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish the checked image
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the run that checked the candidate
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # every release tag, to tell whether this one is the newest
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Find the candidate of this commit
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: |
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/container.yaml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&status=success" \
+            --jq '[.workflow_runs[] | select(.head_branch == "main") | .id] | first // empty')"
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::No checked candidate for this commit. Start this workflow by hand on main first."; exit 1; }
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate
+          read -r version digest < candidate.txt
+          [ "v$version" = "$REF" ] || { echo "::error::Tag $REF, but the candidate is $version"; exit 1; }
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest"; exit 1; }
+          gh attestation verify "oci://ghcr.io/fahed-alhammadi/wabby@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/container.yaml" --source-digest "$GITHUB_SHA" --source-ref refs/heads/main
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # 1.2.3 always gets its own tag. 1.2, 1 and latest move to it only when it is the newest
       # release among them, so a fix for an older version never takes latest away from a newer one.
       - name: Give the tested digest its release tags
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ steps.candidate.outputs.version }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           IMAGE: ghcr.io/fahed-alhammadi/wabby
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $VERSION"; exit 1; }
@@ -134,3 +210,5 @@ jobs:
           [ "$(newest 'v*')" = "$VERSION" ] && tags+=(--tag "$IMAGE:latest")
           echo "Tags: ${tags[*]}"
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
+          # What users get is what was checked.
+          [ "$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')" = "$DIGEST" ] || { echo "::error::The published image is another one"; exit 1; }

@@ -31,6 +31,7 @@ paths "true false false false false" internal/engine/engine_test.go README.md
 paths "true false false false false" tests/screenshots/mkgeo/main.go
 paths "false false true true false" tests/web/run.mjs
 paths "false false false true false" tests/smoke.sh
+paths "false false false true false" tests/update.sh
 paths "true false true true true" internal/engine/waf.go internal/engine/engine_test.go
 paths "true false true true true" go.sum
 paths "false true true true false" web/src/App.tsx docs/features.md

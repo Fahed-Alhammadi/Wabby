@@ -12,9 +12,10 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Go tests, race detector | `go test -race -count=1 ./...` | pass: 301 tests, one skipped because it needs real servers (28 December 2026, 1.5.3) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
 | Browser tests | `make web-test` | pass (39 tests, Chromium on Linux, 28 December 2026, 1.5.3) |
-| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
+| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
+| Update from the released image, on its data | `tests/update.sh` | pass (1.5.2 to 1.5.3, 28 December 2026) |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
 These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, and for 1.5.3 the Go tests, the web build, the browser tests and shellcheck; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.

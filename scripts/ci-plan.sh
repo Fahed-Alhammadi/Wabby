@@ -29,7 +29,7 @@ classify() {
       # Only tests: they run, and nothing else.
       cmd/*_test.go | internal/*_test.go | tests/screenshots/mkgeo/*) go=true ;;
       tests/web/*) browser=true containers=true ;; # containers: shellcheck of run.sh
-      tests/smoke.sh) containers=true ;;
+      tests/smoke.sh | tests/update.sh) containers=true ;;
       # A new package or version: also the audit.
       go.mod | go.sum) go=true browser=true containers=true audit=true ;;
       web/package.json | web/pnpm-lock.yaml) web=true browser=true containers=true audit=true ;;

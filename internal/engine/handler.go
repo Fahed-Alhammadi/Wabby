@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
@@ -192,6 +194,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.Del("X-Powered-By")
+		if r.Header.Get(loopHeader) != e.instance {
+			h.Del(loopHeader) // only for this engine's own second pass
+		}
 		if route.policy.hideServer() {
 			for _, name := range serverHeaders {
 				h.Del(name)
@@ -199,6 +204,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 
+	if t := route.cfg.Action.Type; t == config.ActionProxy || t == config.ActionFastCGI {
+		dropEmptyBody(r)
+	}
+	if h, ok := route.handler.(*fastcgiHandler); ok && r.Body != nil && r.Body != http.NoBody {
+		r.Body = newLiveBody(rec, r.Body, h.quiet) // here, because the firewall reads it first
+	}
 	if route.maxBody > 0 && r.Body != nil && r.Body != http.NoBody {
 		if r.ContentLength > route.maxBody {
 			plainError(rec, r, http.StatusRequestEntityTooLarge, "")
@@ -210,6 +221,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g := route.policy.guard(rec, r, info, route.cfg.Action.Type); g != nil {
+		if g.waf != nil {
+			askReadable(r.Header)
+		}
+		defer g.brokenOff(rec)
 		route.handler.ServeHTTP(g, r)
 		g.finish()
 		return
@@ -224,13 +239,17 @@ func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start tim
 		f()
 	}
 	status := rec.status
-	if info.closed {
+	switch {
+	case info.closed:
 		status = 444
-	} else if status == 0 {
+	case status == 0 && r.Context().Err() != nil:
+		status = 499 // the visitor left before there was an answer
+	case status == 0:
 		status = http.StatusOK
 	}
 	dur := time.Since(start)
-	upErr := info.Upstream != "" && (status == http.StatusBadGateway || status == http.StatusGatewayTimeout)
+	// An answer that the answer check stopped is Wabby's own 502: the app did not fail.
+	upErr := info.Upstream != "" && info.Shield != "block" && (status == http.StatusBadGateway || status == http.StatusGatewayTimeout)
 	e.stats.record(info, status, rec.bytes, dur, upErr)
 
 	rt := e.rt.Load()
@@ -262,11 +281,86 @@ func (e *Engine) finish(rec *recorder, r *http.Request, info *reqInfo, start tim
 	e.logs.log(entry)
 }
 
+// clip shortens s to at most n bytes and never cuts inside a character. In text that is not UTF-8
+// there may be no start of a character nearby; then it cuts at n.
 func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for i := n; i >= 0 && i > n-utf8.UTFMax; i-- {
+		if utf8.RuneStart(s[i]) {
+			return s[:i]
+		}
+	}
+	return s[:n]
+}
+
+// emptyBodyWait is how long dropEmptyBody waits for the end of a request. It nearly always comes
+// together with the headers.
+const emptyBodyWait = 100 * time.Millisecond
+
+// dropEmptyBody finds out that a request over HTTP/3 has no body. Without a Content-Length it looks
+// like one of unknown length there, and then it is not sent to the next server when one is down.
+// One byte is read ahead, only for methods that usually have no body. A body that is
+// still on its way is passed on as it comes.
+func dropEmptyBody(r *http.Request) {
+	if r.ProtoMajor != 3 || r.ContentLength >= 0 || r.Body == nil || r.Body == http.NoBody {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodDelete:
+	default:
+		return
+	}
+	b := &aheadBody{ReadCloser: r.Body, first: make(chan aheadByte, 1)}
+	go func() {
+		var p [1]byte
+		_, err := io.ReadFull(b.ReadCloser, p[:])
+		b.first <- aheadByte{p[0], err}
+	}()
+	t := time.NewTimer(emptyBodyWait)
+	defer t.Stop()
+	select {
+	case a := <-b.first:
+		if a.err == io.EOF {
+			r.Body, r.ContentLength = http.NoBody, 0
+			return
+		}
+		b.first <- a
+	case <-t.C:
+	}
+	r.Body = b
+}
+
+type aheadByte struct {
+	b   byte
+	err error
+}
+
+// aheadBody is a body whose first byte is read by somebody else, who may still be waiting for it.
+type aheadBody struct {
+	io.ReadCloser
+	first chan aheadByte
+	begun bool
+	err   error
+}
+
+func (b *aheadBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if !b.begun {
+		a := <-b.first
+		b.begun, b.err = true, a.err
+		if a.err == nil {
+			p[0] = a.b
+			return 1, nil
+		}
+	}
+	if b.err != nil {
+		return 0, b.err
+	}
+	return b.ReadCloser.Read(p)
 }
 
 // stripQuery removes the query and fragment of a URL: they can hold tokens.

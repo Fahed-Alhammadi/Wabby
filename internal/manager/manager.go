@@ -190,6 +190,7 @@ func (m *Manager) Start() error {
 		return err
 	}
 	m.ln = ln
+	m.dropCutUploads() // before the first request, so none is running
 	m.srv = &http.Server{Handler: m.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second,
 		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(m.log.Handler(), slog.LevelDebug)}
 	go m.srv.Serve(ln)

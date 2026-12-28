@@ -2,6 +2,7 @@ package manager
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/aes"
@@ -22,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -307,7 +309,9 @@ func (m *Manager) createBackup(ctx context.Context, passphrase, kind, note strin
 	if err := out.Sync(); err != nil {
 		return nil, err
 	}
-	out.Close()
+	if err := out.Close(); err != nil {
+		return nil, err
+	}
 	if err := os.Rename(final+".part", final); err != nil {
 		return nil, err
 	}
@@ -320,7 +324,7 @@ func (m *Manager) createBackup(ctx context.Context, passphrase, kind, note strin
 	b := &Backup{ID: id, CreatedAt: now(), File: name, Size: fi.Size(), Checksum: hex.EncodeToString(h.Sum(nil)), Kind: kind, Note: note,
 		Includes: includes, Version: version.Version}
 	_, err = m.db.ExecContext(ctx, `INSERT INTO backups (id, created_at, file, size, checksum, encrypted, kind, note, includes, version) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
-		b.ID, b.CreatedAt, b.File, b.Size, b.Checksum, b.Kind, truncate(b.Note, 200), b.Includes, b.Version)
+		b.ID, b.CreatedAt, b.File, b.Size, b.Checksum, b.Kind, cutText(b.Note, 200), b.Includes, b.Version)
 	return b, err
 }
 
@@ -547,6 +551,15 @@ func (m *Manager) getBackup(ctx context.Context, id string) (*Backup, error) {
 	return &b, err
 }
 
+// dropCutUploads removes uploads that a crash cut off. Only the console itself may do that, not a
+// command that runs next to it, such as reset-password.
+func (m *Manager) dropCutUploads() {
+	parts, _ := filepath.Glob(filepath.Join(m.backupDir(), "wabby-uploaded-*.wbk.part"))
+	for _, p := range parts {
+		os.Remove(p)
+	}
+}
+
 // adoptBackupFiles lists backup files the database does not know: files copied into the folder
 // by hand, and those written after the backup that was just restored.
 func (m *Manager) adoptBackupFiles(ctx context.Context) {
@@ -579,6 +592,20 @@ func (m *Manager) adoptBackupFiles(ctx context.Context) {
 		m.db.ExecContext(ctx, `INSERT INTO backups (id, created_at, file, size, checksum, encrypted, kind, note, includes) VALUES (?, ?, ?, ?, ?, 1, 'found', '', 'unknown until verified')`,
 			newID(), created, e.Name(), size+int64(len(head)), hex.EncodeToString(h.Sum(nil)))
 	}
+}
+
+// uploadProblem says what stopped an upload: the limit, the disk or the connection.
+func uploadProblem(err error) error {
+	var limit *http.MaxBytesError
+	var file *fs.PathError
+	var rename *os.LinkError
+	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return &apiError{Status: 507, Code: "disk_full", Message: "The disk of the server is full. Make room, then upload the backup again."}
+	case errors.As(err, &limit), errors.As(err, &file), errors.As(err, &rename):
+		return err // the caller has an answer for the limit, and the log gets the rest
+	}
+	return errBad("The upload was interrupted. Try again.")
 }
 
 func (m *Manager) backupRoutes() {
@@ -628,29 +655,47 @@ func (m *Manager) backupRoutes() {
 		return c.json(202, job)
 	})
 	m.route("POST", "/backups/upload", roleAdmin, "Backups", "Add a backup file from your computer", func(c *ctx) error {
+		// The marker comes first: a file of another kind is refused before it is sent and stored.
+		body := http.MaxBytesReader(c.w, c.r.Body, 64<<30)
+		head := make([]byte, len(backupMagic))
+		if _, err := io.ReadFull(body, head); err != nil || string(head) != backupMagic {
+			return errBad("This is not a Wabby backup file.")
+		}
 		id := newID()
 		name := fmt.Sprintf("wabby-uploaded-%s-%s.wbk", time.Now().UTC().Format("20060102-150405"), id[:6])
 		dst := filepath.Join(m.backupDir(), name)
-		out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		// It gets its name when it is whole: after a crash half a file must not look like a backup.
+		part := dst + ".part"
+		out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			return err
+			return uploadProblem(err)
 		}
+		ok := false
+		defer func() {
+			if !ok {
+				os.Remove(part)
+				os.Remove(dst)
+			}
+		}()
 		h := sha256.New()
-		size, err := io.Copy(io.MultiWriter(out, h), http.MaxBytesReader(c.w, c.r.Body, 64<<30))
-		out.Close()
-		head := make([]byte, len(backupMagic))
-		if f, ferr := os.Open(dst); ferr == nil {
-			io.ReadFull(f, head)
-			f.Close()
+		size, err := io.Copy(io.MultiWriter(out, h), io.MultiReader(bytes.NewReader(head), body))
+		if err == nil {
+			err = out.Sync() // some disks say only now that they are full
 		}
-		if err != nil || string(head) != backupMagic {
-			os.Remove(dst)
-			return errBad("This is not a Wabby backup file.")
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Rename(part, dst)
+		}
+		if err != nil {
+			return uploadProblem(err)
 		}
 		if _, err := m.db.ExecContext(c.r.Context(), `INSERT INTO backups (id, created_at, file, size, checksum, encrypted, kind, note, includes) VALUES (?, ?, ?, ?, ?, 1, 'uploaded', '', 'unknown until verified')`,
 			id, now(), name, size, hex.EncodeToString(h.Sum(nil))); err != nil {
 			return err
 		}
+		ok = true
 		c.audit("backup.upload", "backup", id, name, "Backup file uploaded")
 		b, _ := m.getBackup(c.r.Context(), id)
 		return c.json(201, b)

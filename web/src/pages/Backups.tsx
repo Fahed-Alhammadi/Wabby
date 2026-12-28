@@ -43,6 +43,8 @@ export default function Backups() {
   const send = async (f: File) => {
     setPct(0)
     try {
+      // The console checks this too, but a wrong file should not travel there first.
+      if ((await f.slice(0, 8).text()) !== 'WABBYBK1') throw new Error('This is not a Wabby backup file.')
       await upload('POST', '/backups/upload', f, setPct)
       toast('Backup file added. Verify it with its passphrase before you rely on it.')
       refresh()
@@ -149,7 +151,7 @@ export default function Backups() {
           <div className="space-y-5">
             <TextField label={stored ? 'Passphrase (empty uses the stored one)' : 'Passphrase'} name="passphrase" type="password" autoComplete="new-password" hint="Without it the backup cannot be opened, and a lost passphrase cannot be recovered. At least 12 characters." value={form.passphrase} onChange={(v) => setForm({ ...form, passphrase: v })} />
             <Toggle label="Include the website files" hint="Files in folders that Wabby manages. Folders you mounted yourself are never included." checked={form.includeSites} onChange={(v) => setForm({ ...form, includeSites: v })} />
-            <TextField label="Note (optional)" value={form.note} onChange={(v) => setForm({ ...form, note: v })} placeholder="Before the update" />
+            <TextField label="Note (optional)" value={form.note} onChange={(v) => setForm({ ...form, note: v })} placeholder="Before the update" maxLength={200} />
             <SaveError error={doCreate.error} />
           </div>
         </FormErrors>

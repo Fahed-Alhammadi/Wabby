@@ -149,7 +149,7 @@ docker compose pull && docker compose up -d
 ```
 
 A section marked **Before you update** needs something from you. Your websites are away for a few seconds while the
-container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.5.2`.
+container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.5.3`.
 
 ## Backup and restore
 
@@ -181,12 +181,12 @@ newest backup and restore it.
 | ![Shield overview](screenshots/web/09-shield.png) | ![Custom rules, with how often each matched](screenshots/web/31-custom-rules.png) |
 | ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.png) | ![Security profiles](screenshots/web/10-security-profiles.png) |
 | ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
-| ![Insights](screenshots/web/12-insights.png) | ![Revisions](screenshots/web/15-revisions.png) |
+| ![Insights](screenshots/web/12-insights.png) | ![Configuration history](screenshots/web/15-revisions.png) |
 | ![Backups](screenshots/web/16-backups.png) | ![Settings](screenshots/web/17-settings.png) |
 
 </details>
 
-The pictures come from Wabby 1.5.0 with sample websites. More are in [`screenshots/web`](screenshots/web).
+The pictures come from Wabby 1.5.3 with sample websites. More are in [`screenshots/web`](screenshots/web).
 
 ## Development
 

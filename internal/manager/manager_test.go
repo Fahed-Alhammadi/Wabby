@@ -263,7 +263,7 @@ func TestRolesAndTokens(t *testing.T) {
 	// The last administrator cannot be removed or demoted.
 	for _, u := range users {
 		if u.Username == testAdmin {
-			if msg := r.fail(409, "DELETE", "/users/"+u.ID, nil); !strings.Contains(msg, "only administrator") {
+			if msg := r.fail(409, "DELETE", "/auth/account", map[string]string{"password": testPassword}); !strings.Contains(msg, "only administrator") {
 				t.Errorf("last admin: %s", msg)
 			}
 			r.fail(409, "PUT", "/users/"+u.ID, map[string]any{"role": "viewer"})
@@ -275,7 +275,7 @@ func TestTwoFactor(t *testing.T) {
 	r := newRig(t)
 	r.login()
 	var setup struct{ Secret, URI string }
-	r.call("POST", "/auth/totp/setup", nil, &setup)
+	r.call("POST", "/auth/totp/setup", map[string]string{"password": testPassword}, &setup)
 	if !strings.HasPrefix(setup.URI, "otpauth://totp/") {
 		t.Fatalf("uri: %s", setup.URI)
 	}

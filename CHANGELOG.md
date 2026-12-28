@@ -12,6 +12,62 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.5.3 (2026-12-28)
+
+**Security fixes for accounts and for "Check answers for data leaks", and PHP websites that work over HTTP/3.**
+
+**Before you update:** if a proxy of your own stands in front of the console and does not pass on the `Host` header, signing in
+is now refused, with a message that says so. Until now signing in worked there and only changes were refused.
+
+If you use single sign-on, look at the email addresses of users who are not administrators and have never signed in with it. Until
+now they could change their address themselves, and existing addresses still count. Do the same after restoring a backup from
+1.5.2 or older.
+
+If you turned off the size limit for request bodies, PHP websites now refuse uploads above 1 GB. Set a higher limit on the route
+if you need more.
+
+**Security**
+- Changing your own email address asks for your password, and an API token can no longer change it. Single sign-on finds an
+  account by this address, so with single sign-on turned on it could be used to take over an account.
+- Single sign-on finds an account only by an address that an administrator gave it. It links nobody when several accounts have
+  the same address or the person typed it in themselves (Users shows a switch to confirm it), does not take look-alike letters for the normal ones, and writes an audit entry for each new link.
+- Your own password, email address and two-factor codes, and deleting yourself, are only on the Account page, which asks for
+  your password. The Users page was a way around it. API tokens of administrators work as before.
+- Wrong passwords are counted when you delete your own account, and setting up two-factor sign-in asks for your password.
+- The console and the sign-in page refuse requests from other websites more strictly, also while signing in.
+- "Check answers for data leaks": an answer that Wabby had blocked could stay in the cache, and a request for a part of it got it.
+  Blocked answers are no longer stored, and cached answers are dropped when you change the check.
+- The same check could be avoided by asking for a range of a page or for another compression. A complete answer is now always
+  checked, and apps on such websites are asked only for gzip or uncompressed answers. A real partial answer (206) is still not checked.
+
+**Changed**
+- PHP: the timeout now counts how long PHP stays silent, not the whole request. Long downloads and slow uploads go on while data moves.
+- PHP: an upload is stored first and handed to PHP when it is complete. Uploads above 64 KB need free space in the container's
+  `/tmp` meanwhile: at most 1 GB for one visitor and 4 GB for all. Where a route allows larger uploads, one visitor may use that much, and
+  the total can be about four times that. An upload or a download
+  that stands still for a minute ends.
+- Security profiles say what sets them apart: how strict the rules are, how many requests a minute, and AI crawlers.
+- The page "Revisions" is now called "Configuration history", like its menu entry.
+- Two-factor codes are no longer offered to people who only use single sign-on, because they were never asked for them. Whoever
+  has them can turn them off without a password.
+
+**Fixed**
+- PHP websites answered every page over HTTP/3 with 411, and refused uploads without a stated length.
+- PHP: an answer that breaks off half way is no longer shown as complete, and neither is a broken upload to PHP.
+- HTTP/3: a request goes to the next server when one is down, and an answer that an app broke off is no longer passed on or cached as complete.
+- The access log shows 499 for a visitor who left before the answer, also with "Hide app error pages" on. It said 200.
+- A blocked leak no longer counts as an error of the app, and "Hide app error pages" no longer hides Wabby's own explanations.
+- Files that Wabby serves itself on a PHP website are no longer held back by the answer check.
+- The notice "The website is saved to the draft" goes away once the website is published. After "Discard draft", the page of a
+  website that was only in the draft closes.
+- New website: everything that is missing on the first step is shown at once, each at its own field.
+- Names in Arabic and other scripts are no longer cut in half, and shortened texts no longer end in a broken character.
+- Uploading a backup says what went wrong: a full disk, a broken connection or the size limit. A file that is not a backup is
+  refused before it is sent.
+- The Account page works for people without a password.
+- The collapsed menu shows no scrollbar over its highlight, and the step picture shows "Passkey or password" in full.
+- Guides: how to give the console a secure address, and how to reach an app below a path.
+
 ## 1.5.2 (2026-12-25)
 
 **No more false "is down" messages when an app restarts for an update.**

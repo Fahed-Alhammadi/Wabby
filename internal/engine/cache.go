@@ -562,12 +562,17 @@ func (c *respCache) removeDiskLocked(el *list.Element) []string {
 	return []string{e.file, filepath.Join(c.dir, name[:2], name+".json")}
 }
 
-// siteGens stamps the configuration of every website: the website itself and the pools its
-// routes send requests to. An answer stored under one stamp is not served under another.
+// siteGens stamps the configuration of every website: the website itself, the pools its routes
+// send requests to, and the answer check of a cached route, if it has one. An answer stored under
+// one stamp is not served under another.
 func siteGens(s *config.Snapshot) map[string]string {
 	pools := map[string]*config.Pool{}
 	for i := range s.Pools {
 		pools[s.Pools[i].ID] = &s.Pools[i]
+	}
+	profiles := map[string]*config.SecurityProfile{}
+	for i := range s.Profiles {
+		profiles[s.Profiles[i].ID] = &s.Profiles[i]
 	}
 	out := make(map[string]string, len(s.Sites))
 	for i := range s.Sites {
@@ -578,6 +583,9 @@ func siteGens(s *config.Snapshot) map[string]string {
 		for _, r := range site.Routes {
 			if r.Action.Proxy != nil {
 				enc.Encode(pools[r.Action.Proxy.PoolID]) //nolint:errcheck
+				if check := respStamp(profiles[orDefault(r.ProfileID, site.ProfileID)]); check != nil && r.Action.Proxy.Cache != nil {
+					enc.Encode(check) //nolint:errcheck
+				}
 			}
 		}
 		out[site.ID] = hex.EncodeToString(h.Sum(nil)[:12])

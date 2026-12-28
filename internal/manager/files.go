@@ -821,7 +821,7 @@ func (m *Manager) fileRoutes() {
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
 		}
-		note, activate := truncate(c.query("note"), 200), c.query("activate") == "1"
+		note, activate := cutText(c.query("note"), 200), c.query("activate") == "1"
 		var n int
 		var replaced bool
 		var err error

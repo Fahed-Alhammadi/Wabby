@@ -54,7 +54,7 @@ export default function Revisions() {
   return (
     <>
       <PageHeader
-        title="Revisions"
+        title="Configuration history"
         description="Every publish is kept, and you can go back to any of them. Rolling back publishes an old revision again as a new one, so nothing is ever lost."
         actions={canWrite ? <>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importIt(e.target.files[0])} />

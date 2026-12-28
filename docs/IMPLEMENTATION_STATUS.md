@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.5.2. Last checked: 25 December 2026.
+Version 1.5.3. Last checked: 28 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -9,15 +9,15 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Result on 22 December 2026 |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: 263 tests, one skipped because it needs real servers (24 December 2026, 1.5.1) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 301 tests, one skipped because it needs real servers (28 December 2026, 1.5.3) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
-| Browser tests | `make web-test` | pass (36 tests, Chrome on macOS) |
+| Browser tests | `make web-test` | pass (39 tests, Chromium on Linux, 28 December 2026, 1.5.3) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
 | Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
 
-These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, and for 1.5.2 the Go tests of the console and the web build; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, and for 1.5.3 the Go tests, the web build, the browser tests and shellcheck; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -44,17 +44,17 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Resting an app that keeps failing | tested | `TestAFailingAppIsPaused`, `TestASilentAppIsPaused`; `TestVisitorsCannotPauseAnApp`, `TestRefusedRequestsAreNotFailures`, `TestOwnShortageIsNotAFailure` and `TestEarlyAnswersAreNotPassedOn` for what must not count. An app that breaks connections off without an answer, or is silent over HTTP/2, is found only by a health check. |
 | Connection check for pools without a health check | tested | `TestConnectionCheckWithoutHealthCheck`; seen in a local run with a stopped and a started app |
 | TLS, SNI, mutual TLS, expired certificate still served | tested | `TestTLS`, `TestMutualTLS`, `TestExpiredCertificateIsStillPresented` |
-| HTTP/3 | tested | `TestHTTP3` |
+| HTTP/3 | tested | `TestHTTP3`, `TestHTTP3RequestsWithoutABody` (next server, PHP), `TestHTTP3BodiesArriveWhole`, `TestHTTP3ABrokenAnswerIsNotCached` |
 | A connection reused for another website on the same certificate (HTTP/2 and HTTP/3 connection reuse) | **works on a real server** | `TestReusedConnectionForAnotherSite`: one connection opened for one name, requests for six other names sent over it, over HTTP/1.1 on TLS and over one HTTP/3 connection. Served when the certificate covers the name and the website has no TLS settings of its own; 421 for client certificates, TLS 1.3 only, a website without HTTPS, a name the certificate does not cover and an unknown name. On 20 December 2026 the author confirmed on his server, with an iPhone over a VPN and a wildcard certificate, that his internal services no longer show 421 after the update to 1.1.1. |
 | Redirects | tested | `TestRelativeRedirectStaysOnHost`, `TestRouting` |
 | TCP, UDP, TLS passthrough by server name | tested | `TestTCPStreams`, `TestUDPStream`, `TestTLSPassthroughByServerName` |
-| PHP through FastCGI | tested against a FastCGI server written for the test, not against php-fpm | `TestFastCGI` |
+| PHP through FastCGI | tested against a FastCGI server written for the test; most of it also by hand against PHP-FPM 8.6.1 on 28 December 2026, over HTTP/2 and HTTP/3 (a form without a length, a 3 MB upload, a slow answer, a silent script, a worker killed in the middle of an answer) | `TestFastCGI`, `TestPHPGetsBodiesWithoutALength`, `TestPHPBodyLimits`, `TestPHPBrokenUpload`, `TestPHPBrokenAnswer`, `TestPHPMaySlowlyGoOn`, `TestPHPIsFreedWhenTheVisitorLeaves`, `TestStoredUploadsCannotFillTheDisk`, `TestSilentUploadsEnd` (the last three not against PHP-FPM) |
 | Atomic configuration switch, refusal of a bad one, last good on restart | tested | `TestInvalidConfigIsRejectedAndOldStays`, `TestSwapUnderTraffic`, `TestLastGoodSurvivesRestart` |
 | Control socket | tested | `TestControlSocket` |
 | Access log, statistics | tested | `TestLogsAndStats` |
 | Firewall (Coraza, OWASP Core Rule Set) | tested | `TestWAF`; manual run: SQL injection, XSS, path traversal and command injection each answered 403 |
 | Firewall limits: filler cannot hide an attack, long normal requests pass, hidden upload names are refused, exclusions match the address as sent | tested; no real calendar client | `TestFillerDoesNotHideAnAttack`, `TestLongButNormalRequestsPass`, `TestHiddenUploadNamesAreRefused`, `TestExclusionMatchesTheAddressAsSent`, `TestUploadOfManyFilesPasses` |
-| App answers: hide server headers, hide app error pages, check answers for leaks (monitor or block) | **works** (confirmed with real apps by the author on his server, 15 December 2026) | `TestResponseShield` (SQL errors, gzip, directory listing, large answers, streams, partial answers), `TestAppAnswerSettings`, browser test "security profile: app answers are hidden and checked"; upgrades, SSE and a 20 MB upload with the guard on |
+| App answers: hide server headers, hide app error pages, check answers for leaks (monitor or block) | **works** (confirmed with real apps by the author on his server, 15 December 2026) | `TestResponseShield` (SQL errors, gzip, directory listing, large answers, streams, ranges), `TestAStoppedAnswerIsNotCached`, `TestCachedAnswersFollowTheAnswerCheck`, `TestTheAppIsAskedForAnswersTheCheckCanRead`, `TestTheAnswerCheckIsForPHPOnly`, `TestAppAnswerSettings`, browser test "security profile: app answers are hidden and checked"; upgrades, SSE and a 20 MB upload with the guard on |
 | Rate limits, connection limits, automatic bans | tested | `TestRateLimitAndAutoBan`, `TestPerClientConcurrency`, `TestTokenLimiterIsBounded` |
 | Automatic bans: an IPv6 ban covers the /64, wrong passwords on a protected website count, longer bans for repeat offenders (up to 30 days, kept across restarts) | tested; not seen with a real IPv6 visitor | `TestBanCoversTheIPv6Range`, `TestOldBanFileLoads`, `TestWrongPasswordsLeadToABan`, `TestRightPasswordInParallelIsNeverPunished`, `TestOneBurstIsOneBan`, `TestRepeatedBansGetLonger`, `TestBanHistorySurvivesARestart`. Update from the published 1.1.3 image on the same volume, 22 December 2026: an old ban became a range, the existing profile kept its settings. |
 | Country and flag beside banned addresses, blocked addresses and the clients on Insights | tested with a made-up country database | `TestBansNameTheirCountry`; seen in the console with sample traffic |
@@ -87,7 +87,8 @@ The engine and manager tests start real listeners and a real engine in the test 
 | First and last name, profile picture (PNG or JPEG up to 1 MB, encoded again; only the user and administrators can open it; names split at the first space on update) | tested | `TestPersonName`, `TestProfileNameAndPicture`, browser test "Account: first and last name, and a profile picture"; checked by hand in a browser on the Account, Settings and Users pages. The split of existing names was run on a copy of the SQL, not on a real older database. |
 | About: version copied, license, notices and changelog read inside the console | tested | `TestAboutTexts`, browser test "About" |
 | Insights tiles and chart legend do not cover text, 320 to 1536 px wide | tested in Chrome with a made-up series, light theme only | browser test "Insights: the small graphs and the legend never cover text" |
-| Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn` |
+| Single sign-on (OpenID Connect) | tested against a test identity provider, not against a real one | `TestSingleSignOn`, `TestSingleSignOnLinksOnlyTheRightAccount`, `TestSelfChosenEmailIsNotLinked`, browser test "Users: an address somebody typed in themselves" |
+| The own account: email, password and codes only with the password, requests of other websites refused | tested | `TestOwnEmailNeedsThePassword`, `TestOwnAccountOnTheUsersPage`, `TestDeletingYourselfIsLimited`, `TestTwoFactorSetupAsksForThePassword`, `TestAccountWithoutAPassword`, `TestRequestsOfOtherWebsites`, `TestVisitorRequestsOfOtherWebsites` |
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |
 | File manager, ZIP upload, versions (releases in the API) | tested | `TestSiteFilesAndReleases`, `TestReleaseUploadWithToken` |

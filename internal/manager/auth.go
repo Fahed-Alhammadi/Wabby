@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -42,6 +44,7 @@ type User struct {
 	// every new picture, so the browser may keep it as long as it likes.
 	Avatar         string `json:"avatar"`
 	Email          string `json:"email"`
+	EmailTrusted   bool   `json:"emailTrusted"` // an administrator gave it, so single sign-on may use it
 	Role           string `json:"role"`
 	TOTPEnabled    bool   `json:"totpEnabled"`
 	Disabled       bool   `json:"disabled"`
@@ -192,13 +195,13 @@ func validUsername(u string) bool {
 // ---- users ----
 
 const userCols = `id, username, name, email, password_hash, role, totp_secret, totp_enabled, recovery_codes, disabled,
-	can_export_certs, can_manage_files, theme, oidc_subject, created_at, last_login_at, first_name, last_name, avatar_at`
+	can_export_certs, can_manage_files, theme, oidc_subject, created_at, last_login_at, first_name, last_name, avatar_at, email_trusted`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var codes, sub, avatarAt string
 	err := row.Scan(&u.ID, &u.Username, &u.Name, &u.Email, &u.passwordHash, &u.Role, &u.totpSecret, &u.TOTPEnabled, &codes,
-		&u.Disabled, &u.CanExportCerts, &u.CanManageFiles, &u.Theme, &sub, &u.CreatedAt, &u.LastLoginAt, &u.FirstName, &u.LastName, &avatarAt)
+		&u.Disabled, &u.CanExportCerts, &u.CanManageFiles, &u.Theme, &sub, &u.CreatedAt, &u.LastLoginAt, &u.FirstName, &u.LastName, &avatarAt, &u.EmailTrusted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -506,6 +509,9 @@ func (m *Manager) hLogin(c *ctx) error {
 	if err := c.bind(&in); err != nil {
 		return err
 	}
+	if !sameOrigin(c.r, m.isHTTPS(c.r)) {
+		return errForbidden("The request came from another website and was refused. If a proxy is in front of the console, it must pass on the Host header.")
+	}
 	rctx := c.r.Context()
 	if p := m.setupProblem.Load(); p != nil {
 		return errUnavailable("%s", *p)
@@ -561,7 +567,7 @@ func (m *Manager) hMFA(c *ctx) error {
 	if c.sess == nil || !c.sess.MFAPending || c.user == nil {
 		return &apiError{Status: 401, Code: "unauthorized", Message: "Sign in with your password first."}
 	}
-	if !sameOrigin(c.r) {
+	if !sameOrigin(c.r, m.isHTTPS(c.r)) {
 		return errForbidden("The request came from another website and was refused.")
 	}
 	rctx := c.r.Context()
@@ -602,7 +608,7 @@ func (m *Manager) hMFA(c *ctx) error {
 
 func (m *Manager) hLogout(c *ctx) error {
 	if c.sess != nil {
-		if !sameOrigin(c.r) {
+		if !sameOrigin(c.r, m.isHTTPS(c.r)) {
 			return errForbidden("The request came from another website and was refused.")
 		}
 		m.db.ExecContext(c.r.Context(), "DELETE FROM sessions WHERE id_hash = ?", c.sess.IDHash)
@@ -617,8 +623,8 @@ func (m *Manager) hMe(c *ctx) error {
 	if c.sess != nil {
 		out["csrf"] = c.sess.CSRF
 		rule := m.settings(c.r.Context()).RequireTwoFactor
-		out["twoFactorRequired"] = twoFactorApplies(rule, c.user)
-		if needsTwoFactorSetup(rule, c.sess, c.user) {
+		out["twoFactorRequired"] = codesRequired(rule, c.user)
+		if mustSetUpCodes(rule, c.sess, c.user) {
 			out["twoFactorSetup"] = true
 		}
 	}
@@ -626,7 +632,10 @@ func (m *Manager) hMe(c *ctx) error {
 }
 
 func (m *Manager) hProfile(c *ctx) error {
-	var in struct{ Name, FirstName, LastName, Email, Theme string }
+	var in struct {
+		Name, FirstName, LastName, Theme, Password string
+		Email                                      *string // left out: stays as it is
+	}
 	if err := c.bind(&in); err != nil {
 		return err
 	}
@@ -637,13 +646,31 @@ func (m *Manager) hProfile(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	if len(in.Email) > 200 {
+	email := c.user.Email
+	if in.Email != nil {
+		email = strings.TrimSpace(*in.Email)
+	}
+	if len(email) > 200 {
 		return errBad("The email address is too long.")
 	}
-	_, err = m.db.ExecContext(c.r.Context(), "UPDATE users SET name = ?, first_name = ?, last_name = ?, email = ?, theme = ?, updated_at = ? WHERE id = ?",
-		full, first, last, in.Email, in.Theme, now(), c.user.ID)
+	// Single sign-on links an account by its email address, so a new address is a new way in.
+	changed := emailKey(email) != emailKey(c.user.Email)
+	if changed {
+		if c.token != nil {
+			return errForbidden("An API token cannot change the email address of its own account.")
+		}
+		if ae := c.confirm("password", in.Password); ae != nil {
+			return ae
+		}
+	}
+	_, err = m.db.ExecContext(c.r.Context(), `UPDATE users SET name = ?, first_name = ?, last_name = ?, email = CASE WHEN ? THEN ? ELSE email END, theme = ?, updated_at = ?,
+		email_trusted = CASE WHEN ? THEN ? ELSE email_trusted END WHERE id = ?`,
+		full, first, last, email != c.user.Email, email, in.Theme, now(), changed, c.user.Role == roleAdmin, c.user.ID)
 	if err != nil {
 		return err
+	}
+	if changed {
+		c.audit("user.email", "user", c.user.ID, c.user.Username, "Email address changed")
 	}
 	u, _ := m.userByID(c.r.Context(), c.user.ID)
 	return c.ok(u)
@@ -657,6 +684,49 @@ func (m *Manager) takePassword(userID string) *apiError {
 	return nil
 }
 
+// confirm asks somebody who is signed in for the password again, before a change that could take
+// the account from its owner, so that nobody can make it at an unlocked screen. field is the name
+// of the password in the request. An account without a password has none to ask for.
+func (c *ctx) confirm(field, password string) *apiError {
+	if c.user.passwordHash == "" {
+		return nil
+	}
+	if password == "" { // forgotten, not guessed: it does not count as a try
+		return errInvalid([]fieldError{{field, "Enter your current password."}}, "Enter your current password.")
+	}
+	if ae := c.m.takePassword(c.user.ID); ae != nil {
+		return ae
+	}
+	if !c.m.checkPassword(c.user.passwordHash, password) {
+		return errInvalid([]fieldError{{field, "The password is not correct."}}, "The password is not correct.")
+	}
+	c.m.limiter.reset("passkey:" + c.user.ID)
+	return nil
+}
+
+// emailKey is an email address as it is compared: without spaces around it and in small letters.
+// Only A to Z are made small. Other letters stay, because some turn into one of a to z, and that
+// would make two addresses of different people the same.
+func emailKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, strings.TrimSpace(s))
+}
+
+// codesRequired says whether the rule in the settings asks this person for two-factor codes. They
+// are asked after a password, so for somebody without one they would protect nothing.
+func codesRequired(rule string, u *User) bool {
+	return u.passwordHash != "" && twoFactorApplies(rule, u)
+}
+
+// mustSetUpCodes says whether a session is limited to the setup of the codes.
+func mustSetUpCodes(rule string, s *session, u *User) bool {
+	return u.passwordHash != "" && needsTwoFactorSetup(rule, s, u)
+}
+
 func (m *Manager) hPassword(c *ctx) error {
 	var in struct{ Current, New string }
 	if err := c.bind(&in); err != nil {
@@ -665,13 +735,12 @@ func (m *Manager) hPassword(c *ctx) error {
 	if c.token != nil {
 		return errForbidden("An API token cannot change a password.")
 	}
-	if ae := m.takePassword(c.user.ID); ae != nil {
+	if c.user.passwordHash == "" {
+		return errConflict("Your account has no password. You sign in with single sign-on.")
+	}
+	if ae := c.confirm("current", in.Current); ae != nil {
 		return ae
 	}
-	if !m.checkPassword(c.user.passwordHash, in.Current) {
-		return errInvalid([]fieldError{{"current", "The current password is not correct."}}, "The current password is not correct.")
-	}
-	m.limiter.reset("passkey:" + c.user.ID)
 	if err := checkPasswordPolicy(in.New); err != nil {
 		return err
 	}
@@ -685,12 +754,30 @@ func (m *Manager) hPassword(c *ctx) error {
 	return c.noContent()
 }
 
+var errNoCodes = errConflict("Your account has no password, so two-factor codes would protect nothing. They are asked after a password.")
+
 func (m *Manager) hTOTPSetup(c *ctx) error {
+	var in struct{ Password string }
+	if c.r.ContentLength != 0 { // the forced setup right after signing in sends nothing
+		if err := c.bind(&in); err != nil {
+			return err
+		}
+	}
 	if c.token != nil {
 		return errForbidden("An API token cannot change two-factor settings.")
 	}
 	if c.user.TOTPEnabled {
 		return errConflict("Two-factor sign-in is already on.")
+	}
+	if c.user.passwordHash == "" {
+		return errNoCodes
+	}
+	// Whoever is sent here by the rule has just typed the password to sign in.
+	justSignedIn := mustSetUpCodes(m.settings(c.r.Context()).RequireTwoFactor, c.sess, c.user) && time.Since(parseTime(c.sess.CreatedAt)) < freshLogin
+	if !justSignedIn {
+		if ae := c.confirm("password", in.Password); ae != nil {
+			return ae
+		}
 	}
 	raw := make([]byte, 20)
 	rand.Read(raw)
@@ -709,6 +796,9 @@ func (m *Manager) hTOTPEnable(c *ctx) error {
 	}
 	if c.token != nil {
 		return errForbidden("An API token cannot change two-factor settings.")
+	}
+	if c.user.passwordHash == "" {
+		return errNoCodes
 	}
 	secret, _ := m.unseal(c.user.totpSecret)
 	if c.user.TOTPEnabled || secret == "" {
@@ -739,16 +829,12 @@ func (m *Manager) hTOTPDisable(c *ctx) error {
 	if c.token != nil {
 		return errForbidden("An API token cannot change two-factor settings.")
 	}
-	if twoFactorApplies(m.settings(c.r.Context()).RequireTwoFactor, c.user) {
+	if codesRequired(m.settings(c.r.Context()).RequireTwoFactor, c.user) {
 		return errConflict("Two-factor sign-in is required for your account.")
 	}
-	if ae := m.takePassword(c.user.ID); ae != nil {
+	if ae := c.confirm("password", in.Password); ae != nil {
 		return ae
 	}
-	if !m.checkPassword(c.user.passwordHash, in.Password) {
-		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
-	}
-	m.limiter.reset("passkey:" + c.user.ID)
 	if _, err := m.db.ExecContext(c.r.Context(), "UPDATE users SET totp_enabled = 0, totp_secret = '', recovery_codes = '[]', updated_at = ? WHERE id = ?",
 		now(), c.user.ID); err != nil {
 		return err
@@ -799,8 +885,8 @@ func (m *Manager) hDeleteSelf(c *ctx) error {
 	if c.token != nil {
 		return errForbidden("An API token cannot delete an account.")
 	}
-	if c.user.passwordHash != "" && !m.checkPassword(c.user.passwordHash, in.Password) {
-		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
+	if ae := c.confirm("password", in.Password); ae != nil {
+		return ae
 	}
 	if err := m.deleteUser(c, c.user); err != nil {
 		return err
@@ -858,7 +944,7 @@ func (m *Manager) hTokenCreate(c *ctx) error {
 		return errForbidden("An API token cannot create another token.")
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 80 {
+	if in.Name == "" || textLen(in.Name) > 80 {
 		return errInvalid([]fieldError{{"name", "Give the token a name (up to 80 characters)."}}, "The token needs a name.")
 	}
 	if roleRank(in.Role) == 0 || roleRank(in.Role) > roleRank(c.user.Role) {
@@ -917,6 +1003,9 @@ type userInput struct {
 	Disabled, CanExportCerts                                   bool
 	CanManageFiles                                             *bool
 	ResetTOTP                                                  bool
+	// ConfirmEmail lets single sign-on use an address that the person entered themselves. It needs the
+	// address with it: the person may have changed it since the administrator saw it.
+	ConfirmEmail bool
 	// given holds the lower-case names of the fields the request contained. A change keeps the
 	// stored value of every field that was left out.
 	given map[string]bool
@@ -967,6 +1056,7 @@ func (m *Manager) hUserCreate(c *ctx) error {
 	if perr != nil {
 		return perr
 	}
+	in.Email = strings.TrimSpace(in.Email)
 	files := in.CanManageFiles == nil || *in.CanManageFiles
 	id, t := newID(), now()
 	_, err := m.db.ExecContext(c.r.Context(), `INSERT INTO users (id, username, name, first_name, last_name, email, password_hash, role, disabled, can_export_certs, can_manage_files, created_at, updated_at)
@@ -1012,6 +1102,10 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 	if !in.given["email"] {
 		in.Email = u.Email
 	}
+	in.Email = strings.TrimSpace(in.Email)
+	if in.ConfirmEmail && !in.given["email"] {
+		return errBad("Send the email address that you confirm.")
+	}
 	if !in.given["role"] {
 		in.Role = u.Role
 	}
@@ -1024,6 +1118,15 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 	if err := in.check(false); err != nil {
 		return err
 	}
+	// The Account page asks for the password first. This one must not be a way around it. An API
+	// token of an administrator may, as it may change every other account too. So this stops a quick
+	// change at an unlocked screen, not somebody who has an administrator's session to work with.
+	if c.sess != nil && u.ID == c.user.ID && (in.Password != "" || in.ResetTOTP || emailKey(in.Email) != emailKey(u.Email)) {
+		if in.Password != "" && u.passwordHash == "" {
+			return errConflict("Another administrator can set a password for you, or add a passkey on the Account page.")
+		}
+		return errConflict("Change your own email address, password and two-factor codes on the Account page.")
+	}
 	if u.Role == roleAdmin && !u.Disabled && (in.Role != roleAdmin || in.Disabled) {
 		var admins int
 		m.db.QueryRowContext(rctx, "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0").Scan(&admins)
@@ -1031,15 +1134,16 @@ func (m *Manager) hUserUpdate(c *ctx) error {
 			return errConflict("This is the only administrator. Make another user an administrator first.")
 		}
 	}
-	if in.ResetTOTP && u.ID == c.user.ID && twoFactorApplies(m.settings(rctx).RequireTwoFactor, u) {
+	if in.ResetTOTP && u.ID == c.user.ID && codesRequired(m.settings(rctx).RequireTwoFactor, u) {
 		return errConflict("Two-factor sign-in is required for your account.")
 	}
 	files := u.CanManageFiles
 	if in.CanManageFiles != nil {
 		files = *in.CanManageFiles
 	}
-	if _, err := m.db.ExecContext(rctx, `UPDATE users SET name = ?, first_name = ?, last_name = ?, email = ?, role = ?, disabled = ?, can_export_certs = ?, can_manage_files = ?, updated_at = ? WHERE id = ?`,
-		full, first, last, in.Email, in.Role, in.Disabled, in.CanExportCerts, files, now(), u.ID); err != nil {
+	if _, err := m.db.ExecContext(rctx, `UPDATE users SET name = ?, first_name = ?, last_name = ?, email = CASE WHEN ? THEN ? ELSE email END, role = ?, disabled = ?, can_export_certs = ?, can_manage_files = ?, updated_at = ?,
+		email_trusted = CASE WHEN ? THEN 1 ELSE email_trusted END WHERE id = ?`,
+		full, first, last, in.given["email"], in.Email, in.Role, in.Disabled, in.CanExportCerts, files, now(), in.ConfirmEmail || emailKey(in.Email) != emailKey(u.Email), u.ID); err != nil {
 		return err
 	}
 	detail := "User changed"
@@ -1065,17 +1169,45 @@ func (m *Manager) hUserDelete(c *ctx) error {
 	if err != nil {
 		return err
 	}
+	if c.sess != nil && u.ID == c.user.ID {
+		return errConflict("Delete your own account on the Account page.")
+	}
 	if err := m.deleteUser(c, u); err != nil {
 		return err
 	}
 	return c.noContent()
 }
 
+// truncate cuts a text after n bytes, or a little earlier so that it does not end in half a letter.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	for i := n; i > n-utf8.UTFMax && i >= 0; i-- {
+		if utf8.RuneStart(s[i]) {
+			return s[:i]
+		}
+	}
+	return s[:n] // not UTF-8
+}
+
+// textLen counts characters as maxLength of a field in the browser does, in UTF-16.
+func textLen(s string) (n int) {
+	for _, r := range s {
+		n += max(1, utf16.RuneLen(r))
+	}
+	return n
+}
+
+// cutText cuts what a person typed after n characters. What fits in the field stays whole, in
+// every script.
+func cutText(s string, n int) string {
+	for i, r := range s {
+		if n -= max(1, utf16.RuneLen(r)); n < 0 {
+			return s[:i]
+		}
+	}
+	return s
 }
 
 // ResetPassword is the recovery path for a locked-out user, run from the command line inside

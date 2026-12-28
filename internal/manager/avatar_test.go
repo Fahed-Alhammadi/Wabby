@@ -44,12 +44,12 @@ func TestProfileNameAndPicture(t *testing.T) {
 	r.login()
 
 	var u User
-	r.call("PUT", "/auth/profile", map[string]any{"firstName": " Fahed ", "lastName": "Alhammadi", "email": "f@example.com", "theme": "dark"}, &u)
+	r.call("PUT", "/auth/profile", map[string]any{"firstName": " Fahed ", "lastName": "Alhammadi", "email": "f@example.com", "theme": "dark", "password": testPassword}, &u)
 	if u.FirstName != "Fahed" || u.LastName != "Alhammadi" || u.Name != "Fahed Alhammadi" || u.Avatar != "" {
 		t.Fatalf("profile: %+v", u)
 	}
 	// An older client that sends only name still works.
-	r.call("PUT", "/auth/profile", map[string]any{"name": "Ada Lovelace", "email": "", "theme": "dark"}, &u)
+	r.call("PUT", "/auth/profile", map[string]any{"name": "Ada Lovelace", "email": "", "theme": "dark", "password": testPassword}, &u)
 	if u.FirstName != "Ada" || u.LastName != "Lovelace" {
 		t.Fatalf("old client: %+v", u)
 	}

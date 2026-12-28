@@ -9,10 +9,10 @@ import {
   RefreshCw, Rocket, Scale, Settings2, ShieldCheck, ShieldOff, SlidersHorizontal, Trash2, Upload, UserRoundCheck, X, CircleHelp,
 } from 'lucide-react'
 import { del, get, post, put, qs, upload } from './api'
-import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream, UpstreamStatus } from './api'
+import type { AccessPolicy, Certificate, DNSProvider, ErrorPage, Pool, Profile, RateLimit, Res, Route, Site, SiteDefaults, SiteOwn, SiteTLS, Upstream, UpstreamStatus } from './api'
 import { managedRoot, useEngine, useAuth, useJob, useList, useRemove, useSave } from './data'
 import type { Kind } from './data'
-import { ago, clone, cls, fmtBytes, fmtDate, fmtMs, utc } from './lib'
+import { ago, clone, cls, fmtBytes, fmtDate, fmtMs, fmtNum, utc } from './lib'
 import {
   Badge, Button, Choice, Code, ConfirmDialog, DataTable, Dialog, Disclosure, EmptyState, Field, FormErrors, Hint, IconButton, KeyValueField, ListField, Load, Notice, NumberField,
   RowMenu, SaveError, SecretField, SelectField, TextArea, TextField, Toggle, errText, useToast,
@@ -577,14 +577,23 @@ export function RootField({ value, onChange, label = 'Folder' }: { value: string
 }
 
 const modeWord: Record<string, string> = { off: 'off', detect: 'watches', block: 'blocks' }
+// The same words as the tiles under Strictness.
+const levelWord: Record<number, string> = { 1: 'standard', 2: 'stricter', 3: 'very strict', 4: 'extreme' }
 
-/** What a security profile does, in a few words. */
+function rateWords(limits: RateLimit[]): string {
+  const [r] = limits
+  const per = { 1: 'a second', 60: 'a minute', 3600: 'an hour' }[r?.windowSec]
+  // One limit for everything a visitor does can be said as a number. Any other needs its own page.
+  if (limits.length === 1 && per && r.key === 'ip' && r.action === 'reject' && !r.pathPrefix && !r.methods?.length) return `${fmtNum(r.requests)} requests ${per}`
+  return limits.length ? `${limits.length} rate limit${limits.length === 1 ? '' : 's'}` : ''
+}
+
+/** What a security profile does, in one short sentence. It reads the settings, so a changed profile says what it does now. */
 export function describeProfile(p: Profile): string {
-  const limits = p.rateLimits?.length ?? 0
   return [
-    `Firewall ${modeWord[p.waf.mode] ?? p.waf.mode}`,
-    p.bots.mode !== 'off' ? `bots ${p.bots.mode === 'block' ? 'blocked' : 'watched'}` : '',
-    limits ? `${limits} rate limit${limits === 1 ? '' : 's'}` : '',
+    `Firewall ${modeWord[p.waf.mode] ?? p.waf.mode}${p.waf.mode === 'off' ? '' : ` with ${levelWord[p.waf.paranoiaLevel] ?? 'standard'} rules`}`,
+    p.bots.mode !== 'off' ? `${p.bots.blockAiCrawlers ? 'bots and AI crawlers' : 'bots'} ${p.bots.mode === 'block' ? 'blocked' : 'watched'}` : '',
+    rateWords(p.rateLimits ?? []),
     p.geo.mode !== 'off' ? 'country rule' : '',
     p.autoBan ? 'bans repeat attackers' : '',
   ].filter(Boolean).join(', ') + '.'
@@ -707,7 +716,7 @@ export function RouteFields({ value: r, onChange, index }: { value: Route; onCha
           <TextField label="The same folder, as the PHP container sees it" name={pre + 'action.fastcgi.scriptRoot'} hint="Both containers must see the same files." value={a.fastcgi.scriptRoot} onChange={(v) => setAction({ scriptRoot: v })} mono />
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label="Front controller" value={a.fastcgi.index ?? 'index.php'} onChange={(v) => setAction({ index: v })} mono />
-            <NumberField label="Timeout" suffix="s" min={0} hint="0 uses the default (60 s)." value={a.fastcgi.timeoutSec ?? 0} onChange={(v) => setAction({ timeoutSec: v })} />
+            <NumberField label="Timeout" suffix="s" min={0} hint="How long PHP may stay silent. 0 uses the default (60 s)." value={a.fastcgi.timeoutSec ?? 0} onChange={(v) => setAction({ timeoutSec: v })} />
           </div>
         </>
       ) : null}

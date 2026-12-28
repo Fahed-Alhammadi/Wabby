@@ -227,14 +227,14 @@ func (m *Manager) authorize(c *ctx, method, path, need string) *apiError {
 		return &apiError{Status: 401, Code: "unauthorized", Message: "Sign in to continue."}
 	}
 	// API tokens are not limited: they are made by a full session and have a role of their own.
-	if c.sess != nil && !setupRoutes[method+" "+path] && needsTwoFactorSetup(m.settings(r.Context()).RequireTwoFactor, c.sess, c.user) {
+	if c.sess != nil && !setupRoutes[method+" "+path] && mustSetUpCodes(m.settings(r.Context()).RequireTwoFactor, c.sess, c.user) {
 		return &apiError{Status: 403, Code: "two_factor_required", Message: "Set up two-factor sign-in to continue."}
 	}
 	if need != roleAny && roleRank(c.role()) < roleRank(need) {
 		return errForbidden("Your role (%s) does not allow this. It needs the %s role.", c.role(), need)
 	}
 	if c.sess != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		if !sameOrigin(r) {
+		if !sameOrigin(r, m.isHTTPS(r)) {
 			return errForbidden("The request came from another website and was refused.")
 		}
 		if got := r.Header.Get("X-CSRF-Token"); got == "" || !constEq(got, c.sess.CSRF) {
@@ -244,14 +244,20 @@ func (m *Manager) authorize(c *ctx, method, path, need string) *apiError {
 	return nil
 }
 
-// sameOrigin rejects cross-site writes: a browser always sends Origin on them.
-func sameOrigin(r *http.Request) bool {
-	o := r.Header.Get("Origin")
+// sameOrigin rejects cross-site writes: a browser always sends Origin on them. https says that the
+// request came over HTTPS for sure; then a page of the same name over plain HTTP is another one.
+// The other way round proves nothing: a proxy Wabby was not told about may have ended HTTPS.
+func sameOrigin(r *http.Request, https bool) bool {
+	o, site := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
 	if o == "" {
-		return r.Header.Get("Sec-Fetch-Site") == "" || r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get("Sec-Fetch-Site") == "none"
+		return site == "" || site == "same-origin" || site == "none"
+	}
+	// The browser knows which address it asked for, also where the console does not.
+	if site == "cross-site" || site == "same-site" {
+		return false
 	}
 	u, err := url.Parse(o)
-	return err == nil && strings.EqualFold(u.Host, r.Host)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host) && !(https && u.Scheme == "http")
 }
 
 // clientIP is the address of the caller. Forwarded headers count only when the direct peer is a

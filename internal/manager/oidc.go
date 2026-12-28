@@ -188,6 +188,29 @@ func (m *Manager) oidcRedirectURL(r *http.Request, st Settings) string {
 
 const oidcCookie = "wabby_oidc"
 
+// unlinkedByEmail finds the accounts with an email address that no single sign-on user has yet.
+// An address that somebody without administrator rights gave to their own account does not count:
+// it may be the address of somebody else.
+// They are compared here and not in the database, whose idea of small letters is another one.
+func (m *Manager) unlinkedByEmail(ctx context.Context, email string) ([]*User, error) {
+	rows, err := m.db.QueryContext(ctx, "SELECT "+userCols+" FROM users WHERE oidc_subject = '' AND email <> '' AND email_trusted = 1")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		if emailKey(u.Email) == email {
+			out = append(out, u)
+		}
+	}
+	return out, rows.Err()
+}
+
 func (m *Manager) oidcRoutes() {
 	m.route("GET", "/auth/oidc/start", rolePublic, "Sign-in", "Begin single sign-on", func(c *ctx) error {
 		rctx := c.r.Context()
@@ -267,19 +290,39 @@ func (m *Manager) oidcRoutes() {
 		}
 		subject := strings.TrimRight(claims.Iss, "/") + "|" + claims.Sub
 		verified := claims.EmailVerified == true || claims.EmailVerified == "true"
-		email := strings.ToLower(strings.TrimSpace(claims.Email))
+		email := emailKey(claims.Email)
 		var uid string
 		err = m.db.QueryRowContext(rctx, "SELECT id FROM users WHERE oidc_subject = ?", subject).Scan(&uid)
 		if err != nil && email != "" && verified {
 			// First sign-in of an account that an administrator created with this email address.
-			if m.db.QueryRowContext(rctx, "SELECT id FROM users WHERE lower(email) = ? AND oidc_subject = ''", email).Scan(&uid) == nil {
-				m.db.ExecContext(rctx, "UPDATE users SET oidc_subject = ? WHERE id = ?", subject, uid)
+			found, err := m.unlinkedByEmail(rctx, email)
+			if err != nil {
+				m.log.Error("single sign-on could not read the users", "error", err.Error())
+				return fail("The sign-in could not be finished. Try again.")
+			}
+			if len(found) > 1 {
+				// Nobody can tell whose account this is.
+				m.auditRaw(rctx, email, "", c.ip, "auth.login", "user", "", email, "denied", "Several accounts have the email address of this single sign-on user")
+				return fail("More than one Wabby account has your email address. Ask an administrator to correct it.")
+			}
+			if len(found) == 1 {
+				u := found[0]
+				res, err := m.db.ExecContext(rctx, "UPDATE users SET oidc_subject = ?, updated_at = ? WHERE id = ? AND oidc_subject = ''", subject, now(), u.ID)
+				if err != nil {
+					m.log.Error("single sign-on could not link the account", "error", err.Error())
+					return fail("The sign-in could not be finished. Try again.")
+				}
+				if n, _ := res.RowsAffected(); n != 1 {
+					return fail("The sign-in could not be finished. Try again.")
+				}
+				uid = u.ID
+				m.auditRaw(rctx, u.Username, uid, c.ip, "user.sso", "user", uid, u.Username, "ok", "Linked to single sign-on by the email address "+email)
 			}
 		}
 		if uid == "" {
 			role := st.OIDC.DefaultRole
 			for _, a := range st.OIDC.AdminEmails {
-				if verified && email != "" && strings.EqualFold(strings.TrimSpace(a), email) {
+				if verified && email != "" && emailKey(a) == email {
 					role = roleAdmin
 				}
 			}

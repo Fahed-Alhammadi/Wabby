@@ -902,7 +902,7 @@ func (m *Manager) cleanSignInPolicy(ctx context.Context, p *config.SignInPolicy)
 	return fe
 }
 
-func clipText(s string) string { return truncate(s, 40) }
+func clipText(s string) string { return cutText(s, 40) }
 
 func uniq(in []string) []string {
 	out := []string{}

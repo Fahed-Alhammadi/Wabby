@@ -36,7 +36,7 @@ async function visitAs(host, path = '/', headers = {}) {
 async function menu(name) {
   const nav = page.getByRole('navigation', { name: 'Main' })
   const link = nav.getByRole('link', { name, exact: true })
-  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', Redirects: 'Hosting', 'Audit log': 'Administration' }[name]
+  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', Redirects: 'Hosting', 'Audit log': 'Administration', 'Configuration history': 'Administration' }[name]
   if (group && !(await link.isVisible())) await nav.getByRole('button', { name: group, exact: true }).click()
   await link.click()
 }
@@ -89,25 +89,42 @@ step('create a website with the wizard', async () => {
   await page.getByRole('heading', { name: 'New website' }).waitFor()
   await page.getByText('Serve files').click()
   const next = page.getByRole('button', { name: 'Continue', exact: true })
-  // Without a name and a domain the wizard does not go on.
+  // Without a domain and a name the wizard does not go on, and says both at once, at their fields.
   await next.click()
-  await page.getByLabel('Name').waitFor()
-  // A warning goes away as soon as something is entered.
-  await page.getByText('Give the website a name.').waitFor()
+  const noDomain = page.getByText('Enter at least one domain.')
+  const noName = page.getByText('Give the website a name.')
+  await noDomain.waitFor()
+  await noName.waitFor()
+  const domains = page.getByLabel('Domains', { exact: true })
+  check(await domains.evaluate((el) => el === document.activeElement), 'the first field that is missing is not chosen')
+  check(await domains.getAttribute('aria-invalid') === 'true' && await page.getByLabel('Name').getAttribute('aria-invalid') === 'true', 'the missing fields are not marked')
+  // Each message goes when its own field is filled in, and the other one stays.
   await page.getByLabel('Name').fill('Shop')
-  await page.getByText('Give the website a name.').waitFor({ state: 'detached' })
+  await noName.waitFor({ state: 'detached' })
+  check(await noDomain.isVisible(), 'the message about the domain went away with the one about the name')
   // A pasted address is cut down to its domain.
   await page.getByLabel('Domains').fill('https://Shop.test:443/cart?x=1')
   await page.keyboard.press('Enter')
   await page.getByText('shop.test', { exact: true }).first().waitFor()
+  await noDomain.waitFor({ state: 'detached' })
   check((await page.getByText(':443/cart').count()) === 0, 'the pasted address was kept as it was')
   await next.click() // HTTPS
   await page.getByRole('heading', { name: 'Access and protection' }).waitFor()
+  // The profiles say what sets them apart.
+  await page.getByRole('radio', { name: /^Balanced.*standard rules.*600 requests a minute/ }).waitFor({ state: 'attached' })
+  await page.getByRole('radio', { name: /^Strict.*stricter rules.*AI crawlers.*240 requests a minute/ }).waitFor({ state: 'attached' })
   await page.getByRole('button', { name: 'Review website' }).click()
   // The address shows the port visitors really use.
   await page.getByText(`http://shop.test:${httpPort}/`).waitFor()
   await page.getByRole('button', { name: 'Save as draft' }).click()
   await page.getByRole('heading', { name: /Shop/ }).waitFor()
+  // The notice stays until the website is live, also when the state of the draft is read again.
+  const saved = page.getByText('The website is saved to the draft')
+  await saved.waitFor()
+  await page.getByText(/not live yet/).waitFor()
+  await page.getByRole('tab', { name: 'Routes' }).click()
+  await page.getByRole('heading', { name: 'Routes' }).waitFor()
+  check(await saved.isVisible(), 'the notice went away before the website was published')
 })
 
 step('nothing is live before publishing, everything after', async () => {
@@ -124,6 +141,7 @@ step('nothing is live before publishing, everything after', async () => {
     await page.waitForTimeout(250)
   }
   check(got.status === 200, `the published website answers ${got.status}`)
+  await page.getByText('The website is saved to the draft').waitFor({ state: 'detached' })
 })
 
 step('maintenance mode closes the website for visitors', async () => {
@@ -131,6 +149,8 @@ step('maintenance mode closes the website for visitors', async () => {
   await page.getByText('Maintenance mode').click()
   await page.getByLabel('Message').fill('Back at nine.')
   await page.getByRole('button', { name: 'Save to draft' }).click()
+  await page.getByText(/not live yet/).waitFor()
+  check(!(await page.getByText('The website is saved to the draft').count()), 'a later change brought back the notice of the new website')
   await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
   await page.getByRole('dialog').getByRole('button', { name: /^Publish/ }).click()
   await page.getByText(/Published as r\d+/).last().waitFor()
@@ -141,6 +161,28 @@ step('maintenance mode closes the website for visitors', async () => {
     await page.waitForTimeout(250)
   }
   check(got.status === 503 && got.body.includes('Back at nine.'), `during maintenance: ${got.status}`)
+})
+
+step('discarding the draft leaves the page of a website that was only in it', async () => {
+  await menu('Websites')
+  await page.getByRole('link', { name: /New website/ }).first().click()
+  await page.getByText('Serve files').click()
+  await page.getByLabel('Domains', { exact: true }).fill('short-lived.test')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('button', { name: 'Review website' }).click()
+  await page.getByRole('button', { name: 'Save as draft' }).click()
+  await page.getByText('The website is saved to the draft').waitFor()
+  await page.getByRole('button', { name: /Review & publish|Review and publish/ }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard draft' }).click()
+  await page.getByRole('heading', { name: 'Websites', exact: true }).waitFor()
+  check(page.url().endsWith('/sites'), 'the page of the discarded website is still open')
+  await page.getByRole('link', { name: 'Shop', exact: true }).first().waitFor()
+  await page.getByText('short-lived.test').first().waitFor({ state: 'detached' })
+})
+
+step('the configuration history has the name it has in the menu', async () => {
+  await menu('Configuration history')
+  await page.getByRole('heading', { name: 'Configuration history', exact: true }).waitFor()
 })
 
 step('website defaults: the Wabby page for every website', async () => {
@@ -830,6 +872,36 @@ step('backup destination: the fields are checked and the connection is tried', a
   await page.getByRole('button', { name: 'Undo changes' }).click()
 })
 
+step('Users: an address somebody typed in themselves is confirmed for single sign-on', async () => {
+  const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
+  const made = await page.request.post(base + '/api/v1/users', { headers: { 'X-CSRF-Token': me.csrf }, data: { username: 'mia', role: 'operator', password: 'mia has a password', email: 'old@example.com' } })
+  check(made.ok(), 'the user was not made')
+  const ctx = await browser.newContext()
+  try {
+    await ctx.request.post(base + '/api/v1/auth/login', { data: { username: 'mia', password: 'mia has a password' } })
+    const { csrf } = await (await ctx.request.get(base + '/api/v1/auth/me')).json()
+    const changed = await ctx.request.put(base + '/api/v1/auth/profile', { headers: { 'X-CSRF-Token': csrf }, data: { firstName: 'Mia', theme: 'dark', email: 'mia@example.com', password: 'mia has a password' } })
+    check(changed.ok(), 'mia could not change her address: ' + (await changed.text()))
+  } finally {
+    await ctx.close()
+  }
+  const trusted = async () => (await (await page.request.get(base + '/api/v1/users')).json()).find((u) => u.username === 'mia').emailTrusted
+  await page.goto(base + '/users', { waitUntil: 'domcontentloaded' })
+  const dialog = page.getByRole('dialog', { name: 'Edit mia' })
+  // Saving something else confirms nothing.
+  await page.getByText('mia@example.com').click()
+  await dialog.getByLabel('Last name').fill('Example')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  check((await trusted()) === false, 'the address was confirmed by saving another field')
+  await page.getByText('mia@example.com').click()
+  await dialog.getByRole('switch', { name: 'Use this address for single sign-on' }).click()
+  if (shots) await page.screenshot({ path: `${shots}/confirm-email.png` })
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  check((await trusted()) === true, 'the address was not confirmed')
+})
+
 step('two-factor can be required: others see only the setup until they have done it', async () => {
   const go = (p, to) => p.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')) }, to)
   const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
@@ -848,6 +920,8 @@ step('two-factor can be required: others see only the setup until they have done
   await go(page, '/settings/account')
   await page.getByRole('button', { name: 'Set up', exact: true }).click()
   const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Your password').fill(password)
+  await dialog.getByRole('button', { name: 'Continue' }).click()
   await dialog.getByLabel('Code from the app').waitFor()
   await dialog.getByLabel('Code from the app').fill(totp(await keyOn(dialog)))
   await dialog.getByRole('button', { name: 'Turn on' }).click()

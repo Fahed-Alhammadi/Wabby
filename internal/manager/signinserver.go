@@ -127,7 +127,7 @@ func (m *Manager) buildSignInRoutes() {
 			c.sess, c.v = m.visitorOf(r)
 			err := func() error {
 				if r.Method != http.MethodGet && r.Method != http.MethodHead {
-					if !sameOrigin(r) {
+					if !sameOrigin(r, m.isHTTPS(r)) {
 						return errForbidden("The request came from another website and was refused.")
 					}
 				}

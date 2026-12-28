@@ -24,6 +24,8 @@ const attemptKey ctxKey = 2
 // the gateway is cut off instead of spinning.
 const loopHeader = "X-Wabby-Loop"
 
+const loopText = "This route points back at the gateway"
+
 type attempt struct {
 	up     *upstreamRT
 	err    error
@@ -217,7 +219,8 @@ func (h *proxyHandler) rewrite(pr *httputil.ProxyRequest) {
 func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	info := infoFrom(r)
 	if r.Header.Get(loopHeader) == h.instance {
-		plainError(w, r, http.StatusLoopDetected, "This route points back at the gateway")
+		w.Header().Set(loopHeader, h.instance) // for the first pass, see guardWriter
+		ownError(w, r, http.StatusLoopDetected, loopText)
 		return
 	}
 	var cw *cacheWriter
@@ -257,9 +260,9 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		up := h.pool.pick(r, info, tried)
 		if up == nil {
 			if i == 0 {
-				plainError(w, r, http.StatusServiceUnavailable, "No upstream server is available")
+				ownError(w, r, http.StatusServiceUnavailable, "No upstream server is available")
 			} else {
-				plainError(w, r, http.StatusBadGateway, "")
+				ownError(w, r, http.StatusBadGateway, "")
 			}
 			return
 		}
@@ -267,7 +270,12 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		att := &attempt{up: up, body: body}
 		if cw != nil {
 			h.serveOnce(cw, r, att)
-			if att.err == nil {
+			// The answer check comes first: what it stops must not be stored.
+			g, guarded := w.(*guardWriter)
+			if guarded && att.err == nil {
+				g.finish()
+			}
+			if att.err == nil && (!guarded || g.mode != guardReplaced) {
 				if e := cw.entry(h.cfg.Cache, key, r, info, h.gen); e != nil {
 					h.cache.put(e)
 				}
@@ -275,17 +283,12 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			h.serveOnce(w, r, att)
 		}
-		info.Upstream, info.UpstreamStatus = up.cfg.URL, att.status
 		h.pool.reportResult(up, att.err, att.failed)
 		if att.err == nil {
 			return
 		}
 		if r.Context().Err() != nil {
-			// The client went away; there is nobody to answer.
-			if rec, ok := w.(*recorder); ok && !rec.wrote {
-				rec.status = 499
-			}
-			return
+			return // the client went away; there is nobody to answer
 		}
 		if replayable && i < h.cfg.Retries && isDialError(att.err) {
 			continue
@@ -299,15 +302,25 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if errors.As(att.err, &mbe) {
 			code = http.StatusRequestEntityTooLarge
 		}
-		plainError(w, r, code, "")
+		ownError(w, r, code, "")
 		return
 	}
 }
 
 func (h *proxyHandler) serveOnce(w http.ResponseWriter, r *http.Request, att *attempt) {
 	att.up.state.active.Add(1)
-	defer att.up.state.active.Add(-1)
-	h.rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), attemptKey, att)))
+	defer func() { // also when the app breaks its answer off, which ends in a panic
+		att.up.state.active.Add(-1)
+		info := infoFrom(r)
+		info.Upstream, info.UpstreamStatus = att.up.cfg.URL, att.status
+	}()
+	ctx := context.WithValue(r.Context(), attemptKey, att)
+	if ctx.Value(http.ServerContextKey) == nil {
+		// Without a server in the context (HTTP/3 has a key of its own) the reverse proxy keeps quiet
+		// about an answer that the app broke off, and half of it would pass for all of it.
+		ctx = context.WithValue(ctx, http.ServerContextKey, &http.Server{})
+	}
+	h.rp.ServeHTTP(w, r.WithContext(ctx))
 }
 
 func isDialError(err error) bool {

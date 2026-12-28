@@ -30,10 +30,46 @@ services:
 (The real file also sets the restart policy and the hardening flags: `no-new-privileges`, all capabilities dropped except the three needed at startup to switch to `PUID:PGID`.)
 
 - **Your own folders:** to serve a folder that already exists on the server, add it under `/mounts/`, read-only. It then appears in the folder picker.
-- **Console only for you:** change its port line to `"127.0.0.1:8090:8090"` and reach it through an SSH tunnel or a VPN. Do not expose the console to the internet without HTTPS in front of it.
-- **Console behind Wabby itself:** add a reverse proxy to `http://127.0.0.1:8090`, set `WABBY_TRUSTED_PROXIES=127.0.0.1/32` in `.env`, then change the port line to `"127.0.0.1:8090:8090"`. Wabby notices that the website leads to its own console and turns the firewall off for it (the console's forms look like attacks to a firewall); the rest of the security profile still applies, and publishing says so. Add an IP rule or sign-in protection if the name is reachable from the internet.
+- **Console only for you:** see [A secure address for the console](#a-secure-address-for-the-console).
 - **Your own network:** Security → IP rules → Add rule, "Always allow" for your LAN or VPN range. Switch on "Also skip the firewall" if the firewall blocks your own work there (for example deleting a file whose name ends in `.db`). Without the switch, allowed addresses still go through the firewall.
 - **Extra ports** for TCP / UDP forwarding are added as more lines under `ports`.
+
+## A secure address for the console
+
+Port 8090 is plain HTTP. That is fine for the first start on your own network, but do not open it to the internet. Give the
+console a name with HTTPS instead; Wabby does this itself, and passkeys need it.
+
+1. Point a name such as `wabby.example.com` at this server. Ports 80 and 443 must reach Wabby.
+2. Open the console at `http://YOUR_SERVER:8090` as an administrator, click your name, and choose **Set up a secure address**
+   under Passkeys. The button is there while the console is open by IP address or over plain HTTP.
+3. Enter the name, choose the certificate, and select **Create the website**, then **Review & publish**.
+4. Open the new address and sign in there. Add a passkey if you like.
+
+Wabby makes a website that leads straight to the console, so you need no upstream and no `WABBY_TRUSTED_PROXIES`, and the
+console still sees each visitor's real address. Everyone who can reach that name sees the sign-in page: if only you need it,
+add IP rules or a security profile to the website. The firewall of a security profile is off for this website, because the
+console's forms look like attacks to it. The rest of the profile applies.
+
+**Keep port 8090 as the way back in**, for the day the name, the certificate or the website does not work. When the new
+address works, limit the port to the server itself in `docker-compose.yaml` and run `docker compose up -d`:
+
+```yaml
+      - "127.0.0.1:8090:8090"
+```
+
+From then on, reach it through an SSH tunnel and open `http://localhost:8090`:
+
+```bash
+ssh -L 8090:127.0.0.1:8090 YOUR_SERVER
+```
+
+To reach it from your own network or VPN as well, put the server's address there instead of `127.0.0.1`. A firewall on the
+server such as `ufw` often does not stop ports that Docker opens, so set the limit in this line.
+
+**Another reverse proxy in front of the console?** Send it to port 8090, let it keep the host name and set
+`X-Forwarded-For` and `X-Forwarded-Proto`, and enter the address it connects from as `WABBY_TRUSTED_PROXIES` in `.env`.
+Without it, the console takes everyone for the proxy and does not know that HTTPS was used. Enter only that proxy: the
+console believes what a trusted address says about its visitors.
 
 ## Settings
 

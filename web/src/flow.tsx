@@ -1,6 +1,7 @@
 import { AppWindow, Globe, Lock, LockOpen, ShieldCheck, ShieldOff, UserRoundCheck, UsersRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Tone } from './CategoryIcon'
+import { cls } from './lib'
 
 export type Stop = { key: string; icon: LucideIcon; tone: Tone; label: string; value: string; on: boolean; onClick?: () => void }
 
@@ -15,7 +16,8 @@ export function RequestPath({ stops, label = 'The way a request takes' }: { stop
               <span className="w-path-icon" style={{ background: `var(--tone-${s.tone})` }}><s.icon size={20} aria-hidden /></span>
               <span className="min-w-0">
                 <span className="block text-[12.5px] text-muted">{s.label}</span>
-                <span className="block truncate font-semibold" title={s.value}>{s.value}</span>
+                {/* Words may take a second line; an address is one word and is cut. */}
+                <span className={cls('font-semibold', s.value.includes(' ') ? 'line-clamp-2 break-words' : 'block truncate')} title={s.value}>{s.value}</span>
               </span>
             </>
           )

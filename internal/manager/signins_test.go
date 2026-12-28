@@ -11,11 +11,12 @@ import (
 	"time"
 )
 
-// setUpCodes turns two-factor codes on for whoever is signed in and returns the secret.
+// setUpCodes turns two-factor codes on for whoever is signed in and returns the secret. The
+// password is the administrator's; others get here from the setup that is asked of them.
 func (r *rig) setUpCodes() string {
 	r.t.Helper()
 	var setup struct{ Secret string }
-	r.call("POST", "/auth/totp/setup", nil, &setup)
+	r.call("POST", "/auth/totp/setup", map[string]string{"password": testPassword}, &setup)
 	r.call("POST", "/auth/totp/enable", map[string]string{"code": totpCode(setup.Secret, time.Now())}, nil)
 	return setup.Secret
 }

@@ -1,15 +1,15 @@
 import { CustomRules } from '../customrules'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, AppWindow, BarChart3, CodeXml, Construction, CornerUpRight, Eraser, ExternalLink, FileBadge, FileText, FolderOpen, GitBranch, Globe, LayoutDashboard, ListFilter, Lock, MonitorSmartphone, NotebookPen, Pencil, Plus, Power, ScrollText, Send, ServerCrash, Settings2, ShieldCheck, Timer, Trash2, UserRoundCheck, Waypoints } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { RequestPath, siteStops } from '../flow'
-import { get, post } from '../api'
+import { ApiError, get, post } from '../api'
 import type { LogEntry, Res, Route, Site, Summary } from '../api'
 import { TrafficChart } from '../charts'
-import { useAuth, useOne, useSave } from '../data'
+import { useAuth, useConfigStatus, useOne, useSave } from '../data'
 import { clone, countryName, siteAddress, fmtBytes, fmtMs, fmtNum, fmtPct, fmtTime } from '../lib'
 import { CertFields } from '../certs'
 import { GitDeploy } from '../gitDeploy'
@@ -27,7 +27,20 @@ type Tab = 'overview' | 'settings' | 'routes' | 'https' | 'security' | 'files' |
 export default function SiteDetail() {
   const { id } = useParams()
   const q = useOne<Site>('sites', id)
+  // It was here and is not any more, for example after "Discard draft". The last answer is still kept then.
+  if (id && q.data && q.error instanceof ApiError && q.error.status === 404) return <Gone id={id} />
   return <Load q={q} rows={8}>{(site) => <Inner key={site.id + ':' + site.version} site={site} />}</Load>
+}
+
+function Gone({ id }: { id: string }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  useEffect(() => {
+    // Forget the old answer, or the page would leave at once when a rollback brings the website back.
+    qc.removeQueries({ queryKey: ['res', 'sites', id], exact: true })
+    navigate('/sites', { replace: true })
+  }, [id]) // eslint-disable-line
+  return null
 }
 
 function Inner({ site }: { site: Res<Site> }) {
@@ -42,7 +55,11 @@ function Inner({ site }: { site: Res<Site> }) {
   const hash = loc.hash.slice(1)
   // #releases and #deploy are old links: versions and Git deploy are part of Files now.
   const tab: Tab = hash === 'releases' || hash === 'deploy' ? 'files' : (['overview','settings','routes','https','security','files','logs'] as string[]).includes(hash) ? hash as Tab : 'overview'
-  const setTab = (next: Tab) => navigate({ hash: next }, { replace: true })
+  const setTab = (next: Tab) => navigate({ hash: next }, { replace: true, state: loc.state })
+  // Just made by the wizard and not live yet. The dates decide, not "nothing is pending": a status from before
+  // the save knows only older revisions, and a revision made after the website holds it for good.
+  const status = useConfigStatus().data
+  const unpublished = !!(loc.state as any)?.created && !!status && !(status.active && Date.parse(status.active.createdAt) >= Date.parse(site.createdAt))
   const [draft, setDraft] = useState<Site>(() => clone(site.data))
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const [remove, setRemove] = useState(false)
@@ -88,7 +105,7 @@ function Inner({ site }: { site: Res<Site> }) {
           </>
         }
       />
-      {(loc.state as any)?.created ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Files.' : ''}</Notice></div> : null}
+      {unpublished ? <div className="mb-4"><Notice tone="ok" title="The website is saved to the draft">Use “Review & publish” at the top to make it live.{site.data.routes.some((r) => r.action.static?.root?.startsWith('@managed') || r.action.fastcgi?.root?.startsWith('@managed')) ? ' Then upload files under Files.' : ''}</Notice></div> : null}
       {signin ? <div className="mb-4"><Notice tone="info" title="This is the sign-in page" actions={<Link to="/security/sign-in" className="text-[13px] font-medium text-primary-ink hover:underline">Its settings</Link>}>{auth.isAdmin ? 'Here you change its name, certificate and security profile. If you change the name, passkeys made at the old one stop working: publishing tells you how many people need a new link.' : 'Only an administrator can change it.'}</Notice></div> : null}
       <div className="w-split">
       <SectionNav label="Parts of this website" items={parts} value={shown} onChange={setTab} />

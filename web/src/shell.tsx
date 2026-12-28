@@ -138,7 +138,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
         <Logo size={26} />
         {collapsed ? null : <span className="display text-[19px] leading-none font-bold">Wabby</span>}
       </Link>
-      <nav ref={sidebar} aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2' : 'px-2.5')}>
+      <nav ref={sidebar} aria-label="Main" className={cls('min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2 [scrollbar-width:none]' : 'px-2.5')}>
         {nav.map((group, gi) => {
           const items = gi === 0 ? [...group.items, ...pinned] :
             group.items.filter(i => !i.hidden && (!i.admin || isAdmin) && !pins.includes(i.to))
@@ -431,7 +431,7 @@ function ThemeButton() {
   const next = order[(order.indexOf(current) + 1) % 3]
   const Icon = current === 'light' ? Sun : current === 'dark' ? Moon : Monitor
   const save = useMutation({
-    mutationFn: () => put('/auth/profile', { firstName: user.firstName, lastName: user.lastName, email: user.email, theme: next }),
+    mutationFn: () => put('/auth/profile', { firstName: user.firstName, lastName: user.lastName, theme: next }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
   })
   return <IconButton icon={Icon} label={`Theme: ${current}. Switch to ${next}.`} onClick={() => (applyTheme(next), save.mutate())} />

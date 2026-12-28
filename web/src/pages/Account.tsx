@@ -54,6 +54,8 @@ export default function Account() {
   const [off, setOff] = useState(false)
   const [gone, setGone] = useState(false)
   const [password, setPassword] = useState('')
+  const [emailPw, setEmailPw] = useState('')
+  const [setupAsk, setSetupAsk] = useState(false)
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => get<Session[]>('/auth/sessions') })
   const me = () => qc.invalidateQueries({ queryKey: ['me'] })
   const passkeys = useQuery({ queryKey: ['passkeys'], queryFn: () => get<Passkey[]>('/auth/passkeys') })
@@ -82,9 +84,9 @@ export default function Account() {
     onError: (e) => toast(errText(e), 'bad'),
   })
   const dropPicture = useMutation({ mutationFn: () => del('/auth/avatar'), onSuccess: () => (me(), toast('Picture removed.')), onError: (e) => toast(errText(e), 'bad') })
-  const saveProfile = useMutation({ mutationFn: () => put('/auth/profile', profile), onSuccess: () => (applyTheme(profile.theme), setProfile((p) => ({ ...p, firstName: p.firstName.trim(), lastName: p.lastName.trim(), email: p.email.trim() })), me(), toast('Profile saved.')) })
+  const saveProfile = useMutation({ mutationFn: () => put('/auth/profile', newEmail ? { ...profile, password: emailPw } : profile), onSuccess: () => (setEmailPw(''), applyTheme(profile.theme), setProfile((p) => ({ ...p, firstName: p.firstName.trim(), lastName: p.lastName.trim(), email: p.email.trim() })), me(), toast('Profile saved.')) })
   const savePw = useMutation({ mutationFn: () => put('/auth/password', { current: pw.current, new: pw.new }), onSuccess: () => (setPw({ current: '', new: '', again: '' }), setPwOpen(false), qc.invalidateQueries({ queryKey: ['sessions'] }), toast('Password changed. Your other sessions were signed out.')) })
-  const startTotp = useMutation({ mutationFn: () => post<{ secret: string; uri: string }>('/auth/totp/setup'), onSuccess: (r) => (setCode(''), enable.reset(), setSetup(r)), onError: (e) => toast(errText(e), 'bad') })
+  const startTotp = useMutation({ mutationFn: () => post<{ secret: string; uri: string }>('/auth/totp/setup', { password }), onSuccess: (r) => (setSetupAsk(false), setPassword(''), setCode(''), enable.reset(), setSetup(r)) })
   const enable = useMutation({ mutationFn: () => post<{ recoveryCodes: string[] }>('/auth/totp/enable', { code }), onSuccess: (r) => (setSetup(null), setCodes(r.recoveryCodes), me()) })
   const disable = useMutation({ mutationFn: () => post('/auth/totp/disable', { password }), onSuccess: () => (setOff(false), setPassword(''), me(), toast('Two-factor sign-in is off.')) })
   const endSession = useMutation({ mutationFn: (id: string) => del('/auth/sessions/' + id), onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }), onError: (e) => toast(errText(e), 'bad') })
@@ -93,6 +95,10 @@ export default function Account() {
   // The button in the top bar changes the theme too; that is not an unsaved change here.
   useEffect(() => setProfile((p) => ({ ...p, theme: user.theme || 'system' })), [user.theme])
   const saved = { firstName: user.firstName, lastName: user.lastName, email: user.email, theme: user.theme || 'system' }
+  // A new address is a new way in with single sign-on, so the console asks for the password.
+  // Compared as the console does it: only A to Z have small letters here.
+  const plain = (email: string) => email.trim().replace(/[A-Z]/g, (c) => c.toLowerCase())
+  const newEmail = plain(profile.email) !== plain(user.email)
   const dirty = JSON.stringify(profile) !== JSON.stringify(saved)
   const methods = [user.sso ? 'Single sign-on' : '', user.hasPassword ? 'Password' : '', passkeys.data?.length ? 'Passkey' : ''].filter(Boolean).join(', ') || 'Password'
   // This session first, so it is there when only the first few show.
@@ -136,6 +142,7 @@ export default function Account() {
           <TextField label="First name" name="firstName" value={profile.firstName} onChange={(v) => setProfile({ ...profile, firstName: v })} autoComplete="given-name" maxLength={60} />
           <TextField label="Last name" name="lastName" value={profile.lastName} onChange={(v) => setProfile({ ...profile, lastName: v })} autoComplete="family-name" maxLength={60} />
           <TextField label="Email" name="email" type="email" value={profile.email} onChange={(v) => setProfile({ ...profile, email: v })} autoComplete="email" />
+          {newEmail && user.hasPassword ? <TextField label="Your password" name="password" type="password" autoComplete="current-password" hint="Needed to change your email address." value={emailPw} onChange={setEmailPw} /> : null}
           <Choice label="Appearance" columns={3} value={profile.theme} onChange={(v) => setProfile({ ...profile, theme: v })} options={[
             { value: 'system', icon: Monitor, title: 'Same as this device', text: 'Follows its light and dark mode.' }, { value: 'dark', icon: Moon, title: 'Dark', text: 'Always dark.' }, { value: 'light', icon: Sun, title: 'Light', text: 'Always light.' },
           ]} />
@@ -144,16 +151,16 @@ export default function Account() {
       </FormErrors>
 
       <FormSection title="How you sign in" icon={KeyRound} tone="amber" description="A passkey or a second factor keeps others out, even when they know your password.">
-        <Line icon={<KeyRound size={17} aria-hidden />} title="Password" text="Changing it signs out your other sessions.">
+        {user.hasPassword ? <Line icon={<KeyRound size={17} aria-hidden />} title="Password" text="Changing it signs out your other sessions.">
           <Button small onClick={() => (savePw.reset(), setPw({ current: '', new: '', again: '' }), setPwOpen(true))}>Change password</Button>
-        </Line>
-        <Line icon={<Smartphone size={17} aria-hidden />} title="Two-factor sign-in"
-          text={user.totpEnabled ? (twoFactorRequired ? 'An administrator requires it for your account, so it stays on.' : 'After your password, Wabby asks for a code from your authenticator app.') : 'A six-digit code from an app on your phone, on top of the password. Recommended for every administrator.'}>
+        </Line> : <Line icon={<KeyRound size={17} aria-hidden />} title="Single sign-on" text="Your account has no password. Your identity provider signs you in, and asks for a second factor if it is set up there." />}
+        {user.hasPassword || user.totpEnabled ? <Line icon={<Smartphone size={17} aria-hidden />} title="Two-factor sign-in"
+          text={!user.hasPassword ? 'Your account has no password, so these codes are never asked. You can turn them off.' : user.totpEnabled ? (twoFactorRequired ? 'An administrator requires it for your account, so it stays on.' : 'After your password, Wabby asks for a code from your authenticator app.') : 'A six-digit code from an app on your phone, on top of the password. Recommended for every administrator.'}>
           <Status of={user.totpEnabled ? 'on' : 'off'} />
           {user.totpEnabled
             ? twoFactorRequired ? null : <Button small onClick={() => (disable.reset(), setPassword(''), setOff(true))}>Turn off</Button>
-            : <Button small variant="primary" busy={startTotp.isPending} onClick={() => startTotp.mutate()}>Set up</Button>}
-        </Line>
+            : <Button small variant="primary" onClick={() => (startTotp.reset(), setPassword(''), setSetupAsk(true))}>Set up</Button>}
+        </Line> : null}
         <div>
           <Line icon={<Fingerprint size={17} aria-hidden />} title="Passkeys" text="Your fingerprint, your face or the PIN of your device instead of the password. No two-factor code is asked after it.">
             {pkProblem ? null : <Button small icon={Plus} onClick={() => (addPasskey.reset(), setPkAdd({ name: browserName(navigator.userAgent), password: '' }))}>Add a passkey</Button>}
@@ -188,7 +195,7 @@ export default function Account() {
         </div>
       </FormSection>
 
-      <FormSection title="Where you are signed in" icon={Laptop} tone="teal" description="Sign out what you do not know, then change your password.">
+      <FormSection title="Where you are signed in" icon={Laptop} tone="teal" description={user.hasPassword ? 'Sign out what you do not know, then change your password.' : 'Sign out what you do not know.'}>
         {sessions.data ? (allSessions ? places : places.slice(0, 5)).map((s) => (
           <Line key={s.id} icon={/iPhone|Android/.test(s.userAgent) ? <Smartphone size={17} aria-hidden /> : <Laptop size={17} aria-hidden />}
             title={<>{browserName(s.userAgent)}{s.current ? <Badge tone="ok">This session</Badge> : null}</>}
@@ -204,7 +211,7 @@ export default function Account() {
           <Button small variant="danger" icon={Trash2} onClick={() => (remove.reset(), setPassword(''), setGone(true))}>Delete my account</Button>
         </Line>
       </FormSection>
-      <SaveBar dirty={dirty} busy={saveProfile.isPending} label="Save" onSave={() => saveProfile.mutate()} onUndo={() => (saveProfile.reset(), setProfile(saved))} />
+      <SaveBar dirty={dirty} busy={saveProfile.isPending} label="Save" onSave={() => saveProfile.mutate()} onUndo={() => (saveProfile.reset(), setEmailPw(''), setProfile(saved))} />
 
       <Dialog open={pwOpen} onClose={() => setPwOpen(false)} icon={KeyRound} title="Change password" description="Your other sessions are signed out." width={480} footer={<><Button onClick={() => setPwOpen(false)}>Cancel</Button><Button type="submit" form="change-password" variant="primary" busy={savePw.isPending} disabled={!pw.current || !pw.new || pw.new !== pw.again}>Change password</Button></>}>
         <FormErrors error={savePw.error}>
@@ -213,6 +220,15 @@ export default function Account() {
             <TextField label="New password" name="password" type="password" autoComplete="new-password" hint="At least 12 characters." value={pw.new} onChange={(v) => setPw({ ...pw, new: v })} />
             <TextField label="New password again" type="password" autoComplete="new-password" error={mismatch ? 'The two passwords differ.' : undefined} value={pw.again} onChange={(v) => setPw({ ...pw, again: v })} />
             <SaveError error={savePw.error} />
+          </form>
+        </FormErrors>
+      </Dialog>
+      <Dialog icon={Smartphone} width={480} open={setupAsk} onClose={() => setSetupAsk(false)} title="Set up two-factor sign-in" footer={<><Button onClick={() => setSetupAsk(false)}>Cancel</Button><Button type="submit" form="start-two-factor" variant="primary" busy={startTotp.isPending} disabled={!password}>Continue</Button></>}>
+        <FormErrors error={startTotp.error}>
+          <form id="start-two-factor" className="space-y-4" onSubmit={(e) => (e.preventDefault(), password && startTotp.mutate())}>
+            <p className="text-muted">Have an authenticator app ready on your phone.</p>
+            <TextField label="Your password" name="password" type="password" autoComplete="current-password" hint="Asked again, so nobody else can do this at your screen." value={password} onChange={setPassword} autoFocus />
+            <SaveError error={startTotp.error} />
           </form>
         </FormErrors>
       </Dialog>
@@ -233,11 +249,11 @@ export default function Account() {
           </div>
         ) : null}
       </Dialog>
-      <Dialog icon={Smartphone} width={480} open={off} onClose={() => setOff(false)} title="Turn two-factor sign-in off" footer={<><Button onClick={() => setOff(false)}>Cancel</Button><Button variant="danger" busy={disable.isPending} disabled={!password} onClick={() => disable.mutate()}>Turn off</Button></>}>
+      <Dialog icon={Smartphone} width={480} open={off} onClose={() => setOff(false)} title="Turn two-factor sign-in off" footer={<><Button onClick={() => setOff(false)}>Cancel</Button><Button variant="danger" busy={disable.isPending} disabled={user.hasPassword && !password} onClick={() => disable.mutate()}>Turn off</Button></>}>
         <FormErrors error={disable.error}>
           <div className="space-y-4">
-            <p className="text-muted">Your account will be protected by the password alone.</p>
-            <TextField label="Your password" name="password" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus />
+            <p className="text-muted">{user.hasPassword ? 'Your account will be protected by the password alone.' : 'Nothing changes in how you sign in: your account has no password, so the codes were never asked.'}</p>
+            {user.hasPassword ? <TextField label="Your password" name="password" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus /> : null}
             <SaveError error={disable.error} />
           </div>
         </FormErrors>
@@ -256,13 +272,13 @@ export default function Account() {
         ) : null}
       </Dialog>
       <Dialog icon={Fingerprint} tone="red" width={480} open={!!pkGone} onClose={() => setPkGone(null)} title="Remove this passkey?" footer={<><Button onClick={() => setPkGone(null)}>Cancel</Button><Button variant="danger" busy={removePasskey.isPending} onClick={() => pkGone && removePasskey.mutate(pkGone.id)}>Remove passkey</Button></>}>
-        <p className="text-muted">You can no longer sign in with <b className="text-ink">{pkGone?.name}</b>. Your password keeps working. The passkey may stay listed on your device or in your password manager: delete it there too.</p>
+        <p className="text-muted">You can no longer sign in with <b className="text-ink">{pkGone?.name}</b>. {user.hasPassword ? 'Your password keeps working.' : 'Single sign-on keeps working.'} The passkey may stay listed on your device or in your password manager: delete it there too.</p>
       </Dialog>
-      <Dialog icon={Trash2} width={480} open={gone} onClose={() => setGone(false)} title="Delete your account?" footer={<><Button onClick={() => setGone(false)}>Cancel</Button><Button variant="danger" busy={remove.isPending} disabled={!password} onClick={() => remove.mutate()}>Delete account</Button></>}>
+      <Dialog icon={Trash2} width={480} open={gone} onClose={() => setGone(false)} title="Delete your account?" footer={<><Button onClick={() => setGone(false)}>Cancel</Button><Button variant="danger" busy={remove.isPending} disabled={user.hasPassword && !password} onClick={() => remove.mutate()}>Delete account</Button></>}>
         <FormErrors error={remove.error}>
           <div className="space-y-4">
-            <p className="text-muted">You are signed out at once and cannot sign in again. This cannot be undone.</p>
-            <TextField label="Your password" name="password" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus />
+            <p className="text-muted">You are signed out at once and this account is gone. This cannot be undone.</p>
+            {user.hasPassword ? <TextField label="Your password" name="password" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus /> : null}
             <SaveError error={remove.error} />
           </div>
         </FormErrors>

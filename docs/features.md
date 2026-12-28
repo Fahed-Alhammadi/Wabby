@@ -11,6 +11,7 @@ The full list. The [README](../README.md#features) has the short version, and th
 - Maintenance mode per website, and a page instead of a line of text for the errors Wabby answers itself (404, 502 and so on)
 - Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
+- Apps below a path: an upstream address may contain one (`http://app:3000/base`), and a route can remove its own path before passing on ([guide](guides/apps.md#an-app-below-a-path))
 - PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Edit, upload and delete a website's files in the browser, live at once
 - Versions: upload a whole site as a ZIP, make it live in one step, and go back to an older version just as fast (also from a script, with an API token)

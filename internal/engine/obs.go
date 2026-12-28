@@ -295,12 +295,7 @@ func (l *eventLog) add(e control.Event) {
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
-	if len(e.Message) > 512 {
-		e.Message = e.Message[:512]
-	}
-	if len(e.Path) > 512 {
-		e.Path = e.Path[:512]
-	}
+	e.Message, e.Path = clip(e.Message, 512), clip(e.Path, 512)
 	l.mu.Lock()
 	l.seq++
 	e.Seq = l.seq

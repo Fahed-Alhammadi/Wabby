@@ -825,7 +825,7 @@ func (m *Manager) certRoutes() {
 		}
 		id, t := newID(), now()
 		if _, err := m.db.ExecContext(rctx, `INSERT INTO certificates (id, name, domains, source, status, auto_renew, created_at, updated_at)
-			VALUES (?, ?, '[]', 'imported', 'pending', 0, ?, ?)`, id, truncate(in.Name, 100), t, t); err != nil {
+			VALUES (?, ?, '[]', 'imported', 'pending', 0, ?, ?)`, id, cutText(in.Name, 100), t, t); err != nil {
 			return err
 		}
 		if err := m.storeCertMaterial(rctx, id, in.CertPEM, in.KeyPEM); err != nil {
@@ -867,7 +867,7 @@ func (m *Manager) certRoutes() {
 		}
 		id, t := newID(), now()
 		if _, err := m.db.ExecContext(rctx, `INSERT INTO certificates (id, name, domains, source, challenge, dns_provider_id, key_type, status, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, truncate(in.Name, 100), mustJSON(domains), in.Source, in.Challenge, in.DNSProviderID, in.KeyType, t, t); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, cutText(in.Name, 100), mustJSON(domains), in.Source, in.Challenge, in.DNSProviderID, in.KeyType, t, t); err != nil {
 			return err
 		}
 		cert, _ := m.getCert(rctx, id)
@@ -917,7 +917,7 @@ func (m *Manager) certRoutes() {
 			in.AutoRenew = false
 		}
 		if _, err := m.db.ExecContext(c.r.Context(), "UPDATE certificates SET name = ?, auto_renew = ?, updated_at = ? WHERE id = ?",
-			truncate(in.Name, 100), in.AutoRenew, now(), cert.ID); err != nil {
+			cutText(in.Name, 100), in.AutoRenew, now(), cert.ID); err != nil {
 			return err
 		}
 		c.audit("certificate.update", "certificate", cert.ID, in.Name, "Certificate settings changed")

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, ShieldCheck, Smartphone } from 'lucide-react'
 import { CategoryIcon } from '../CategoryIcon'
-import { post } from '../api'
+import { ApiError, post } from '../api'
 import { RecoveryCodes, TotpKey } from '../twofactor'
 import type { TotpStart } from '../twofactor'
-import { Button, FormErrors, Logo, SaveError } from '../ui'
+import { Button, FormErrors, Logo, SaveError, TextField } from '../ui'
 
 /** What someone sees instead of the console while an administrator requires two-factor sign-in
  *  and they have not set it up. The console refuses everything else until then. */
@@ -15,7 +15,14 @@ export default function TwoFactorRequired({ username, onDone }: { username: stri
   const [code, setCode] = useState('')
   const [codes, setCodes] = useState<string[] | null>(null)
   const [saved, setSaved] = useState(false)
-  const start = useMutation({ mutationFn: () => post<TotpStart>('/auth/totp/setup'), onSuccess: setSetup })
+  // Not asked right after signing in. In a session that was open before, the console wants it.
+  const [ask, setAsk] = useState(false)
+  const [password, setPassword] = useState('')
+  const start = useMutation({
+    mutationFn: () => post<TotpStart>('/auth/totp/setup', { password }),
+    onSuccess: setSetup,
+    onError: (e) => e instanceof ApiError && e.fields.some((f) => f.field === 'password') && setAsk(true),
+  })
   const enable = useMutation({ mutationFn: () => post<{ recoveryCodes: string[] }>('/auth/totp/enable', { code }), onSuccess: (r) => setCodes(r.recoveryCodes) })
   const logout = useMutation({ mutationFn: () => post('/auth/logout'), onSuccess: () => (qc.clear(), window.location.assign('/login')) })
   return (
@@ -41,10 +48,13 @@ export default function TwoFactorRequired({ username, onDone }: { username: stri
               </form>
             </FormErrors>
           ) : (
-            <>
-              <Button variant="primary" busy={start.isPending} onClick={() => start.mutate()}>Set up</Button>
-              <SaveError error={start.error} />
-            </>
+            <FormErrors error={start.error}>
+              <form className="space-y-5" onSubmit={(e) => (e.preventDefault(), start.mutate())}>
+                {ask ? <TextField label="Your password" name="password" type="password" autoComplete="current-password" hint="Asked again, so nobody else can do this at your screen." value={password} onChange={setPassword} autoFocus /> : null}
+                <Button type="submit" variant="primary" busy={start.isPending} disabled={ask && !password}>Set up</Button>
+                <SaveError error={start.error} />
+              </form>
+            </FormErrors>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
             <Button small icon={LogOut} busy={logout.isPending} onClick={() => logout.mutate()}>Sign out</Button>

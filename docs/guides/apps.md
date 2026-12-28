@@ -36,6 +36,26 @@ Most apps must be told that a proxy is in front of them, or they show the proxy'
 docker inspect wabby --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}'
 ```
 
+### An app below a path
+
+The address of an upstream can have a path, for example `http://app:3000/base`. Wabby puts it in front of the path the
+visitor asked for. With "Remove the path prefix before passing on" (the route, for a route such as `/tools`), it first takes
+the route's own path away:
+
+| Upstream address | Route | Remove the path prefix | A visitor asks for | The app gets |
+| --- | --- | --- | --- | --- |
+| `http://app:3000/base` | `/` | off | `/users` | `/base/users` |
+| `http://app:3000/base` | `/tools` | off | `/tools/users` | `/base/tools/users` |
+| `http://app:3000/base` | `/tools` | on | `/tools/users` | `/base/users` |
+| `http://app:3000` | `/tools` | on | `/tools/users` | `/users` |
+
+- **A protected part of the app needs its own policy.** Sign-in policies on routes look at the path the visitor asks for, not
+  at the path the app gets. A policy on the route `/admin` does not protect the app's `/admin` when it can also be reached as
+  `/tools/admin`, or through another website. Give every route that leads to it a policy of its own.
+- Wabby does not change links and redirects inside the app's answers. Set the app's own "base URL" or "root path" to the
+  address visitors use, or its links lead to the wrong place.
+- A health check asks for exactly the path you enter. Write the whole path, for example `/base/health`.
+
 ## Nextcloud
 
 **In Wabby**

@@ -90,15 +90,15 @@ Out of scope:
 
 - **A compromised host or Docker daemon.** Whoever is root on the host can read the volumes, including the master key.
 - **Code execution inside the engine.** The engine and the console are separate programs, but they share one container and one user. An attacker who can run code in the engine can read the console's files, including the key that seals stored secrets. Keep Wabby up to date.
-- **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in.
+- **A compromised administrator account.** An administrator can change everything, export certificates if allowed, and restore backups. Use two-factor sign-in. The Account page asks for the password again before it changes your email address, password or codes. That stops a quick change at an unlocked screen, not somebody who works with an open administrator session.
 - **An account whose password is known and that has no two-factor codes yet.** With required two-factor sign-in, whoever signs in first with that password sets up the codes. This is also true for an account with a passkey: signing in with the passkey satisfies the rule, but the password still works until codes are set up. Have everyone set theirs up before you turn the rule on.
-- **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. With "Check answers for data leaks" it also looks at what apps send back, but only answers up to its limit and never streams or downloads. It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
+- **Application bugs behind the proxy.** The firewall (OWASP Core Rule Set) catches common attack patterns. With "Check answers for data leaks" it also looks at what apps send back, but only answers up to its limit and never streams or downloads. Partial answers are not checked either: a visitor who asks for a byte range gets it unchecked if the app answers with only that part (status 206). It is a layer, not a guarantee, and it can be bypassed by an attacker who studies it. Keep the apps behind Wabby patched.
 - **Large distributed attacks.** Rate limits and bans help against a single noisy source. They do not replace a network-level DDoS service.
 - **Open connections after signing out.** Signing a visitor out ends the next request, not a WebSocket or download that is already running.
 - **An app behind the sign-in page that can also be reached another way.** Whoever reaches it directly can claim to be anybody with `Remote-User`. Let only Wabby reach it.
 - **Bot rules** match the user agent a client claims. A client that lies passes them.
 - **The firewall does not inspect requests to Wabby's own console.** On a website that leads to the console, the firewall of its security profile is off, because the console's forms look like attacks to it. The console checks its own input, sign-in and request origin; rate limits, IP rules and sign-in protection on that website still apply.
-- **The console on the open internet without HTTPS.** Over plain HTTP the session cookie can be read on the network. Keep the console on your LAN or VPN, or put it behind HTTPS (Wabby can proxy its own console).
+- **The console on the open internet without HTTPS.** Over plain HTTP the session cookie can be read on the network. Keep the console on your LAN or VPN, or put it behind HTTPS ([Wabby can do that itself](docs/guides/install.md#a-secure-address-for-the-console)).
 
 ## Running Wabby safely
 

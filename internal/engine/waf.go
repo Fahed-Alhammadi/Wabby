@@ -176,7 +176,15 @@ func (w *wafRT) check(rw http.ResponseWriter, r *http.Request, info *reqInfo, p 
 				plainError(rw, r, http.StatusBadRequest, "")
 				return false
 			}
+			// The whole body is here, so its length is known now, also when the visitor did not give it.
+			// With trailers it stays as it was: only a body without a length can carry them.
 			r.Body = io.NopCloser(bytes.NewReader(buf))
+			if len(r.Trailer) == 0 {
+				r.ContentLength, r.TransferEncoding = int64(len(buf)), nil
+				if len(buf) == 0 {
+					r.Body = http.NoBody
+				}
+			}
 		}
 	} else if it == nil {
 		it, _ = tx.ProcessRequestBody()

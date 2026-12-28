@@ -40,10 +40,10 @@ export default function Setup() {
   const hasBackup = !!backups.data?.some(b => !b.missing)
   const steps: Todo[] = [
     { done: list.length > 0, icon: Globe, title: 'Create your first website', text: 'Serve a folder of files, or put an app behind a domain.', to: !canWrite || list.length ? '/sites' : '/sites/new', action: canWrite ? 'New website' : 'Websites' },
-    { done: published, icon: UploadCloud, title: 'Publish', text: '“Review & publish” at the top shows what changed and makes it live.', to: '/revisions', action: 'Revisions' },
+    { done: published, icon: UploadCloud, title: 'Publish', text: '“Review & publish” at the top shows what changed and makes it live.', to: '/revisions', action: 'Configuration history' },
     { done: hasCertificate, icon: Lock, title: 'Get a valid certificate', text: 'Request one for your domain, or import one you have.', to: '/certificates', action: 'Set up' },
     { done: !!protectedSite, icon: ShieldCheck, title: 'Protect a website', text: 'Choose a profile for it. Monitor only records what would be blocked.', to: protectedSite ? '/sites/' + protectedSite.id + '#security' : '/sites', action: 'Websites' },
-    { done: !!user.totpEnabled, icon: Smartphone, title: 'Add two-factor sign-in', text: 'A code from your phone on top of your password.', to: '/settings/account', action: 'Set up' },
+    ...(user.hasPassword ? [{ done: !!user.totpEnabled, icon: Smartphone, title: 'Add two-factor sign-in', text: 'A code from your phone on top of your password.', to: '/settings/account', action: 'Set up' }] : []),
     ...(isAdmin ? [{ done: hasBackup, icon: Archive, title: 'Make a backup', text: 'Encrypted, with the configuration, certificates and website files.', to: '/backups', action: 'Back up' }] : []),
   ]
   const done = steps.filter((s) => s.done).length

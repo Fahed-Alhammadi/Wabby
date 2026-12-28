@@ -307,7 +307,7 @@ func TestPasskeyRules(t *testing.T) {
 
 	// With two-factor sign-in on, the passkey alone is enough: it was verified on the device.
 	var setup struct{ Secret string }
-	r.browser(200, "POST", "/auth/totp/setup", nil, &setup)
+	r.browser(200, "POST", "/auth/totp/setup", map[string]string{"password": testPassword}, &setup)
 	r.browser(200, "POST", "/auth/totp/enable", map[string]string{"code": totpCode(setup.Secret, time.Now())}, nil)
 	r.signedOut()
 	if code, raw := r.passkeySignIn(p); code != 200 || contains(raw, "mfaRequired") {

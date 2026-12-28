@@ -525,9 +525,5 @@ func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	s := err.Error()
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return s
+	return clip(err.Error(), 200)
 }

@@ -172,6 +172,9 @@ func (m *Manager) anyPasskey(ctx context.Context) bool {
 // ---- sign-in ----
 
 func (m *Manager) hPasskeyLoginBegin(c *ctx) error {
+	if !sameOrigin(c.r, m.isHTTPS(c.r)) {
+		return errForbidden("The request came from another website and was refused.")
+	}
 	if p := m.setupProblem.Load(); p != nil {
 		return errUnavailable("%s", *p)
 	}
@@ -198,6 +201,9 @@ func (m *Manager) hPasskeyLogin(c *ctx) error {
 	}
 	if err := c.bind(&in); err != nil {
 		return err
+	}
+	if !sameOrigin(c.r, m.isHTTPS(c.r)) {
+		return errForbidden("The request came from another website and was refused.")
 	}
 	rctx := c.r.Context()
 	st := m.settings(rctx)
@@ -312,14 +318,9 @@ func (m *Manager) hPasskeyAddBegin(c *ctx) error {
 	rctx := c.r.Context()
 	// A passkey is a new way into the account, so the password is asked again. Somebody at an
 	// unlocked screen cannot add their own.
-	key := "passkey:" + c.user.ID
-	if d := m.limiter.takeAll([]loginTry{{key, 5}}, 10*time.Minute, 15*time.Minute); d > 0 {
-		return &apiError{Status: 429, Code: "locked", Message: "Too many wrong passwords. Try again later."}
+	if ae := c.confirm("password", in.Password); ae != nil {
+		return ae
 	}
-	if c.user.passwordHash != "" && !m.checkPassword(c.user.passwordHash, in.Password) {
-		return errInvalid([]fieldError{{"password", "The password is not correct."}}, "The password is not correct.")
-	}
-	m.limiter.reset(key)
 	w, rpID, ae := m.passkeyRP(c.r)
 	if ae != nil {
 		return ae
@@ -350,7 +351,7 @@ func cleanPasskeyName(s string) string {
 	if s == "" {
 		return "Passkey"
 	}
-	return truncate(s, 60)
+	return cutText(s, 60)
 }
 
 func (m *Manager) hPasskeyAdd(c *ctx) error {

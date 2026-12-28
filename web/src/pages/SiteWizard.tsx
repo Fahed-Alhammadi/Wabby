@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AppWindow, ArrowLeft, ArrowRight, BadgeCheck, Check, CodeXml, FileBadge, FileText, FolderOpen, Globe, KeyRound, Layers, Lock, LockOpen, Pencil, ShieldCheck, Waypoints } from 'lucide-react'
 import { ApiError, del, get, post } from '../api'
-import type { Certificate, Pool, Res, Route, Site } from '../api'
+import type { Certificate, FieldError, Pool, Res, Route, Site } from '../api'
 import { RequestPath, siteStops } from '../flow'
 import { invalidateConfig, managedRoot } from '../data'
 import { clone, cls, siteAddress } from '../lib'
@@ -39,10 +39,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const [httpsEdited, setHttpsEdited] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [local, setLocal] = useState<string | null>(null)
+  const [found, setFound] = useState<FieldError[]>([])
   const patch = (p: Partial<Site>) => setSite((s) => ({ ...s, ...p }))
-  // A warning is about what was entered then. Once something changes it is gone, and Next checks again.
-  useEffect(() => setLocal(null), [site, kind, root, poolMode, poolId, upstreams, php, https])
 
   const buildRoutes = (pool: string): Route[] => {
     const at = { path: '/', pathType: 'prefix' as const }
@@ -53,27 +51,34 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
       case 'php': return [{ match: at, action: { type: 'fastcgi', fastcgi: { address: php.address, scriptRoot: php.scriptRoot, root, index: 'index.php' } } }]
     }
   }
-  const check = (stage: number): string | null => {
+  // Everything that is missing or wrong on a step, each at its field, in the order of the page.
+  const check = (stage: number): FieldError[] => {
+    const out: FieldError[] = []
+    const add = (field: string, message: string) => out.push({ field, message })
     if (stage === 0) {
-      if (!site.name.trim()) return 'Give the website a name.'
-      if (site.domains.length === 0) return 'Enter at least one domain.'
       const bad = site.domains.find((d) => !domainLike.test(d))
-      if (bad) return `"${bad}" is not a domain. Write only the name, for example example.com, without http:// and without a path.`
-
-      if (kind === 'proxy' && poolMode === 'new' && upstreams.length === 0) return 'Enter the address of the app, for example http://192.168.1.20:3000.'
-      if (kind === 'proxy' && poolMode === 'new' && upstreams.some((u) => !/^https?:\/\//.test(u))) return 'Each address must start with http:// or https://.'
-      if (kind === 'proxy' && poolMode === 'existing' && !poolId) return 'Choose a pool.'
-      if (kind !== 'proxy' && !root.startsWith(managedRoot) && root.replace(/\/+$/, '') === '/mounts') return 'Choose a folder below /mounts.'
+      if (site.domains.length === 0) add('domains', 'Enter at least one domain.')
+      else if (bad) add('domains', `"${bad}" is not a domain. Write only the name, for example example.com, without http:// and without a path.`)
+      if (!site.name.trim()) add('name', 'Give the website a name.')
+      if (kind === 'proxy' && poolMode === 'new' && upstreams.length === 0) add('upstreams', 'Enter the address of the app, for example http://192.168.1.20:3000.')
+      if (kind === 'proxy' && poolMode === 'new' && upstreams.some((u) => !/^https?:\/\//.test(u))) add('upstreams', 'Each address must start with http:// or https://.')
+      if (kind === 'proxy' && poolMode === 'existing' && !poolId) add('poolId', 'Choose a pool.')
+      if (kind !== 'proxy' && !root.startsWith(managedRoot) && root.replace(/\/+$/, '') === '/mounts') add('root', 'Choose a folder below /mounts.')
+      if (kind === 'php' && !php.address.trim()) add('php.address', 'Enter the address of PHP-FPM, for example php:9000.')
+      if (kind === 'php' && !php.scriptRoot.trim()) add('php.scriptRoot', 'Enter the folder as the PHP container sees it, for example /var/www/html.')
     }
-    if (stage === 1 && https === 'on' && site.certMode === 'auto' && site.acmeChallenge === 'dns-01' && !site.dnsProviderId) return 'Choose a DNS provider, or another way to check the domain.'
-    return null
+    if (stage === 1 && https === 'on' && site.certMode === 'auto' && site.acmeChallenge === 'dns-01' && !site.dnsProviderId) add('dnsProviderId', 'Choose a DNS provider, or another way to check the domain.')
+    return out
   }
+  // A message goes as soon as its own field is right, and the others stay. New ones only come with Continue.
+  const now = check(step)
+  const problems = found.filter((p) => now.some((n) => n.field === p.field && n.message === p.message))
   const go = (target: number) => {
     if (busy) return
-    const problem = target > step ? check(step) : null
-    setLocal(problem)
-    if (problem) return
+    const wrong = target > step ? check(step) : []
+    setFound(wrong)
     setError(null)
+    if (wrong.length) return
     // A certificate that already covers every name is the natural choice, so start with it. The person can still choose another.
     if (target === 1 && !httpsEdited && coveredBy(site.domains, certs.data)) {
       setHttpsEdited(true)
@@ -84,8 +89,15 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
     document.getElementById('main')?.scrollTo(0, 0)
   }
   useEffect(() => {
-    if (local || error) document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
-  }, [local, error])
+    if (error) document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
+  }, [error])
+  useEffect(() => {
+    if (!found.length) return
+    const first = document.querySelector<HTMLElement>('#main [aria-invalid="true"]')
+    if (!first) return document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
+    first.scrollIntoView({ block: 'center' })
+    first.focus({ preventScroll: true })
+  }, [found])
   const finalSite = (pool: string): Site => ({
     ...site,
     type: kind === 'spa' ? 'static' : kind,
@@ -155,7 +167,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
           </li>
         ))}
       </ol>
-      <FormErrors error={error}>
+      <FormErrors error={problems.length ? new ApiError(0, 'validation', '', problems) : error}>
         {step === 0 ? (
           <div className="space-y-8">
             {!preset ? (
@@ -185,10 +197,10 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
               {kind === 'proxy' ? (
                 <FormSection title="Your app" icon={AppWindow} tone="purple" description="Where Wabby sends the requests." actions={look.pools.length > 0 ? <Segmented small label="Where is the app?" value={poolMode} onChange={setPoolMode} options={[{ value: 'new', label: 'Enter an address' }, { value: 'existing', label: 'Use an upstream pool' }]} /> : undefined}>
                   {poolMode === 'existing' ? (
-                    <SelectField label="Upstream pool" value={poolId} onChange={setPoolId} options={look.poolOptions} />
+                    <SelectField label="Upstream pool" name="poolId" value={poolId} onChange={setPoolId} options={look.poolOptions} />
                   ) : (
                     <>
-                      <ListField label="Address of the app" hint="In the same Docker network, use the container name. Add more than one address to spread the load between them." value={upstreams} onChange={setUpstreams} placeholder="http://192.168.1.20:3000" />
+                      <ListField label="Address of the app" name="upstreams" hint="In the same Docker network, use the container name. Add more than one address to spread the load between them." value={upstreams} onChange={setUpstreams} placeholder="http://192.168.1.20:3000" />
                       {upstreams.some((u) => u.startsWith('https://')) ? <div><Notice tone="info">Wabby checks the app's certificate. If it uses a private one, add its CA to the pool under Upstreams afterwards.</Notice></div> : null}
                       <Disclosure title="Health check" hint={healthPath || 'Optional'}>
                         <TextField label="Health check path" hint="A page that answers quickly when the app is well, for example /health. Leave empty to only check that the server is there." value={healthPath} onChange={setHealthPath} mono />
@@ -201,8 +213,8 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
                   <RootField value={root} onChange={setRoot} label="Where are the files?" />
                   {kind === 'php' ? (
                     <>
-                      <TextField label="Address of PHP-FPM" hint="PHP runs in its own container, for example the official php:fpm image. Write host:port." value={php.address} onChange={(v) => setPhp({ ...php, address: v })} mono />
-                      <TextField label="The same folder, as the PHP container sees it" hint="Both containers must see the same files." value={php.scriptRoot} onChange={(v) => setPhp({ ...php, scriptRoot: v })} mono />
+                      <TextField label="Address of PHP-FPM" name="php.address" hint="PHP runs in its own container, for example the official php:fpm image. Write host:port." value={php.address} onChange={(v) => setPhp({ ...php, address: v })} mono />
+                      <TextField label="The same folder, as the PHP container sees it" name="php.scriptRoot" hint="Both containers must see the same files." value={php.scriptRoot} onChange={(v) => setPhp({ ...php, scriptRoot: v })} mono />
                     </>
                   ) : null}
                 </FormSection>
@@ -250,10 +262,9 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
             </div>
           </section>
         ) : null}
-        {!!(local || error) && <div id="wizard-problem" role="alert" className="mt-6">
-          {local && <Notice tone="warn">{local}</Notice>}
-          <SaveError error={error} />
-        </div>}
+        {/* Without a provider there is no list to show the message at, only the button that adds one. */}
+        {look.dns.length === 0 && problems.some((p) => p.field === 'dnsProviderId') ? <div id="wizard-problem" role="alert" className="mt-6"><Notice tone="warn">{problems[0].message}</Notice></div> : null}
+        {!!error && <div id="wizard-problem" role="alert" className="mt-6"><SaveError error={error} /></div>}
         <div className="w-savebar-wrap"><div className="w-savebar !pl-2.5">
           <Button variant="ghost" icon={ArrowLeft} disabled={step === 0 || busy} onClick={() => go(step - 1)}>Back</Button>
           <div className="flex-1" />

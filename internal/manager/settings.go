@@ -325,7 +325,7 @@ func (m *Manager) settingsRoutes() {
 		}
 		in.SignIn = old.SignIn // these have a page of their own (PUT /signin-page)
 		in.clamp()
-		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && !c.user.TOTPEnabled {
+		if in.RequireTwoFactor != old.RequireTwoFactor && in.RequireTwoFactor != "off" && c.user.passwordHash != "" && !c.user.TOTPEnabled {
 			return errInvalid([]fieldError{{"requireTwoFactor", "Set up two-factor sign-in on your own account first."}}, "Set up two-factor sign-in on your own account first.")
 		}
 		remote, ae := m.mergeRemote(in.Backup.Remote, old.Backup.Remote, true)

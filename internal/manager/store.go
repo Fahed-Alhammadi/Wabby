@@ -168,6 +168,9 @@ var migrations = []string{
 	CREATE TABLE visitor_invites (
 		token_hash TEXT PRIMARY KEY, visitor_id TEXT NOT NULL REFERENCES visitors(id) ON DELETE CASCADE,
 		totp_secret TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL);`,
+	// email_trusted = 0: somebody who is no administrator chose the address of their own account, so
+	// it proves nothing about whose it is, and single sign-on does not link the account by it.
+	`ALTER TABLE users ADD COLUMN email_trusted INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

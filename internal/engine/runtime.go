@@ -260,6 +260,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				if err != nil {
 					return rt, fmt.Errorf("site %s route %s: %v", sc.ID, rc.ID, err)
 				}
+				h.maxHeld = max(h.maxHeld, r.maxBody) // r.maxBody may come from the default limit
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
 			}

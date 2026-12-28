@@ -1,11 +1,13 @@
-# Every push to main / pull request: Go format, vet and tests, the web build, the compose file, shell scripts, the
-# Dockerfile, a container smoke test, and a dependency audit. The audit also runs weekly for new advisories and
-# opens an issue when it finds one.
+# Every push to main / pull request: Go format, vet and tests, the web build, browser tests, the compose file, shell
+# scripts, the Dockerfile, a container smoke test, and a dependency audit. The job "plan" starts only those that the
+# change can break (scripts/ci-plan.sh); started by hand, everything runs. The audit also runs weekly for new
+# advisories and opens an issue when it finds one.
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
@@ -16,9 +18,36 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    name: What to test
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # which commit passed last
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      web: ${{ steps.plan.outputs.web }}
+      browser: ${{ steps.plan.outputs.browser }}
+      containers: ${{ steps.plan.outputs.containers }}
+      audit: ${{ steps.plan.outputs.audit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # to compare with the commit that passed last
+      - run: shellcheck scripts/ci-plan.sh scripts/ci-plan-test.sh
+      - run: scripts/ci-plan-test.sh
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-plan.sh
+
   go:
     name: Go tests
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # a stuck step ends here instead of holding a runner for six hours
     steps:
@@ -35,7 +64,8 @@ jobs:
 
   web:
     name: Web interface
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,7 +87,8 @@ jobs:
 
   browser:
     name: Browser tests
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: needs.plan.outputs.browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -86,7 +117,8 @@ jobs:
 
   containers:
     name: Compose files and container smoke test
-    if: github.event_name != 'schedule'
+    needs: plan
+    if: needs.plan.outputs.containers == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -109,6 +141,8 @@ jobs:
 
   audit:
     name: Dependency audit
+    needs: plan # not in the weekly run, which has no plan
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.plan.outputs.audit == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15 # a stuck step ends here instead of holding a runner for six hours
     permissions:

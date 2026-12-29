@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { Fragment, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate } from 'react-router-dom'
@@ -25,7 +26,7 @@ const colours = ['teal', 'amber', 'purple', 'green', 'cyan', 'blue', 'orange', '
 function Tile({ name }: { name: string }) {
   let n = 0
   for (const c of name) n = (n * 31 + (c.codePointAt(0) ?? 0)) % 9973
-  return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[11px] text-[15px] font-bold text-white" style={{ background: `var(--tone-${colours[n % 8]})` }}>{[...name][0]?.toUpperCase() ?? '?'}</span>
+  return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[11px] text-[15px] font-bold w-gloss" style={gloss(colours[n % 8])}>{[...name][0]?.toUpperCase() ?? '?'}</span>
 }
 
 /** Whether the routes of a website decide who can open it, whatever is chosen for the website. */
@@ -86,7 +87,7 @@ function Door({ page, live, noCert, onPublish }: { page: SignInPage; live: boole
       state={<span className="flex items-start gap-2"><span className={cls('mt-[7px] size-2 shrink-0 rounded-full', live && !noCert ? 'bg-ok' : 'bg-warn')} aria-hidden /><span>{noCert ? <>Its certificate is not ready yet. <Link className="text-primary-ink hover:underline" to="/certificates">Look at it</Link></> : live ? 'People sign in here.' : page.enabled ? 'Not published yet, so nobody can sign in.' : 'Switched off, so nobody can sign in.'}</span></span>}
       actions={<>
         <LinkButton to="/security/sign-in/settings" icon={Settings2}>Settings</LinkButton>
-        {live ? <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex h-(--w-ctl) items-center gap-2 rounded-input border border-line bg-surface px-4 font-medium shadow-card hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a> : page.enabled ? <Button variant="primary" icon={Send} onClick={onPublish}>Publish</Button> : null}
+        {live ? <a href={page.url} target="_blank" rel="noreferrer" className="w-btn inline-flex h-(--w-ctl) items-center gap-2 border border-(--w-field-line) bg-field px-4 font-semibold hover:border-accent">Open <ExternalLink size={14} aria-hidden /></a> : page.enabled ? <Button variant="primary" icon={Send} onClick={onPublish}>Publish</Button> : null}
       </>}
       facts={[
         { label: 'Websites behind it', value: `${closed} of ${sites.length}` },

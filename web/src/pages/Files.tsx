@@ -28,7 +28,7 @@ function LeftoverFolders() {
     <section className="mt-9">
       <h2 className="display flex items-center gap-2 text-[18px] font-semibold"><FolderX size={18} style={{ color: 'var(--tone-amber-ink)' }} aria-hidden />Folders without a website</h2>
       <Hint className="mb-4 max-w-[76ch]">Delete the ones you no longer need. They are in the sites folder but belong to no website, for example from a website deleted with its files kept. While one has a website's name, a new website with that name gets a number.</Hint>
-      <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface">
+      <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface shadow-card">
         {q.data.map((r) => (
           <li key={r.name}>
             <span className="w-tile-icon"><Folder size={17} aria-hidden /></span>

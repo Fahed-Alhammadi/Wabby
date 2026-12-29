@@ -83,7 +83,7 @@ export default function Backups() {
         </div>
       ) : null}
       {schedule ? (
-        <ul className="w-rows mb-5 overflow-hidden rounded-card border border-line bg-surface">
+        <ul className="w-rows mb-5 overflow-hidden rounded-card border border-line bg-surface shadow-card">
           <li>
             <CategoryIcon icon={CalendarClock} tone={schedule.enabled ? 'indigo' : 'slate'} variant="metric" />
             <div className="min-w-0 flex-1">

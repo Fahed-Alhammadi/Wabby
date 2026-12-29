@@ -2,10 +2,10 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Fingerprint, KeyRound, LogIn } from 'lucide-react'
+import { Eye, EyeOff, Fingerprint, KeyRound, LogIn } from 'lucide-react'
 import { ApiError, get, post, setCsrf } from '../api'
 import { getPasskey, passkeyError, passkeyProblem } from '../passkey'
-import { Button, Code, Logo, Notice, TextField } from '../ui'
+import { Button, Code, Field, IconButton, Logo, Notice, TextField } from '../ui'
 
 export default function Login() {
   const qc = useQueryClient()
@@ -14,6 +14,7 @@ export default function Login() {
   const [step, setStep] = useState<'password' | 'mfa'>('password')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [shown, setShown] = useState(false)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(params.get('error'))
@@ -47,6 +48,7 @@ export default function Login() {
         if (r.mfaRequired) {
           setStep('mfa')
           setPassword('')
+          setShown(false)
         } else done(r)
       } else {
         done(await post('/auth/mfa', { code: code.trim() }, { quiet401: true }))
@@ -61,8 +63,9 @@ export default function Login() {
   }
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <div className="relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex" style={{ background: 'linear-gradient(160deg, #0B1220 0%, #12264F 55%, #2563EB 130%)' }}>
+    <main className="grid min-h-dvh place-items-center px-4 py-6">
+      <div className="grid w-full max-w-[420px] overflow-hidden rounded-[32px] border border-(--w-edge) bg-surface shadow-card lg:max-w-[960px] lg:grid-cols-2">
+      <div className="relative flex flex-col justify-between gap-5 overflow-hidden p-7 text-white lg:min-h-[560px] lg:p-10" style={{ background: 'linear-gradient(160deg, #0B1220 0%, #12264F 55%, #2563EB 130%)' }}>
         {/* The brand motif: one request coming in, the routes of a proxy fanning out. */}
         <svg aria-hidden viewBox="0 0 600 800" preserveAspectRatio="none" className="absolute inset-0 h-full w-full opacity-40 [mask-image:linear-gradient(to_right,transparent_45%,#000)]">
           {[120, 250, 380, 510, 640].map((y) => <path key={y} d={`M0 400 C 200 400, 280 ${y}, 600 ${y}`} fill="none" stroke="#90b7ff" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
@@ -72,20 +75,13 @@ export default function Login() {
           <span className="display text-[24px] leading-none font-bold">Wabby</span>
         </div>
         <div className="relative">
-          <p className="display text-[52px] leading-[1.04] font-semibold">Serve.<br />Route.<br />Protect.</p>
-          <p className="mt-5 max-w-[36ch] text-[16px] leading-7 text-white/75">Your websites, the apps behind them and the rules that guard them, in one place.</p>
+          <p className="display text-[26px] leading-[1.06] font-semibold lg:text-[46px]">Serve. <br className="max-lg:hidden" />Route. <br className="max-lg:hidden" />Protect.</p>
+          <p className="mt-5 max-w-[34ch] text-[15px] leading-7 text-white/80 max-lg:hidden">Your websites, the apps behind them and the rules that guard them, in one place.</p>
         </div>
-        <div className="relative text-[13px] text-white/65 tnum">{state.data?.version ? `Version ${state.data.version}` : '\u00a0'}</div>
+        <div className="relative text-[13px] text-white/75 tnum max-lg:hidden">{state.data?.version ? `Version ${state.data.version}` : '\u00a0'}</div>
       </div>
-      <div className="flex items-center justify-center p-5 sm:p-8">
+      <div className="flex items-center justify-center p-7 lg:p-10">
       <div className="w-full max-w-[380px]">
-        <div className="mb-8 flex items-center gap-3 lg:hidden">
-          <Logo size={38} />
-          <div>
-            <div className="display text-[22px] leading-6 font-bold">Wabby</div>
-            <div className="text-[13px] text-muted">Serve. Route. Protect.</div>
-          </div>
-        </div>
         <div>
           {state.data?.setup ? (
             <div className="space-y-4">
@@ -105,7 +101,15 @@ export default function Login() {
               {step === 'password' ? (
                 <>
                   <TextField label="Username" value={username} onChange={setUsername} autoComplete="username" autoFocus required autoCapitalize="none" spellCheck={false} />
-                  <TextField label="Password" type="password" value={password} onChange={setPassword} autoComplete="current-password" required />
+                  <Field label="Password">
+                    {(p) => (
+                      <div className="relative">
+                        <input {...p} type={shown ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoCapitalize="none" spellCheck={false} required className="w-input h-(--w-ctl) pr-12 pl-3" />
+                        {/* Its name does not repeat the word on the field, so that both can be told apart. */}
+                        <IconButton icon={shown ? EyeOff : Eye} label={shown ? 'Hide what is typed' : 'Show what is typed'} className="absolute top-1/2 right-1.5 -translate-y-1/2" onClick={() => setShown(!shown)} />
+                      </div>
+                    )}
+                  </Field>
                 </>
               ) : (
                 <>
@@ -120,7 +124,7 @@ export default function Login() {
               {step === 'password' && offerPasskey ? <Button icon={Fingerprint} busy={pkBusy} className="!h-11 w-full" onClick={withPasskey}>Sign in with a passkey</Button> : null}
               {step === 'password' && state.data?.oidc ? (
                 <>
-                  <a href="/api/v1/auth/oidc/start" className="flex h-11 w-full items-center justify-center gap-2 rounded-input border border-line bg-surface font-medium shadow-card transition-colors hover:bg-raised"><KeyRound size={16} aria-hidden />{state.data.oidcName || 'Single sign-on'}</a>
+                  <a href="/api/v1/auth/oidc/start" className="w-btn flex h-11 w-full items-center justify-center gap-2 border border-(--w-field-line) bg-field font-semibold transition-colors hover:border-accent"><KeyRound size={16} aria-hidden />{state.data.oidcName || 'Single sign-on'}</a>
                 </>
               ) : null}
             </form>
@@ -128,6 +132,7 @@ export default function Login() {
         </div>
       </div>
       </div>
-    </div>
+      </div>
+    </main>
   )
 }

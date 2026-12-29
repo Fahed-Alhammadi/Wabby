@@ -143,7 +143,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
           if (now) requestAnimationFrame(() => (pop.current?.querySelector('[data-focus]') as HTMLElement | null)?.focus())
         }}
         style={at ? { left: at.left, width: at.width, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', maxHeight: at.maxHeight } : undefined}
-        className="w-pop m-0 flex-col overflow-hidden rounded-[12px] border border-line bg-surface p-0 text-ink shadow-pop [&:popover-open]:flex"
+        className="w-pop m-0 flex-col overflow-hidden rounded-[14px] border border-line bg-float p-0 text-ink shadow-pop [&:popover-open]:flex"
       >
         {open ? (
           <>
@@ -205,7 +205,7 @@ export function Dropdown({ id, value, onChange, options, placeholder = 'Chooseâ€
 /** Two to five choices side by side, for a setting people switch often (a time range, a view). */
 export function Segmented<T extends string>({ value, onChange, options, label, small }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; label: string; small?: boolean }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cls('inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-input border border-line bg-raised p-[3px] [scrollbar-width:none]', small ? 'h-8' : 'h-(--w-ctl)')}>
+    <div role="radiogroup" aria-label={label} className={cls('inline-flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-full border border-(--w-field-line) bg-field p-[3px] [scrollbar-width:none]', small ? 'h-8' : 'h-(--w-ctl)')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -213,7 +213,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cls('inline-flex h-full shrink-0 items-center gap-1.5 rounded-[calc(var(--w-r1)-3px)] px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(10_20_50/0.18),0_0_0_1px_var(--w-line)]' : 'text-muted hover:text-ink')}
+          className={cls('inline-flex h-full shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap transition-colors duration-150', value !== o.value && 'text-muted hover:text-ink')}
         >
           {o.icon ? <o.icon size={14} aria-hidden /> : null}
           {o.label}
@@ -502,7 +502,7 @@ export function CountryPicker({ id, value, onChange, ...aria }: { id?: string; v
         popover="manual"
         onToggle={(e) => setOpen((e as unknown as ToggleEvent).newState === 'open')}
         style={at ? { left: at.left, width: at.width, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', maxHeight: Math.min(300, at.maxHeight) } : undefined}
-        className="w-pop m-0 flex-col overflow-hidden rounded-[12px] border border-line bg-surface p-0 text-ink shadow-pop [&:popover-open]:flex"
+        className="w-pop m-0 flex-col overflow-hidden rounded-[14px] border border-line bg-float p-0 text-ink shadow-pop [&:popover-open]:flex"
       >
         {open ? (
           <ul role="listbox" aria-label="Countries" aria-multiselectable className="min-h-0 flex-1 overflow-y-auto p-1">

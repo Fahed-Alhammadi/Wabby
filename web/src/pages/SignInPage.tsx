@@ -168,7 +168,7 @@ function Address({ page }: { page: Page }) {
   const cert = coveredBy([page.domain], certs.data)?.[0]
   const live = page.enabled && !!page.url && new URL(page.url).hostname === page.domain
   const off = !page.enabled
-  const outLink = 'inline-flex h-(--w-ctl) items-center gap-2 rounded-input border px-4 font-medium'
+  const outLink = 'w-btn inline-flex h-(--w-ctl) items-center gap-2 border px-4 font-semibold'
   return (
     <div className="mb-8">
       <DoorCard
@@ -176,7 +176,7 @@ function Address({ page }: { page: Page }) {
         state={live ? 'Changing the name later breaks the passkeys made here. People who have only a passkey then need a new link.' : off ? <>The website of the sign-in page is disabled, so nobody can sign in. Open the website, choose Enable in its menu, and publish.</> : 'Nobody can sign in until you publish it.'}
         actions={<>
           <LinkButton to={`/sites/${page.siteId}`}>Open the website</LinkButton>
-          {live ? <a href={page.url} target="_blank" rel="noreferrer" className={outLink + ' border-line bg-surface shadow-card hover:bg-raised'}>Open the sign-in page <ExternalLink size={14} aria-hidden /></a>
+          {live ? <a href={page.url} target="_blank" rel="noreferrer" className={outLink + ' border-(--w-field-line) bg-field hover:border-accent'}>Open the sign-in page <ExternalLink size={14} aria-hidden /></a>
             : off ? null : <Button variant="primary" icon={Send} disabled={!status.data} onClick={() => setPublishing(true)}>Review & publish</Button>}
         </>}
         facts={[

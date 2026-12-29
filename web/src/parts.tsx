@@ -891,7 +891,7 @@ export function FileManager({ siteId }: { siteId: string }) {
       }}
     >
       {dragging ? (
-        <div className="pointer-events-none absolute inset-1.5 z-10 grid place-items-center rounded-card border-2 border-dashed border-primary-ink bg-surface/90">
+        <div className="pointer-events-none absolute inset-1.5 z-10 grid place-items-center rounded-card border-2 border-dashed border-primary-ink bg-float/95">
           <span className="flex items-center gap-3 text-[15px] font-semibold"><Upload size={20} className="text-primary-ink" aria-hidden />Drop to upload{path === '.' ? '' : ` to ${path}`}</span>
         </div>
       ) : null}
@@ -1006,7 +1006,7 @@ type Release = { number: number; createdAt: string; author: string; note: string
 export function SiteFiles({ siteId }: { siteId: string }) {
   return (
     <>
-      <section className="overflow-hidden rounded-card border border-line bg-surface"><FileManager siteId={siteId} /></section>
+      <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card"><FileManager siteId={siteId} /></section>
       <section className="mt-9">
         <h2 className="display text-[18px] font-semibold">Versions</h2>
         <Hint className="mb-4 max-w-[76ch]">Complete copies of the site that you can switch to and back from. Making a version live switches the whole site in one step. Save a copy before a big change, because edits to the files above are live at once.</Hint>
@@ -1051,7 +1051,7 @@ export function Releases({ siteId }: { siteId: string }) {
   }
   return (
     <div>
-      <div className="overflow-hidden rounded-card border border-line bg-surface">
+      <div className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         {canFiles ? (
           <div className="flex flex-wrap items-end gap-2.5 border-b border-line px-5 py-4">
             <TextField label="Note for the next version" value={note} onChange={setNote} placeholder="What changed" className="min-w-48 flex-1 basis-56" />

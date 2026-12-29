@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -94,7 +95,7 @@ export default function Notifications() {
                   const m = methods[r.data.type]
                   return (
                     <li key={r.id} className="cursor-pointer flex-wrap transition-colors hover:bg-raised/40" onClick={(e) => !(e.target as HTMLElement).closest('button,a,[role=menu]') && setEdit(r)}>
-                      <span className={cls('grid size-10 shrink-0 place-items-center rounded-[11px]', r.data.enabled ? 'text-white' : 'bg-raised text-muted')} style={r.data.enabled ? { background: `var(--tone-${m.tone})` } : undefined} aria-hidden><m.icon size={18} /></span>
+                      <span className={cls('grid size-10 shrink-0 place-items-center rounded-[11px]', r.data.enabled ? 'w-gloss' : 'bg-raised text-muted')} style={r.data.enabled ? gloss(m.tone) : undefined} aria-hidden><m.icon size={18} /></span>
                       <div className="min-w-0 flex-1 md:flex md:items-center md:gap-6">
                         <div className="min-w-0 md:w-2/5">
                           <button type="button" className="block max-w-full truncate text-[15px] font-semibold hover:underline" onClick={() => setEdit(r)}>{r.name}</button>

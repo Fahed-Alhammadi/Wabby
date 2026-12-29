@@ -244,7 +244,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
           <section>
             <h2 className="display text-[19px] font-semibold">Ready to save</h2>
             <p className="mt-1 text-muted">Once published, it answers at <span className="font-medium break-all text-ink">{address}</span></p>
-            <div className="w-rows mt-4 overflow-hidden rounded-card border border-line bg-surface">
+            <div className="w-rows mt-4 overflow-hidden rounded-card border border-line bg-surface shadow-card">
               {review.map((r) => (
                 <div key={r.title}>
                   <span className="w-tile-icon"><r.icon size={18} aria-hidden /></span>

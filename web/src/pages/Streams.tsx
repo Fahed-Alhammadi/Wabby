@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { Fragment, useState } from 'react'
 import { ArrowLeftRight, ArrowRight, Cable, DoorOpen, LockKeyhole, Pencil, Plus, Server, Trash2, UsersRound, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -29,7 +30,7 @@ function StreamPath({ stream: s }: { stream: Stream }) {
           <Fragment key={x.label}>
             {i > 0 ? <ArrowRight size={16} className="mt-3.5 shrink-0 text-muted" aria-hidden /> : null}
             <div className="w-path-node min-w-0 flex-1 !flex-col !gap-2 !p-0 text-center before:!hidden" data-state={x.on ? 'on' : 'off'}>
-              <span className="w-path-icon" style={{ background: `var(--tone-${x.tone})` }}><x.icon size={20} aria-hidden /></span>
+              <span className="w-path-icon w-gloss" style={gloss(x.tone)}><x.icon size={20} aria-hidden /></span>
               <span className="w-full min-w-0">
                 <span className="block text-[12.5px] text-muted">{x.label}</span>
                 <span className="font-data line-clamp-2 font-semibold break-all" title={x.value}>{x.value}</span>

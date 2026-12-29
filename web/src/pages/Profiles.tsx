@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -81,7 +82,7 @@ function RateLimitRow({ r, i, set, remove, open, setOpen }: { r: RateLimit; i: n
     <div role="group" aria-label={r.name || `Limit ${i + 1}`}>
       <div className="flex items-center gap-3">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-3.5 rounded-input text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="grid size-10 shrink-0 place-items-center rounded-[11px] text-white" style={{ background: `var(--tone-${r.action === 'log' ? 'blue' : 'amber'})` }} aria-hidden>{r.action === 'log' ? <Eye size={18} /> : <Gauge size={18} />}</span>
+          <span className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(r.action === 'log' ? 'blue' : 'amber')} aria-hidden>{r.action === 'log' ? <Eye size={18} /> : <Gauge size={18} />}</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold">{limitText(r)}</span>
             <span className="w-hint block">{quiet || 'Every path and method'}</span>
@@ -370,7 +371,7 @@ function GeoDatabase() {
               : 'Country rules need a database, and this installation has none. Get a free one in .mmdb format (DB-IP “IP to Country Lite”, or MaxMind GeoLite2 Country with a free account) and upload it here. Lookups happen on this server; no address is sent anywhere.'
           return (
             <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
-              <span className="grid size-10 shrink-0 place-items-center rounded-[11px] text-white" style={{ background: `var(--tone-${d.geoipInstalled ? 'teal' : 'amber'})` }} aria-hidden><Database size={18} /></span>
+              <span className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(d.geoipInstalled ? 'teal' : 'amber')} aria-hidden><Database size={18} /></span>
               <div className="min-w-0 flex-1 basis-56">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <h2 className="text-[15px] font-semibold">Country database</h2>
@@ -485,7 +486,7 @@ function ProfileName({ r }: { r: Res<Profile> }) {
   const first = r.data.rateLimits?.[0]
   return (
     <span className="flex items-center gap-3.5">
-      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] text-white" style={{ background: `var(--tone-${tone})` }} aria-hidden><Icon size={18} /></span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(tone)} aria-hidden><Icon size={18} /></span>
       <span className="min-w-0">
         <span className="block text-[15px] font-semibold">{r.name}</span>
         <span className="w-hint block"><span className="md:hidden">{modeMeta[r.data.waf.mode]}. </span>{first ? limitText(first) : 'No rate limit'}</span>

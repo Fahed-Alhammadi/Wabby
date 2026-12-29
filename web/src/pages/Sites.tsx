@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -18,7 +19,7 @@ export const siteTypes: Record<string, string> = { static: 'Files', proxy: 'Reve
 /** A quiet coloured tile that leads a row. The colour is the kind of thing, never its state. */
 export function SoftTile({ icon: Icon, tone, small, title }: { icon: LucideIcon; tone: Tone; small?: boolean; title?: string }) {
   return (
-    <span aria-hidden title={title} className={small ? 'grid size-7 shrink-0 place-items-center rounded-[8px]' : 'grid size-9 shrink-0 place-items-center rounded-[10px]'} style={{ color: `var(--tone-${tone}-ink)`, backgroundColor: `color-mix(in srgb, var(--tone-${tone}-ink) 14%, transparent)` }}>
+    <span aria-hidden title={title} className={'w-gloss grid shrink-0 place-items-center ' + (small ? 'size-7 rounded-[8px]' : 'size-9 rounded-[10px]')} style={gloss(tone)}>
       <Icon size={small ? 15 : 18} />
     </span>
   )

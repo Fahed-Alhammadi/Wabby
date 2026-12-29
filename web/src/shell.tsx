@@ -1,6 +1,6 @@
 import { CategoryIcon, type Tone } from './CategoryIcon'
 import { Blocks, BookOpen, Pin, PinOff } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -134,12 +134,12 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
   }
   function here(it: NavItem) { return (it.end ? loc.pathname === it.to : loc.pathname === it.to || loc.pathname.startsWith(it.to + '/')) || !!it.under?.some((u) => loc.pathname === u || loc.pathname.startsWith(u + '/')) }
   return (
-    <div className="flex h-full flex-col bg-side">
+    <div className="flex h-full flex-col">
       <Link to="/" onClick={onNavigate} className={cls('flex h-14 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-4')}>
         <Logo size={26} />
         {collapsed ? null : <span className="display text-[19px] leading-none font-bold">Wabby</span>}
       </Link>
-      <nav ref={sidebar} aria-label="Main" className={cls('relative min-h-0 flex-1 overflow-y-auto pb-3', collapsed ? 'px-2 [scrollbar-width:none]' : 'px-2.5')}>
+      <nav ref={sidebar} aria-label="Main" className={cls('relative min-h-0 flex-1 scroll-py-3 overflow-y-auto pb-3', collapsed ? 'mb-3 px-2 [scrollbar-width:none]' : 'px-2.5')}>
         {nav.map((group, gi) => {
           const items = gi === 0 ? [...group.items, ...pinned] :
             group.items.filter(i => !i.hidden && (!i.admin || isAdmin) && !pins.includes(i.to))
@@ -178,7 +178,7 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
                     >
                       {() => (
                         <>
-                          <CategoryIcon icon={it.icon} variant={group.title ? "subnav" : "nav"} tone={navTones.get(it.to)} />
+                          <CategoryIcon icon={it.icon} variant={group.title && !collapsed ? 'subnav' : 'nav'} tone={navTones.get(it.to)} />
                           {collapsed ? <span className="sr-only">{it.label}</span> : <span className="leading-tight">{it.label}</span>}
                         </>
                       )}
@@ -201,17 +201,24 @@ function Sidebar({ collapsed, onNavigate, version }: { collapsed: boolean; onNav
       </nav>
       {!collapsed && <Link to="/setup" onClick={onNavigate} aria-current={loc.pathname === '/setup' ? 'page' : undefined} className="mx-3 mb-2 flex items-center gap-3 rounded-input px-3 py-3 text-muted hover:bg-raised hover:text-ink "><CategoryIcon icon={BookOpen} variant="subnav" />Getting started</Link>}
       {collapsed || !version ? null : (
-        <Link to="/about" aria-current={loc.pathname.startsWith("/about") ? "page" : undefined} onClick={onNavigate} className=" flex h-10 shrink-0 items-center gap-2 border-t border-line px-5 text-[12px] text-muted hover:text-ink">
+        <div className="shrink-0 border-t border-line p-1.5"><Link to="/about" aria-current={loc.pathname.startsWith("/about") ? "page" : undefined} onClick={onNavigate} className="flex h-10 items-center gap-2 rounded-[21px] px-3.5 text-[12.5px] text-muted hover:bg-raised hover:text-ink">
           <CategoryIcon icon={Info} variant="subnav" />
           <span>About Wabby</span>
           <span className="ml-auto tnum">{version}</span>
-        </Link>
+        </Link></div>
       )}
     </div>
   )
 }
 
-type Command = { key: string; label: string; hint?: string; group: string; icon: LucideIcon; to: string }
+type Command = { key: string; label: string; hint?: string; group: string; icon: LucideIcon; tone?: Tone; to: string }
+const finds = ['All', 'Pages', 'Websites'] as const
+
+/** How well a name fits what was typed: the whole name, its start, the start of a word in it, or somewhere else. */
+function fits(label: string, words: string[]) {
+  const l = label.toLowerCase(), q = words.join(' ')
+  return l === q ? 4 : l.startsWith(q) ? 3 : l.split(/[\s-]+/).some((x) => x.startsWith(words[0])) ? 2 : l.includes(words[0]) ? 1 : 0
+}
 
 /** Jump to any page or website by typing a few letters of its name. Opens with Ctrl or Cmd + K. */
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -219,6 +226,8 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
+  const [only, setOnly] = useState<(typeof finds)[number]>('All')
+  const field = useRef<HTMLInputElement>(null)
   const ref = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const sites = useList<Site>('sites', open)
@@ -230,6 +239,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
     if (open) {
       setQ('')
       setAt(0)
+      setOnly('All')
     }
   }, [open])
   const all = useMemo(() => {
@@ -238,7 +248,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
       out.push({ key: 'new-site', label: 'New website', group: 'Create', icon: Plus, to: '/sites/new' })
       out.push({ key: 'new-proxy', label: 'New reverse proxy', group: 'Create', icon: Plus, to: '/routes/new' })
     }
-    for (const g of nav) for (const it of g.items) if ((!it.admin || isAdmin) && (!it.write || canWrite)) out.push({ key: it.to, label: it.label, group: g.title || 'Pages', icon: it.icon, to: it.to })
+    for (const g of nav) for (const it of g.items) if ((!it.admin || isAdmin) && (!it.write || canWrite)) out.push({ key: it.to, label: it.label, group: g.title || 'Pages', icon: it.icon, tone: g.tone, to: it.to })
     out.push({ key: 'account', label: 'Your account', group: 'Manage', icon: CircleUser, to: '/settings/account' })
     out.push({ key: 'about', label: 'About Wabby', group: 'Manage', icon: Info, to: '/about' })
     for (const s of sites.data ?? []) out.push({ key: 'site-' + s.id, label: s.name, hint: s.data.domains?.join(', '), group: 'Websites', icon: Globe, to: `/sites/${s.id}` })
@@ -246,12 +256,13 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
   }, [sites.data, isAdmin, canWrite])
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-    if (!words.length) return all
-    return all.filter((c) => {
+    const from = only === 'All' ? all : all.filter((c) => (c.group === 'Websites') === (only === 'Websites'))
+    if (!words.length) return from
+    return from.filter((c) => {
       const text = `${c.label} ${c.hint ?? ''} ${c.group}`.toLowerCase()
       return words.every((w) => text.includes(w))
-    })
-  }, [all, q])
+    }).sort((a, b) => fits(b.label, words) - fits(a.label, words)) // the same fit keeps the order of the menu
+  }, [all, q, only])
   const current = Math.min(at, Math.max(0, found.length - 1))
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -272,11 +283,12 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
         onClose()
       }}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="mx-auto mt-[12vh] mb-auto w-[calc(100vw-32px)] max-w-[560px] overflow-hidden rounded-window border border-line bg-surface p-0 shadow-pop"
+      className="mx-auto mt-[12vh] mb-auto w-[calc(100vw-32px)] max-w-[600px] overflow-hidden rounded-window border border-line bg-float p-0 shadow-pop"
     >
-      <div className="flex items-center gap-3 border-b border-line px-4">
-        <Search size={18} className="shrink-0 text-muted" aria-hidden />
+      <div className="flex items-center gap-3 border-b border-line px-5">
+        <Search size={20} className="shrink-0 text-muted" aria-hidden />
         <input
+          ref={field}
           autoFocus
           role="combobox"
           aria-expanded
@@ -291,14 +303,17 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
             else if (e.key === 'ArrowUp') (e.preventDefault(), setAt(Math.max(current - 1, 0)))
             else if (e.key === 'Enter') (e.preventDefault(), go(found[current]))
           }}
-          className="h-13 min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted/80 focus:outline-none"
+          className="h-15 min-w-0 flex-1 bg-transparent text-[17px] text-ink placeholder:text-muted/80 focus:outline-none"
         />
-        <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-sans text-[11px] text-muted">Esc</kbd>
+        <kbd className="rounded-md bg-raised px-1.5 py-0.5 font-sans text-[12px] text-muted">Esc</kbd>
+      </div>
+      <div role="group" aria-label="Search in" className="flex gap-1.5 px-4 pt-3 pb-1">
+        {finds.map((f) => <button key={f} type="button" aria-pressed={only === f} onClick={() => (setOnly(f), setAt(0), field.current?.focus())} className={cls('h-8 rounded-full px-3.5 text-[13px] font-medium', only === f ? 'bg-(--w-selected) text-primary-ink' : 'bg-raised text-muted hover:text-ink')}>{f}</button>)}
       </div>
       {found.length === 0 ? (
         <p className="px-4 py-8 text-center text-muted">Nothing matches “{q}”.</p>
       ) : (
-        <ul ref={list} id="w-commands" role="listbox" aria-label="Results" className="max-h-[min(52vh,420px)] overflow-y-auto p-1.5">
+        <ul ref={list} id="w-commands" role="listbox" aria-label="Results" className="max-h-[min(52vh,420px)] overflow-y-auto p-2">
           {found.map((c, i) => (
             <li
               key={c.key}
@@ -307,11 +322,11 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
               aria-selected={i === current}
               onMouseMove={() => i !== current && setAt(i)}
               onClick={() => go(c)}
-              className={cls('flex h-10 items-center gap-3 rounded-input px-2.5', i === current ? 'bg-primary/14 text-ink' : 'text-ink')}
+              className={cls('flex h-12 items-center gap-3 rounded-[14px] px-3', i === current && 'bg-(--w-selected)')}
             >
-              <c.icon size={16} aria-hidden className={cls('shrink-0', i === current ? 'text-primary-ink' : 'text-muted')} />
+              <CategoryIcon icon={c.icon} tone={c.tone} />
               <span className="shrink-0 font-medium">{c.label}</span>
-              {c.hint ? <span className="min-w-0 truncate font-mono text-[12px] text-muted">{c.hint}</span> : null}
+              {c.hint ? <span className="min-w-0 truncate text-[13px] text-muted">{c.hint}</span> : null}
               <span className="ml-auto shrink-0 text-[12px] text-muted">{c.group}</span>
               {i === current ? <CornerDownLeft size={14} aria-hidden className="shrink-0 text-muted" /> : null}
             </li>
@@ -470,6 +485,9 @@ function UserMenu() {
   )
 }
 
+// A line below the top bar. Solid, because it says something that must be read.
+const barLine = 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] border bg-[color-mix(in_srgb,var(--bar)_12%,var(--w-float))] px-4 py-2 text-[13px] shadow-card'
+
 /** Shown while the engine is away, or runs without the websites because its configuration stopped it. */
 function EngineBar({ online }: { online?: boolean }) {
   const { isAdmin, canWrite } = useAuth()
@@ -502,10 +520,9 @@ function EngineBar({ online }: { online?: boolean }) {
   useEffect(() => {
     if (online) setAsking(false)
   }, [online])
-  const bar = 'flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-1.5 text-[13px] md:px-6'
   if (online === false)
     return (
-      <div className={cls(bar, 'border-bad/30 bg-bad/10 text-bad')} role="alert">
+      <div className={cls(barLine, 'border-bad/40 text-bad [--bar:var(--w-bad)]')} role="alert">
         <p className="min-w-0 flex-1 basis-60">
           The console cannot reach the engine.{' '}
           {engine.data?.startsWithoutWebsites
@@ -520,14 +537,14 @@ function EngineBar({ online }: { online?: boolean }) {
     )
   if (engine.data?.startsWithoutWebsites)
     return (
-      <div className={cls(bar, 'border-warn/30 bg-warn/10')} role="status">
+      <div className={cls(barLine, 'border-warn/40 [--bar:var(--w-warn)]')} role="status">
         <p className="min-w-0 flex-1 basis-60">The engine is running again. If it stops within the next minute, it still starts without the websites, as somebody asked.</p>
         {isAdmin ? undo : null}
       </div>
     )
   if (!engine.data?.status?.withoutWebsites) return null
   return (
-    <div className={cls(bar, 'border-bad/30 bg-bad/10 text-bad')} role="alert">
+    <div className={cls(barLine, 'border-bad/40 text-bad [--bar:var(--w-bad)]')} role="alert">
       <p className="min-w-0 flex-1 basis-60">
         All websites are off. The engine was started without them, because it kept stopping.{canWrite ? ' Go back to an earlier revision, publish a change, or try the last configuration again.' : ''}
       </p>
@@ -568,6 +585,17 @@ export function Shell() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  // The top bar floats over the page, together with the lines below it that come and go. The page keeps that much room at its top.
+  const frame = useRef<HTMLDivElement>(null)
+  const bars = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!bars.current) return
+    const fit = () => frame.current?.style.setProperty('--w-head', (bars.current?.offsetHeight ?? 56) + 24 + 'px')
+    const ro = new ResizeObserver(fit)
+    ro.observe(bars.current)
+    fit()
+    return () => ro.disconnect()
+  }, [closed])
   const online = engine.data?.online ?? status.data?.engineOnline
   const mac = /Mac|iPhone|iPad/.test(navigator.platform)
   const changes = status.data?.changes ?? 0
@@ -576,19 +604,20 @@ export function Shell() {
   return (
     <div className="flex h-dvh overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
-      <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-14' : 'w-[248px]')}>
+      <aside className={cls('w-glass z-10 my-3 ml-3 hidden shrink-0 overflow-hidden rounded-[28px] md:block', collapsed ? 'w-[68px]' : 'w-[248px]')}>
         <Sidebar collapsed={collapsed} version={about.data?.version} />
       </aside>
       {drawer ? (
         <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} aria-hidden />
-          <aside className="absolute inset-y-0 left-0 w-64 border-r border-line shadow-pop">
+          <div className="absolute inset-0 bg-[#081028]/45" onClick={() => setDrawer(false)} aria-hidden />
+          <aside className="absolute inset-y-0 left-0 w-[272px] overflow-hidden rounded-r-[28px] bg-float shadow-pop">
             <Sidebar collapsed={false} onNavigate={() => setDrawer(false)} version={about.data?.version} />
           </aside>
         </div>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-side px-3 md:px-4">
+      <div ref={frame} className="relative min-w-0 flex-1">
+        <div ref={bars} className="absolute inset-x-3 top-3 z-10 flex flex-col gap-2">
+        <header className="w-glass flex h-14 shrink-0 items-center gap-2 rounded-full px-3 max-[359px]:gap-1 md:px-3.5">
           <IconButton icon={Menu} label="Open menu" className="md:hidden" onClick={() => setDrawer(true)} />
           <IconButton icon={collapsed ? PanelLeftOpen : PanelLeftClose} label={collapsed ? 'Expand menu' : 'Collapse menu'} className="hidden md:inline-flex" onClick={() => setCollapsed(!collapsed)} />
           <div className="flex shrink-0 items-center gap-2.5">
@@ -600,14 +629,14 @@ export function Shell() {
             {status.data?.active && status.data.engineRevision !== 'empty' && !engine.data?.status?.withoutWebsites ? <Link to="/revisions" className="hidden text-[13px] text-muted hover:text-ink lg:inline" title={`Published ${fmtDate(status.data.active.createdAt)} by ${status.data.active.author}`}>Running {status.data.engineRevision || status.data.active.name}</Link> : null}
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            <button type="button" onClick={() => setSearch(true)} aria-label="Search" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} className="mr-1 flex h-8 items-center gap-2 rounded-input border border-line bg-bg px-2.5 text-[13px] text-muted transition-colors duration-150 hover:border-muted/50 hover:text-ink lg:w-56">
+            <button type="button" onClick={() => setSearch(true)} aria-label="Search" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} className="mr-1 flex h-9 items-center gap-2 rounded-full border max-[359px]:mr-0 max-[359px]:px-2 border-(--w-field-line) bg-field px-3 text-[13px] text-muted transition-colors duration-150 hover:border-accent hover:text-ink lg:w-60">
               <Search size={15} aria-hidden />
               <span className="hidden flex-1 text-left lg:inline">Search</span>
-              <kbd className="hidden rounded border border-line bg-surface px-1 font-sans text-[11px] leading-[18px] lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+              <kbd className="hidden rounded-md bg-raised px-1.5 font-sans text-[12px] leading-[20px] lg:inline">{mac ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
             <Link to="/notifications" className="relative inline-flex h-8 w-8 items-center justify-center rounded-input text-muted transition-colors duration-150 hover:bg-raised hover:text-ink" aria-label={`Notifications${notes.data?.unread ? `, ${notes.data.unread} unread` : ''}`} title="Notifications">
               <Bell size={18} aria-hidden />
-              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-white tnum ring-2 ring-side">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
+              {notes.data?.unread ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-white tnum">{notes.data.unread > 99 ? '99+' : notes.data.unread}</span> : null}
             </Link>
             <ThemeButton />
             <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
@@ -615,7 +644,7 @@ export function Shell() {
           </div>
         </header>
         {status.data?.pending ? (
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn/30 bg-warn/10 px-4 py-2 md:px-6">
+          <div role="status" className={cls(barLine, 'border-warn/40 [--bar:var(--w-warn)]')}>
             <PencilLine size={16} className="shrink-0 text-warn" aria-hidden />
             <p className="min-w-0 flex-1 basis-60 text-[13px]">
               <span className="font-semibold">{changes === 1 ? '1 change is not live yet.' : `${changes} changes are not live yet.`}</span>{' '}
@@ -626,11 +655,12 @@ export function Shell() {
             </Button>
           </div>
         ) : null}
-        {!live ? <div className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-[13px] text-warn md:px-6" role="status">Live updates are interrupted. What you see may be out of date; reconnecting…</div> : null}
+        {!live ? <div className={cls(barLine, 'border-warn/40 text-warn [--bar:var(--w-warn)]')} role="status">Live updates are interrupted. What you see may be out of date; reconnecting…</div> : null}
         <EngineBar online={online} />
+        </div>
         {/* Relative: hidden labels (sr-only) are absolute and would otherwise make the whole document longer. */}
-        <main id="main" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none">
-          <div className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-7">
+        <main id="main" tabIndex={-1} className="absolute inset-0 overflow-y-auto focus:outline-none">
+          <div className="relative mx-auto max-w-[1480px] px-4 pt-3 pb-6 md:px-6 md:pt-4 md:pb-7">
             {online ? <SecureNotice /> : null}
             <PageIconCtx.Provider value={icon}><Outlet /></PageIconCtx.Provider>
             {/* The license of the built-in country database asks for this link where its results show. */}

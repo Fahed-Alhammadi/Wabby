@@ -6,7 +6,7 @@ import { AppWindow, ChevronDown, Construction, Download, Fingerprint, Globe, Lin
 import type { LucideIcon } from 'lucide-react'
 import { get, qs } from '../api'
 import type { LogEntry, Site } from '../api'
-import { ShareBar } from '../charts'
+import { ShareBar } from '../miniCharts'
 import { useList } from '../data'
 import { cls, countryName, download, fmtBytes, fmtDate, fmtMs, fmtNum, fmtTime, toCSV, utc } from '../lib'
 import { Badge, Button, Card, Dialog, EmptyState, ErrorState, Flag, PageHeader, SearchBox, Segmented, Select, Skeleton } from '../ui'

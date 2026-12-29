@@ -12,6 +12,21 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+**A new look for the console: glass panels on a coloured ground, in light and dark.**
+
+### Changed
+- The menu and the top bar float over the page, icons are glossy tiles in the colour of their subject, and buttons are round. Everything is
+  still in the same place and works as before.
+- The dashboard says what needs your attention in one line, and shows as small rings how many certificates are valid and how many upstream servers are up.
+- The search window finds the best match first, and can look in pages or websites only.
+- The sign-in page has a button that shows the password you type.
+- The Access logs page loads faster, because it no longer loads the chart library.
+- Devices that ask for less transparency get solid panels.
+
+### Fixed
+- On an iPhone the sort arrows in the heads of tables were drawn as emoji.
+
+
 ## 1.6.0 (2026-12-29)
 
 **Secure Wabby: set up on port 80, a name and HTTPS for the console in one window, and a way back in when you are locked out.**

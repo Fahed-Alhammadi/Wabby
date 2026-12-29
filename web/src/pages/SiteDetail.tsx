@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { CustomRules } from '../customrules'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -96,7 +97,7 @@ function Inner({ site }: { site: Res<Site> }) {
         description={<span className="font-data">{site.data.domains.join(', ')}</span>}
         actions={
           <>
-            <a href={siteAddress(site.data.domains[0] ?? '', site.data.tls.enabled, about.data)} target="_blank" rel="noreferrer" className="inline-flex h-(--w-ctl) items-center gap-2 rounded-input border border-line bg-surface px-4 font-medium hover:bg-raised">Open <ExternalLink size={14} aria-hidden /></a>
+            <a href={siteAddress(site.data.domains[0] ?? '', site.data.tls.enabled, about.data)} target="_blank" rel="noreferrer" className="w-btn inline-flex h-(--w-ctl) items-center gap-2 border border-(--w-field-line) bg-field px-4 font-semibold hover:border-accent">Open <ExternalLink size={14} aria-hidden /></a>
             {canWrite && <RowMenu label="Website actions" items={[
               {label: site.data.enabled ? 'Disable' : 'Enable', icon: Power, disabled: dirty || save.isPending, onClick: () => store({ ...site.data, enabled: !site.data.enabled }, 'Change saved to the draft.')},
               ...(cached ? [{label: 'Clear cache', icon: Eraser, disabled: clearCache.isPending, onClick: () => clearCache.mutate()}] : []),
@@ -251,13 +252,13 @@ function Routes({ site }: { site: Res<Site> }) {
         {canWrite ? <Button icon={Plus} onClick={() => (save.reset(), setEdit({ index: -1, route: blankRoute(site.data.type === 'static' ? 'static' : 'proxy') }))}>Add route</Button> : null}
       </div>
       {routes.length === 0 ? <Card><EmptyState icon={GitBranch} title="No routes">Without a route the website answers every request with “not found”.</EmptyState></Card> : (
-        <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface">
+        <ul className="w-rows overflow-hidden rounded-card border border-line bg-surface shadow-card">
           {routes.map((r, i) => {
             const [Icon, tone] = routeLook[r.action.type] ?? routeLook.fixed
             const own = [r.name, r.match.methods?.length ? `Only ${r.match.methods.join(', ')}` : '', r.profileId ? `Profile ${look.profileName(r.profileId)}` : '', r.accessPolicyId === 'none' ? 'No sign-in' : r.accessPolicyId ? 'Own sign-in' : ''].filter(Boolean).join(' · ')
             return (
               <li key={i}>
-                <span className="grid size-10 shrink-0 place-items-center rounded-[11px] text-white" style={{ background: `var(--tone-${tone})` }} aria-hidden><Icon size={18} /></span>
+                <span className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(tone)} aria-hidden><Icon size={18} /></span>
                 <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-6">
                   <div className="min-w-0 sm:w-2/5">
                     <div className="truncate text-[15px] font-semibold">{r.match.path}</div>

@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { AppWindow, CircleUser, DoorOpen, KeyRound, Pencil, Plus, RectangleEllipsis, ShieldCheck, Trash2, UserRound, UserRoundCheck, UsersRound, X } from 'lucide-react'
@@ -40,7 +41,7 @@ export default function AccessPolicies() {
               onRowClick={canWrite ? setEdit : undefined}
               empty={<EmptyState icon={CircleUser} title="No policies yet" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New policy</Button> : undefined}>Websites are open to everyone unless a policy is assigned.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Policy', sort: r => r.name, cell: (r) => { const k = kinds[r.data.type]; return <span className="flex items-center gap-3.5"><span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] text-white max-sm:hidden" style={{ background: `var(--tone-${k.tone})` }}><k.icon size={17} /></span><span className="min-w-0"><span className="block font-semibold">{r.name}</span><span className="w-hint block">{k.name}</span></span></span> } },
+                { key: 'name', header: 'Policy', sort: r => r.name, cell: (r) => { const k = kinds[r.data.type]; return <span className="flex items-center gap-3.5"><span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[10px] w-gloss max-sm:hidden" style={gloss(k.tone)}><k.icon size={17} /></span><span className="min-w-0"><span className="block font-semibold">{r.name}</span><span className="w-hint block">{k.name}</span></span></span> } },
                 { key: 'detail', header: 'Who gets in', cell: (r) => (r.data.type === 'basic' ? <Chip icon={UserRound}>{`${r.data.users.length} user${r.data.users.length === 1 ? '' : 's'}`}</Chip> : r.data.type === 'signin' ? <WhoMayPass policy={r.data.signIn} /> : <span className="font-data break-all text-muted">{r.data.forward?.url}</span>), hideBelow: 'md' },
                 { key: 'used', header: 'Used by', sort: r => usedBy(r.id), cell: (r) => { const u = users(r.id); return u.length ? <span title={u.map((s) => s.name).join('\n')} className="inline-flex items-center gap-2"><AppWindow size={15} className="shrink-0 text-muted" aria-hidden />{u.length === 1 ? u[0].name : `${u.length} websites`}</span> : <span className="text-muted">Not used</span> } },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },

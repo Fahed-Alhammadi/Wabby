@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 // Everything a certificate needs, in the place where it is asked for: the Let's Encrypt account,
 // the DNS provider and the request itself. No screen sends the person elsewhere first.
 import { useEffect, useRef, useState } from 'react'
@@ -24,7 +25,7 @@ export const certSources: Record<Certificate['source'], { name: string; icon: Lu
 
 /** The coloured tile that leads a row. */
 export function Tile({ icon: Icon, tone, children }: { icon?: LucideIcon; tone: Hue; children?: ReactNode }) {
-  return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[11px] text-white" style={{ background: `var(--tone-${tone})` }}>{Icon ? <Icon size={18} /> : children}</span>
+  return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(tone)}>{Icon ? <Icon size={18} /> : children}</span>
 }
 
 const lifeTone = (c: Certificate) => (c.status === 'expired' || (c.daysLeft ?? 0) <= 0 ? 'bad' : (c.daysLeft ?? 99) <= 14 ? 'warn' : 'ok')
@@ -471,7 +472,7 @@ function PemField({ label, name, rows, value, onChange, placeholder, fileLabel, 
     >
       <TextArea label={label} name={name} mono rows={rows} value={value} onChange={(v) => (onChange(v), setFrom(''))} placeholder={placeholder} />
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-input border border-line bg-surface px-3 text-[13px] font-medium shadow-card hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+        <label className="relative inline-flex h-8 cursor-pointer items-center gap-2 w-btn border border-(--w-field-line) bg-field px-3 text-[13px] font-semibold hover:border-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
           <Upload size={15} aria-hidden />Choose a file
           <input type="file" aria-label={fileLabel} accept={accept} onChange={(e) => (read(e.target.files?.[0]), (e.target.value = ''))} className="sr-only" />
         </label>

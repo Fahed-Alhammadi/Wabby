@@ -6,8 +6,9 @@ import type { LucideIcon } from 'lucide-react'
 import { Activity, AlertTriangle, ArrowRight, BarChart3, ChevronRight, Cpu, Globe, Globe2, Lock, Plus, Send, Server, ShieldCheck, ShieldX, Waypoints } from 'lucide-react'
 import { get } from '../api'
 import type { Certificate, SecEvent, Site, Summary } from '../api'
-import { Donut, Ranking, Sparkline, TrafficChart } from '../charts'
-import type { Hue } from '../charts'
+import { TrafficChart } from '../charts'
+import { Donut, Ranking, Ring, Sparkline } from '../miniCharts'
+import type { Hue } from '../miniCharts'
 import { useAuth, useConfigStatus, useEngine, useList } from '../data'
 import { ago, countryName, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
 import { cls } from '../lib'
@@ -35,7 +36,7 @@ export function certLabel(c: Certificate) {
   return { pending: 'Waiting', issuing: 'Being issued', failed: 'Failed', expired: 'Expired' }[c.status] ?? c.status
 }
 
-type Stage = { to: string; icon: LucideIcon; title: string; value: ReactNode; hint?: ReactNode; tone?: 'ok' | 'warn' | 'bad'; spark?: number[]; hue?: Hue }
+type Stage = { to: string; icon: LucideIcon; title: string; value: ReactNode; hint?: ReactNode; tone?: 'ok' | 'warn' | 'bad'; spark?: number[]; hue?: Hue; ring?: number }
 
 const valueTone = (s: Stage) => cls(s.tone === 'bad' && 'text-bad', s.tone === 'warn' && 'text-warn')
 
@@ -45,7 +46,7 @@ function Figures({ stages }: { stages: Stage[] }) {
     <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
       {stages.map((s) => (
         <li key={s.title}>
-          <Link to={s.to} className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-muted/40">
+          <Link to={s.to} className="group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:!border-accent">
             <span className="flex items-center gap-2.5">
               <CategoryIcon icon={s.icon} variant="metric" />
               <span className="text-[13px] font-medium text-muted">{s.title}</span>
@@ -54,7 +55,8 @@ function Figures({ stages }: { stages: Stage[] }) {
             {s.hint ? <span className={cls("mt-1 block text-[12px]", valueTone(s) || "text-muted")}>{s.hint}</span> : null}
             {/* The small graph is a row of its own at the foot of the tile, below the text and
                 never on top of it. */}
-            {s.spark ? <span className="pointer-events-none -mx-1 mt-auto block pt-2 opacity-70"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
+            {s.ring !== undefined ? <span className="mt-auto ml-auto block pt-2"><Ring part={s.ring} color={s.tone === 'bad' ? 'bad' : s.tone === 'warn' ? 'warn' : 'ok'} /></span> : null}
+            {s.spark ? <span className="pointer-events-none -mx-1 mt-auto block pt-2 opacity-90"><Sparkline fluid values={s.spark} color={s.hue} width={200} height={22} /></span> : null}
           </Link>
         </li>
       ))}
@@ -64,26 +66,23 @@ function Figures({ stages }: { stages: Stage[] }) {
 
 type Todo = { tone: 'bad' | 'warn'; text: string; detail?: string; to: string; action: string }
 
-/** What needs a person, most urgent first. Shown only when there is something. */
+/** What needs a person, most urgent first, in one line. Shown only when there is something. */
 function Attention({ items }: { items: Todo[] }) {
   if (!items.length) return null
   return (
-    <section aria-label="Needs your attention" className="mb-4 overflow-hidden rounded-card border border-line bg-surface shadow-card">
-      <h2 className="flex items-center gap-2 border-b border-line/70 px-5 py-2.5 text-[13px] font-semibold">
-        <AlertTriangle size={15} className="text-warn" aria-hidden />
+    <section aria-label="Needs your attention" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[26px] border border-(--w-edge) bg-surface px-2 py-2 shadow-card">
+      <h2 className="flex items-center gap-2 pl-3 text-[13.5px] font-semibold max-sm:w-full max-sm:pt-1">
+        <AlertTriangle size={16} className="text-warn" aria-hidden />
         Needs your attention
-        <span className="rounded-full bg-raised px-1.5 py-0.5 text-[12px] font-medium text-muted tnum">{items.length}</span>
       </h2>
-      <ul className="divide-y divide-line/60">
+      <ul className="flex min-w-0 flex-wrap gap-2 max-sm:w-full">
         {items.map((it) => (
-          <li key={it.text}>
-            <Link to={it.to} className="flex items-center gap-3 px-5 py-2.5 hover:bg-raised/50">
-              <span className={cls('h-2 w-2 shrink-0 rounded-full', it.tone === 'bad' ? 'bg-bad' : 'bg-warn')} aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="font-medium">{it.text}</span>
-                {it.detail ? <span className="block text-[13px] text-muted sm:ml-2 sm:inline">{it.detail}</span> : null}
-              </span>
-              <span className="flex shrink-0 items-center gap-0.5 text-[13px] font-medium text-primary-ink">{it.action}<ChevronRight size={15} aria-hidden /></span>
+          <li key={it.text} className="min-w-0">
+            <Link to={it.to} title={it.detail} className={cls('flex min-h-9 items-center gap-2 rounded-[18px] px-3 py-1.5 transition-colors', it.tone === 'bad' ? 'bg-bad/12 hover:bg-bad/20' : 'bg-warn/14 hover:bg-warn/22')}>
+              <span className={cls('size-2 shrink-0 rounded-full', it.tone === 'bad' ? 'bg-bad' : 'bg-warn')} aria-hidden />
+              <span className="min-w-0 font-medium">{it.text}</span>
+              <span className="sr-only">{it.detail ? it.detail + ' ' : ''}{it.action}</span>
+              <ChevronRight size={15} className="shrink-0" aria-hidden />
             </Link>
           </li>
         ))}
@@ -165,7 +164,7 @@ export default function Dashboard() {
             </Link>
           ))}
         </div>
-        <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-4"><Cpu size={18} className="text-muted"/>Engine <Status of={engine.data?.online ? 'up' : engine.isLoading ? 'checking' : 'down'}>{engine.data?.online ? 'Online' : engine.isLoading ? 'Checking' : 'Offline'}</Status><Link className="ml-auto text-primary-ink" to="/health">Health checks →</Link></div>
+        <div className="mt-5 flex items-center gap-3 rounded-card border border-line bg-surface px-5 py-4 shadow-card"><Cpu size={18} className="text-muted"/>Engine <Status of={engine.data?.online ? 'up' : engine.isLoading ? 'checking' : 'down'}>{engine.data?.online ? 'Online' : engine.isLoading ? 'Checking' : 'Offline'}</Status><Link className="ml-auto text-primary-ink" to="/health">Health checks →</Link></div>
       </>
     )
   }
@@ -187,10 +186,10 @@ export default function Dashboard() {
       <Figures
         stages={[
           { to: '/analytics', icon: BarChart3, title: 'Requests', value: t ? fmtCompact(t.requests) : '—', hint: overview.data ? <Trend now={t!.requests} before={overview.data.previous.requests} /> : undefined, spark: lastHours('requests'), hue: 'primary' },
-          { to: '/certificates', icon: Lock, title: 'Certificates', value: certs.data ? certs.data.length : '—', tone: certProblems ? 'warn' : certs.data?.length ? 'ok' : undefined, hint: certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined },
+          { to: '/certificates', icon: Lock, title: 'Certificates', ring: certs.data?.length ? (certs.data.length - certProblems) / certs.data.length : undefined, value: certs.data ? certs.data.length : '—', tone: certProblems ? 'warn' : certs.data?.length ? 'ok' : undefined, hint: certs.data ? (certProblems ? `${certProblems} need attention` : certs.data.length ? 'All valid' : 'None yet') : undefined },
           { to: '/security', icon: ShieldX, title: 'Blocked', value: t ? fmtCompact(t.blocked) : '—', hint: overview.data ? <Trend now={t!.blocked} before={overview.data.previous.blocked} invert /> : undefined, spark: lastHours('blocked'), hue: 'bad' },
           { to: '/sites', icon: Globe, title: 'Websites', value: sites.data ? sites.data.length : '—', hint: sites.data ? `${enabled.length} enabled · ${enabled.filter(s => s.data.maintenance?.enabled).length} maintenance` : undefined },
-          { to: '/health', icon: Server, title: 'Upstreams', value: st ? `${healthy} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length && healthy === ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : healthy === ups.length ? 'All reachable' : 'Unchecked or draining') : 'Engine offline' },
+          { to: '/health', icon: Server, title: 'Upstreams', ring: st && ups.length ? healthy / ups.length : undefined, value: st ? `${healthy} / ${ups.length}` : '—', tone: down ? 'bad' : st && ups.length && healthy === ups.length ? 'ok' : undefined, hint: st ? (ups.length === 0 ? 'None configured' : down ? `${down} down` : healthy === ups.length ? 'All reachable' : 'Unchecked or draining') : 'Engine offline' },
           { to: '/analytics', icon: Send, title: 'Data sent', value: t ? fmtBytes(t.bytesOut) : '—', hint: t ? `${fmtCompact(t.visitors)} visitor${t.visitors === 1 ? '' : 's'} (estimate)` : undefined, spark: lastHours('bytesOut'), hue: 'accent' },
         ]}
       />

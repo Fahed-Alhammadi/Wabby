@@ -98,7 +98,7 @@ function App() {
         <div className="max-w-md text-center" role="alert">
           <h1 className="text-[18px] font-semibold">You cannot open this console from here</h1>
           <p className="mt-2 text-muted [overflow-wrap:anywhere]">{keptOut}</p>
-          <button className="mt-4 rounded-input border border-line px-3.5 py-2 font-medium hover:bg-raised" onClick={() => (setKeptOut(''), client.invalidateQueries({ queryKey: ['me'] }))}>Try again</button>
+          <button className="w-btn mt-4 border border-(--w-field-line) bg-field px-4 py-2 font-semibold hover:border-accent" onClick={() => (setKeptOut(''), client.invalidateQueries({ queryKey: ['me'] }))}>Try again</button>
         </div>
       </Centered>
     )
@@ -109,7 +109,7 @@ function App() {
         <div className="max-w-sm text-center">
           <h1 className="text-[18px] font-semibold">The console cannot be reached</h1>
           <p className="mt-2 text-muted">{(me.error as Error).message}</p>
-          <button className="mt-4 rounded-input border border-line px-3.5 py-2 font-medium hover:bg-raised" onClick={() => me.refetch()}>Try again</button>
+          <button className="w-btn mt-4 border border-(--w-field-line) bg-field px-4 py-2 font-semibold hover:border-accent" onClick={() => me.refetch()}>Try again</button>
         </div>
       </Centered>
     )

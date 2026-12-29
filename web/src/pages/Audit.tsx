@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -54,7 +55,7 @@ export function Moment({ time, icon: Icon, tone, children, side, onClick, strong
       <time dateTime={time} title={utc(time)} className="hidden w-[66px] shrink-0 pt-[19px] text-right text-[13px] leading-5 text-muted tnum sm:block">{clock(time)}</time>
       <span className="relative flex w-9 shrink-0 justify-center" aria-hidden>
         <span className="absolute inset-y-0 w-px bg-line group-first/m:top-6 group-last/m:bottom-auto group-last/m:h-6" />
-        <span className="relative mt-[11px] grid size-9 place-items-center rounded-[10px]" style={strong ? { background: `var(--tone-${tone})`, color: '#fff' } : { color: `var(--tone-${tone}-ink)`, background: `color-mix(in srgb, var(--tone-${tone}-ink) 15%, var(--w-surface))` }}>
+        <span className={cls('relative mt-[11px] grid size-9 place-items-center rounded-[10px]', strong && 'w-gloss')} style={strong ? gloss(tone) : { color: `var(--tone-${tone}-ink)`, background: `color-mix(in srgb, var(--tone-${tone}-ink) 15%, var(--w-float))` }}>
           <Icon size={17} />
         </span>
       </span>

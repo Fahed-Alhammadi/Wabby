@@ -67,7 +67,7 @@ export default function InternalCA() {
                       <p className="w-hint mt-0.5">Its certificates last 90 days and renew by themselves.</p>
                     </div>
                   </div>
-                  <a href="/api/v1/certificates/ca?download=1" className="flex h-(--w-ctl) items-center justify-center gap-2 rounded-input bg-btn px-4 font-medium text-btn-ink transition-[filter] duration-150 hover:brightness-110"><Download size={16} aria-hidden />Download wabby-ca.pem</a>
+                  <a href="/api/v1/certificates/ca?download=1" data-main className="w-btn flex h-(--w-ctl) items-center justify-center gap-2 bg-btn px-4 font-semibold text-btn-ink transition-[filter] duration-150 hover:brightness-95"><Download size={16} aria-hidden />Download wabby-ca.pem</a>
                   <div>
                     <div className="mb-2 flex items-center justify-between gap-3">
                       <span className="text-[13.5px] font-medium">Fingerprint (SHA-256)</span>

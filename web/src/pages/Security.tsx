@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Ban, FileText, Globe2, Layers, ListOrdered, Network, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react'
 import { get } from '../api'
 import type { Profile, Site } from '../api'
-import { Ranking, SecurityChart, Sparkline } from '../charts'
+import { SecurityChart } from '../charts'
+import { Ranking, Ring, Sparkline } from '../miniCharts'
 import { useEngine, useList } from '../data'
 import { countryName, eventTypeLabel, fmtNum } from '../lib'
 import { Card, DataTable, EmptyState, Flag, LinkButton, Load, Metric, PageHeader, Segmented } from '../ui'
@@ -25,6 +26,7 @@ export default function Security() {
   const engine = useEngine()
   const blocked = q.data?.series.reduce((a, s) => a + s.blocked, 0) ?? 0
   const detected = q.data?.series.reduce((a, s) => a + s.detected, 0) ?? 0
+  const enabledSites = (sites.data ?? []).filter((s) => s.data.enabled).length
   const unprotected = (sites.data ?? []).filter((s) => s.data.enabled && !s.data.profileId).length
   const profile = (id: string) => profiles.data?.find((p) => p.id === id)
   const own = ownRules(profiles.data, sites.data)
@@ -37,7 +39,7 @@ export default function Security() {
         <Metric label="Blocked" icon={ShieldX} value={q.data ? fmtNum(blocked) : '—'} hint={<Link className="text-primary-ink hover:underline" to={`/security/events?action=block&hours=${hours}`}>View blocked requests →</Link>} chart={shape('blocked')} />
         <Metric label="Detected only" icon={ShieldAlert} value={q.data ? fmtNum(detected) : '—'} hint={<Link className="text-primary-ink hover:underline" to={`/security/events?action=detect&hours=${hours}`}>View detections →</Link>} chart={shape('detected')} />
         <Metric label="Automatic bans" icon={Ban} value={engine.data?.status ? fmtNum(engine.data.status.activeBans) : '—'} hint={<Link to="/security/ip#bans" className="text-primary-ink hover:underline">Active right now →</Link>} />
-        <Metric label="Websites without a profile" icon={ShieldCheck} value={sites.data ? unprotected : '—'} tone={unprotected ? 'warn' : undefined} hint={unprotected ? 'No firewall or limits apply to them' : 'Every enabled website has one'} />
+        <Metric label="Websites without a profile" icon={ShieldCheck} value={sites.data ? unprotected : '—'} tone={unprotected ? 'warn' : undefined} hint={unprotected ? 'No firewall or limits apply to them' : 'Every enabled website has one'} chart={enabledSites ? <Ring part={(enabledSites - unprotected) / enabledSites} color={unprotected ? 'warn' : 'ok'} /> : undefined} />
       </div>
       {q.data?.total === 0 ? <Card className="mt-4"><EmptyState icon={ShieldCheck} title="Nothing was stopped or flagged" action={<LinkButton to="/security/policies">Review profiles</LinkButton>}>No security events recorded in this period.</EmptyState></Card> : <>
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

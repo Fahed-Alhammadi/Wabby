@@ -1,4 +1,4 @@
-import { CategoryIcon } from './CategoryIcon'
+import { CategoryIcon, gloss } from './CategoryIcon'
 import type { Tone as IconTone } from './CategoryIcon'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, ReactNode, TextareaHTMLAttributes } from 'react'
@@ -22,10 +22,10 @@ export type { Option } from './pick'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-btn text-btn-ink border-transparent hover:brightness-110 active:brightness-95',
-  secondary: 'bg-surface text-ink border-line shadow-card hover:bg-raised active:bg-raised',
+  primary: 'bg-btn text-btn-ink border-transparent hover:brightness-95 active:brightness-90',
+  secondary: 'bg-field text-ink border-(--w-field-line) hover:border-accent active:bg-raised',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-raised',
-  danger: 'bg-surface text-bad border-line hover:bg-bad/10 hover:border-bad/40',
+  danger: 'bg-field text-bad border-(--w-field-line) hover:bg-bad/10 hover:border-bad/40',
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: LucideIcon; busy?: boolean; small?: boolean }
@@ -34,9 +34,10 @@ export function Button({ variant = 'secondary', icon: Icon, busy, small, classNa
   return (
     <button
       type={type}
+      data-main={variant === 'primary' || undefined}
       disabled={disabled || busy}
       className={cls(
-        'inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150',
+        'w-btn inline-flex items-center justify-center gap-2 border font-semibold whitespace-nowrap transition-[background-color,border-color,filter] duration-150',
         'disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none',
         small ? 'h-8 px-3 text-[13px]' : 'h-(--w-ctl) px-4',
         variants[variant],
@@ -66,7 +67,7 @@ export function IconButton({ icon: Icon, label, className, ...rest }: ButtonHTML
 
 export function LinkButton({ to, icon: Icon, children, variant = 'secondary', small }: { to: string; icon?: LucideIcon; children: ReactNode; variant?: Variant; small?: boolean }) {
   return (
-    <Link to={to} className={cls('inline-flex items-center justify-center gap-2 rounded-input border font-medium whitespace-nowrap transition-[background-color,border-color,filter] duration-150', small ? 'h-8 px-3 text-[13px]' : 'h-(--w-ctl) px-4', variants[variant])}>
+    <Link to={to} data-main={variant === 'primary' || undefined} className={cls('w-btn inline-flex items-center justify-center gap-2 border font-semibold whitespace-nowrap transition-[background-color,border-color,filter] duration-150', small ? 'h-8 px-3 text-[13px]' : 'h-(--w-ctl) px-4', variants[variant])}>
       {Icon ? <Icon size={16} aria-hidden /> : null}
       {children}
     </Link>
@@ -83,7 +84,7 @@ export function Card({ title, icon: Icon, actions, children, className, pad = tr
   return (
     <section className={cls('overflow-hidden rounded-card border border-line bg-surface shadow-card', className)}>
       {title ? (
-        <header className="flex min-h-13 items-center gap-2.5 px-5 pt-2">
+        <header className="flex min-h-13 items-center gap-2.5 px-5 pt-2 max-[359px]:flex-wrap">
           {Icon ? <CategoryIcon icon={Icon} variant="glyph" /> : null}
           <h2 className="text-[14px] font-semibold">{title}</h2>
           <div className="ml-auto flex items-center gap-2">{actions}</div>
@@ -536,7 +537,7 @@ export function Toggle({ label, hint, checked, onChange, disabled, inline, class
         aria-describedby={hint ? id + '-d' : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={cls('relative mt-px h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50', checked ? 'bg-primary' : 'bg-muted/40')}
+        className={cls('relative mt-px h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50', checked ? 'bg-(--w-on)' : 'bg-(--w-off)')}
       >
         <span className={cls('absolute top-[3px] left-[3px] size-4 rounded-full bg-white shadow-sm transition-transform duration-150', checked && 'translate-x-4')} />
       </button>
@@ -590,7 +591,7 @@ export function ModePicker({ label, value, onChange, texts }: { label: string; v
         const name = { off: 'Off', detect: 'Monitor', block: 'Block' }[m]
         return (
           <button key={m} type="button" role="radio" aria-checked={value === m} tabIndex={value === m || (at === 0 && !all.includes(value as 'off')) ? 0 : -1} aria-label={name} onClick={() => onChange(m)} className="w-tile" data-tall data-on={value === m || undefined}>
-            <span className="w-tile-icon" style={value === m ? { background: `var(--tone-${tone})` } : undefined}><Icon size={18} aria-hidden /></span>
+            <span className="w-tile-icon" style={value === m ? gloss(tone) : undefined}><Icon size={18} aria-hidden /></span>
             <span>
               <span className="block font-semibold">{name}</span>
               <span className="w-hint mt-0.5 block">{text[m]}</span>
@@ -718,7 +719,7 @@ export function Dialog({ open, onClose, title, description, icon, tone, children
         if (pressedOutside.current && outside(e)) dismiss()
         pressedOutside.current = false
       }}
-      className="m-auto max-h-[calc(100dvh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
+      className="m-auto max-h-[calc(100dvh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-float p-0 shadow-pop"
       data-drawer={drawer || undefined}
       aria-labelledby={titleId}
       style={{ maxWidth: width }}
@@ -771,7 +772,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, name, children,
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" className={danger ? '!bg-(--tone-red) !text-white' : undefined} busy={busy} disabled={typeToConfirm !== undefined && typed !== typeToConfirm} onClick={onConfirm}>
+          <Button variant="primary" className={danger ? '!bg-(--tone-red) !text-white [--w-glow:var(--tone-red)]' : undefined} busy={busy} disabled={typeToConfirm !== undefined && typed !== typeToConfirm} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>
@@ -838,7 +839,7 @@ export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label
     <div ref={ref} className="relative inline-block text-left">
       <IconButton icon={MoreHorizontal} label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
       {open && at ? createPortal(
-        <div ref={menu} role="menu" style={at} className="toast-in fixed z-50 min-w-48 rounded-[10px] border border-line bg-surface p-1 text-left text-ink shadow-pop">
+        <div ref={menu} role="menu" style={at} className="toast-in fixed z-50 min-w-48 rounded-[14px] border border-line bg-float p-1 text-left text-ink shadow-pop">
           {visible.map((it) => (
             <button
               key={it.label}
@@ -849,7 +850,7 @@ export function RowMenu({ items, label = 'Actions' }: { items: MenuItem[]; label
                 setOpen(false)
                 it.onClick()
               }}
-              className={cls('flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left disabled:opacity-40', it.danger ? 'text-bad hover:bg-bad/10' : 'hover:bg-raised')}
+              className={cls('flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left disabled:opacity-40', it.danger ? 'text-bad hover:bg-bad/10' : 'hover:bg-raised')}
             >
               {it.icon ? <it.icon size={16} aria-hidden /> : null}
               {it.label}
@@ -1016,7 +1017,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 
 export function Code({ children, block }: { children: ReactNode; block?: boolean }) {
   return block ? (
-    <pre className="overflow-x-auto rounded-input border border-line bg-bg p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap">{children}</pre>
+    <pre className="overflow-x-auto rounded-input border border-line bg-field p-3 font-mono text-[12px] leading-5 whitespace-pre-wrap">{children}</pre>
   ) : (
     <code className="rounded bg-raised px-1 py-0.5 font-mono text-[12px]">{children}</code>
   )
@@ -1089,7 +1090,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => {
           const Icon = toneIcon[t.tone]
           return (
-            <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-card border border-line bg-surface px-3.5 py-3 shadow-pop">
+            <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-[18px] border border-line bg-float px-3.5 py-3 shadow-pop">
               <Icon size={18} className={cls('mt-0.5 shrink-0', t.tone === 'ok' && 'text-ok', t.tone === 'bad' && 'text-bad', t.tone === 'warn' && 'text-warn', t.tone === 'info' && 'text-primary-ink')} aria-hidden />
               <span className="min-w-0 flex-1">{t.text}</span>
               <IconButton icon={X} label="Dismiss" className="-my-1 -mr-1.5" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />

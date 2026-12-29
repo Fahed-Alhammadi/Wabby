@@ -173,7 +173,7 @@ export function AboutText() {
               const [, version = r.title, date = ''] = /^(\S+) \((.+)\)$/.exec(r.title) ?? []
               return (
                 <section key={r.title} className="grid gap-x-10 gap-y-3 border-t border-line py-7 first:border-t-0 first:pt-1 md:grid-cols-[150px_minmax(0,1fr)]">
-                  <header className="self-start md:sticky md:top-6">
+                  <header className="self-start md:sticky md:top-4">
                     <h2 className="display text-[22px] leading-7 font-semibold tnum">{version}</h2>
                     {date ? <p className="text-[13px] text-muted">{fmtDay(date + 'T12:00:00')}</p> : null}
                     {installed ? <div className="mt-2"><Badge tone="ok">This version</Badge></div> : null}

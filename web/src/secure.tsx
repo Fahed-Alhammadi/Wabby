@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 // What the whole console knows about its own address: the website that leads to it, the notice
 // over every page while the connection is not encrypted, and what is left to say once the server's
 // IP address is closed. The window that sets the address up is in consoleAddress.tsx.
@@ -68,7 +69,7 @@ export function useConsoleAddress(at = '') {
 /** A link that looks like the main button: the console at its own address is another page. */
 export function OpenLink({ url, path = '', children }: { url: string; path?: string; children?: ReactNode }) {
   return (
-    <a href={url + path} target="_blank" rel="noreferrer" className="inline-flex h-(--w-ctl) max-w-full min-w-0 items-center gap-2 rounded-input bg-btn px-4 font-medium text-btn-ink hover:brightness-110">
+    <a href={url + path} target="_blank" rel="noreferrer" data-main className="w-btn inline-flex h-(--w-ctl) max-w-full min-w-0 items-center gap-2 bg-btn px-4 font-semibold text-btn-ink hover:brightness-95">
       <span className="truncate">{children ?? <>Open {url}</>}</span><ExternalLink size={14} className="shrink-0" aria-hidden />
     </a>
   )
@@ -155,7 +156,7 @@ export function AddressClosed({ host, window: over }: Closed) {
   const moved = !!proven && !ended && !gone
   return (
     <div className="flex w-full max-w-md flex-col items-center text-center" role="alert">
-      <span className="mb-4 grid size-12 place-items-center rounded-[14px] bg-(--tone-green) text-white"><Lock size={22} aria-hidden /></span>
+      <span className="mb-4 grid size-12 place-items-center w-gloss rounded-[14px]" style={gloss('green')}><Lock size={22} aria-hidden /></span>
       <h1 className="text-[18px] font-semibold">{gone ? 'This address no longer leads to Wabby' : moved ? 'Wabby has moved to its secure address' : ended ? 'The time of the command is over' : 'Wabby no longer opens at this address'}</h1>
       <p className="mt-2 mb-5 text-muted [overflow-wrap:anywhere]">
         {window.location.origin} {gone ? 'does not open the console any more, because its website was removed or changed.' : moved ? 'no longer opens the console.' : ended ? 'was open for 30 minutes at most, because somebody used a command on the server.' : 'was closed for the console.'}

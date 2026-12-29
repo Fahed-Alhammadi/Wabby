@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-// Use a solid tile for a destination and a quieter glyph in dense navigation.
+// A glossy tile (.w-gloss) for a subject, a plain coloured glyph in dense navigation and card titles.
 // The colours are tokens in app.css: --tone-<name> (tile) and --tone-<name>-ink (icon, per theme).
 const toneNames = ['blue', 'green', 'red', 'cyan', 'purple', 'orange', 'amber', 'teal', 'indigo', 'slate'] as const
 export type Tone = (typeof toneNames)[number]
@@ -32,20 +32,23 @@ const tones = new Map<LucideIcon, Tone>([
   [CornerUpRight, 'amber'], [CloudCog, 'cyan'], [RefreshCw, 'blue'],
 ])
 
+/** The style of a glossy tile (.w-gloss) in the colour of a category. */
+export const gloss = (tone: string) => ({ '--gloss': `var(--tone-${tone})` }) as React.CSSProperties
+
 export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: LucideIcon; tone?: Tone; variant?: 'tile' | 'metric' | 'glyph' | 'nav' | 'subnav' | 'page' }) {
   const t = tone ?? tones.get(Icon) ?? 'slate'
   const base = `var(--tone-${t})`
   const ink = `var(--tone-${t}-ink)`
   if (variant === 'nav' || variant === 'subnav') {
     return (
-      <span aria-hidden className={'nav-icon ' + variant} style={{ '--nav-ink': ink } as React.CSSProperties}>
-        <Icon size={variant === 'nav' ? 17 : 16} />
+      <span aria-hidden className={'nav-icon ' + variant + (variant === 'nav' ? ' w-gloss' : '')} style={{ '--nav-ink': ink, '--gloss': base } as React.CSSProperties}>
+        <Icon size={16} />
       </span>
     )
   }
   if (variant === 'page') {
     return (
-      <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-[14px]" style={{ color: ink, backgroundColor: `color-mix(in srgb, ${ink} 14%, transparent)` }}>
+      <span aria-hidden className="w-gloss grid size-12 shrink-0 place-items-center rounded-[15px]" style={{ '--gloss': base } as React.CSSProperties}>
         <Icon size={23} />
       </span>
     )
@@ -55,7 +58,7 @@ export function CategoryIcon({ icon: Icon, variant = 'tile', tone }: { icon: Luc
   }
   const metric = variant === 'metric'
   return (
-    <span aria-hidden className={'grid shrink-0 place-items-center text-white ' + (metric ? 'size-9 rounded-[9px]' : 'size-8 rounded-[7px]')} style={{ backgroundColor: base }}>
+    <span aria-hidden className={'w-gloss grid shrink-0 place-items-center ' + (metric ? 'size-9 rounded-[10px]' : 'size-8 rounded-[9px]')} style={{ '--gloss': base } as React.CSSProperties}>
       <Icon size={metric ? 17 : 16} />
     </span>
   )

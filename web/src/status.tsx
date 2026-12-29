@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 import type { ReactNode } from 'react'
 import {
   Ban, BadgeCheck, CalendarClock, CalendarX, CheckCheck, CircleArrowDown, CircleArrowUp, CircleCheck, CircleDashed,
@@ -83,7 +84,7 @@ export function Status({ of, children, title }: { of: StatusKey; children?: Reac
   const spin = s.spin ? 'motion-safe:animate-spin [animation-duration:2s]' : ''
   return (
     <span title={title} className="inline-flex items-center gap-2 text-[13px] whitespace-nowrap">
-      <span className="grid size-[22px] shrink-0 place-items-center rounded-[6px] text-white" style={{ backgroundColor: `var(--tone-${s.hue})` }}>
+      <span className="grid size-[22px] shrink-0 place-items-center rounded-[6px] w-gloss" style={gloss(s.hue)}>
         <Icon size={13} strokeWidth={2.25} aria-hidden className={spin} />
       </span>
       <span className={s.level === 'bad' ? 'font-medium text-bad' : s.level === 'warn' ? 'font-medium text-warn' : 'text-ink'}>{label}</span>

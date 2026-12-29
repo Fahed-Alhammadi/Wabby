@@ -1,3 +1,4 @@
+import { gloss } from '../CategoryIcon'
 import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -141,7 +142,7 @@ function PresetDialog({ onClose }: { onClose: () => void }) {
                     const have = lists.data?.some((l) => l.preset === p.id)
                     return (
                       <li key={p.id} className="!px-4">
-                        <span aria-hidden className="grid size-9 shrink-0 place-items-center self-start rounded-[10px] text-white" style={{ background: `var(--tone-${k.tone})` }}><k.icon size={17} /></span>
+                        <span aria-hidden className="grid size-9 shrink-0 place-items-center self-start rounded-[10px] w-gloss" style={gloss(k.tone)}><k.icon size={17} /></span>
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold">{p.name}</div>
                           <p className="w-hint mt-0.5">{p.description} Downloaded {every(p.intervalHours)}.</p>
@@ -169,7 +170,7 @@ function Lookup() {
   return (
     <section aria-label="Find an address" className="w-stage !p-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-4">
-        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[13px] text-white" style={{ background: 'var(--tone-blue)' }}><Search size={20} /></span>
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[13px] w-gloss" style={gloss('blue')}><Search size={20} /></span>
         <div className="min-w-0 flex-1 basis-48">
           <h2 className="font-semibold">Find an address</h2>
           <p className="w-hint">See which of your lists it is in.</p>
@@ -196,7 +197,7 @@ function Waiting({ l, actions }: { l: IPList; actions?: ReactNode }) {
   return (
     <section role="status" className="overflow-hidden rounded-card border border-warn/40 bg-surface shadow-card keep-card">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[13px] text-white" style={{ background: 'var(--tone-amber)' }}><Hourglass size={20} /></span>
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[13px] w-gloss" style={gloss('amber')}><Hourglass size={20} /></span>
         <div className="min-w-0 flex-1 basis-64">
           <h2 className="font-semibold">{l.name}: a downloaded change waits for you</h2>
           <p className="w-hint">Downloaded {ago(p.at)}. The list stays as it is until you use the change.</p>

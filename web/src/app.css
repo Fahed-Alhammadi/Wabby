@@ -11,9 +11,9 @@
   --color-btn: var(--w-btn);
   --color-btn-ink: var(--w-btn-ink);
   --color-bg: var(--w-bg);
-  --color-side: var(--w-side);
   --color-surface: var(--w-surface);
   --color-raised: var(--w-raised);
+  --color-float: var(--w-float);
   --color-line: var(--w-line);
   --color-ink: var(--w-ink);
   --color-muted: var(--w-muted);
@@ -34,31 +34,30 @@
 /* Shared surface, interaction and status colors. */
 :root {
   --w-primary: #245bd6;
-  --w-primary-ink: #194fbd;
+  --w-primary-ink: #184cb6;
   --w-accent: #245bd6;
-  --w-ok: #06734b;
-  --w-warn: #8a5204;
-  --w-bad: #b62232;
-  --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --w-ok: #066a45;
+  --w-warn: #7f4a02;
+  --w-bad: #ae1e2e;
   --w-shadow-pop: 0 18px 48px -12px rgb(12 21 48 / 0.28), 0 4px 12px rgb(12 21 48 / 0.08);
   color-scheme: light;
 }
 [data-theme='dark'] {
   --w-primary: #245bd6;
-  --w-primary-ink: #90b7ff;
+  --w-primary-ink: #9dc0ff;
   --w-accent: #90b7ff;
-  --w-ok: #67d8a4;
+  --w-ok: #6fdcaa;
   --w-warn: #f8c66c;
-  --w-bad: #ff8888;
-  --w-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --w-bad: #ff9a9a;
   --w-shadow-pop: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.03);
   color-scheme: dark;
 }
 html {
+  background: var(--w-bg);
   font-size: 14px;
 }
 body {
-  @apply bg-bg text-ink font-sans antialiased;
+  @apply text-ink font-sans antialiased;
   margin: 0;
   min-height: 100dvh; /* the part between the bars of Safari on an iPhone; with 100vh the page slides under the clock */
   font-feature-settings: 'tnum' 0;
@@ -114,8 +113,8 @@ dialog {
   animation: w-in 0.12s ease-out;
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
-  backdrop-filter: blur(2px);
+  background: rgb(8 16 40 / 0.45);
+  backdrop-filter: blur(3px);
 }
 dialog[open] {
   animation: w-window 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -198,15 +197,15 @@ dialog[open]::backdrop {
   --tone-purple: #7745d6;
   --tone-purple-ink: #6635bd;
   --tone-orange: #c45012;
-  --tone-orange-ink: #aa430b;
+  --tone-orange-ink: #a03f0a;
   --tone-amber: #b56308;
-  --tone-amber-ink: #94520a;
+  --tone-amber-ink: #8a4c08;
   --tone-teal: #087e76;
   --tone-teal-ink: #066f67;
   --tone-indigo: #544bd2;
   --tone-indigo-ink: #4c43bd;
   --tone-slate: #606e82;
-  --tone-slate-ink: #535d6c;
+  --tone-slate-ink: #4d5766;
 }
 [data-theme='dark'] {
   --tone-blue-ink: #83adff;
@@ -238,12 +237,12 @@ main table tbody td { padding-block: 13px; }
     margin: 0 0 0 auto;
     height: 100dvh;
     max-height: 100dvh;
-    border-radius: 0;
+    border-radius: var(--w-r3) 0 0 var(--w-r3);
     border-width: 0 0 0 1px;
   }
   dialog[data-drawer][open] { animation: slide-editor .18s ease-out; }
   dialog[data-drawer] > div { height: 100%; max-height: 100%; }
-  dialog[data-drawer]::backdrop { background: rgb(0 0 0 / .45); backdrop-filter: none; }
+  dialog[data-drawer]::backdrop { background: rgb(8 16 40 / .4); backdrop-filter: none; }
 }
 @keyframes slide-editor { from { transform: translateX(24px); opacity: .5; } }
 
@@ -251,7 +250,7 @@ main tbody tr[tabindex]:focus-visible { outline-offset: -2px; background: var(--
 main table td { overflow-wrap: break-word; }
 main table td .font-mono { word-break: normal; }
 main table th button:hover { color: var(--w-primary-ink); }
-main table th button:not(:has(svg))::after { content: '↕'; opacity: .35; font-size: 11px; }
+main table th button:not(:has(svg))::after { content: '\2195\FE0E'; /* as text: an iPhone draws the bare sign as an emoji */ opacity: .35; font-size: 11px; }
 
 
 progress { appearance: none; border-radius: 999px; background: #ffffff29; overflow: hidden; }
@@ -260,9 +259,9 @@ progress::-webkit-progress-value { background: #67d8a4; border-radius: 999px; }
 progress::-moz-progress-bar { background: #67d8a4; }
 
 aside a[aria-current="page"] {
-  background: var(--w-selected);
+  background: var(--w-current);
   color: var(--w-primary-ink);
-  box-shadow: inset 3px 0 var(--w-primary-ink);
+  box-shadow: inset 0 0 0 1.5px var(--w-current-ring);
 }
 main tbody tr:not([aria-selected=true]):hover { background-color: color-mix(in srgb, var(--w-raised) 65%, transparent); }
 
@@ -271,15 +270,10 @@ main tbody tr:not([aria-selected=true]):hover { background-color: color-mix(in s
   flex: none;
   place-items: center;
   color: var(--nav-ink);
-  transition: background-color .14s, filter .14s;
 }
 .nav-icon.nav {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #fff;
 }
-aside :is(a, button):hover .nav-icon.nav {
-  background-color: color-mix(in srgb, currentColor 19%, transparent);
-}
-[data-theme='dark'] aside :is(a, button):hover .nav-icon { filter: brightness(1.15); }

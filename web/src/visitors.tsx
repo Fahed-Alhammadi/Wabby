@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Check, CircleUser, DoorOpen, EyeOff, SlidersHorizontal, UsersRound } from 'lucide-react'
@@ -51,8 +52,8 @@ export function Faces({ people, max = 4, label }: { people: Visitor[]; max?: num
   const rest = people.length - max
   return (
     <span role="img" aria-label={label ? `${label} ${names}` : names} title={names} className="flex shrink-0 -space-x-2">
-      {people.slice(0, max).map((v) => <span key={v.id} className="rounded-full bg-surface p-0.5"><Face person={v} size="sm" /></span>)}
-      {rest > 0 ? <span className="rounded-full bg-surface p-0.5"><span className="grid h-7 min-w-7 place-items-center rounded-full bg-raised px-1 text-[12px] font-semibold text-muted tnum">+{rest}</span></span> : null}
+      {people.slice(0, max).map((v) => <span key={v.id} className="rounded-full bg-float p-0.5"><Face person={v} size="sm" /></span>)}
+      {rest > 0 ? <span className="rounded-full bg-float p-0.5"><span className="grid h-7 min-w-7 place-items-center rounded-full bg-raised px-1 text-[12px] font-semibold text-muted tnum">+{rest}</span></span> : null}
     </span>
   )
 }
@@ -91,7 +92,7 @@ export function DoorCard({ name, state, facts, actions }: { name: string; state:
   return (
     <section className="w-stage !p-0" aria-label="The sign-in page">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-5">
-        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-[14px] text-white" style={{ background: 'var(--tone-indigo)' }}><DoorOpen size={23} /></span>
+        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-[14px] w-gloss" style={gloss('indigo')}><DoorOpen size={23} /></span>
         <div className="min-w-0 flex-1 basis-56">
           <div className="display text-[19px] leading-6 font-semibold break-all">{name}</div>
           <div className="mt-1 text-[13.5px] text-muted">{state}</div>

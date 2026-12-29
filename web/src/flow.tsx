@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 import { AppWindow, Globe, Lock, LockOpen, ShieldCheck, ShieldOff, UserRoundCheck, UsersRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Tone } from './CategoryIcon'
@@ -13,7 +14,7 @@ export function RequestPath({ stops, label = 'The way a request takes' }: { stop
         {stops.map((s) => {
           const inner = (
             <>
-              <span className="w-path-icon" style={{ background: `var(--tone-${s.tone})` }}><s.icon size={20} aria-hidden /></span>
+              <span className="w-path-icon w-gloss" style={gloss(s.tone)}><s.icon size={20} aria-hidden /></span>
               <span className="min-w-0">
                 <span className="block text-[12.5px] text-muted">{s.label}</span>
                 {/* Words may take a second line; an address is one word and is cut. */}

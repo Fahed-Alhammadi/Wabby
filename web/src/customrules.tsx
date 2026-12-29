@@ -1,3 +1,4 @@
+import { gloss } from './CategoryIcon'
 // The editor for custom rules, shared by security profiles and websites. A rule matches when
 // any of its groups matches; a group matches when all of its conditions match.
 import { Fragment, useId, useState } from 'react'
@@ -224,7 +225,7 @@ function TestDialog({ rules, onClose }: { rules: CustomRule[]; onClose: () => vo
 function ActionTile({ action, off }: { action?: string; off?: boolean }) {
   const a = actions[action as CustomRule['action']]
   const Icon = a?.icon ?? ArrowRight
-  return <span aria-hidden className={cls('grid size-10 shrink-0 place-items-center rounded-[11px]', off || !a ? 'bg-raised text-muted' : 'text-white')} style={off || !a ? undefined : { background: `var(--tone-${a.tone})` }}><Icon size={18} /></span>
+  return <span aria-hidden className={cls('grid size-10 shrink-0 place-items-center rounded-[11px]', off || !a ? 'bg-raised text-muted' : 'w-gloss')} style={off || !a ? undefined : gloss(a.tone)}><Icon size={18} /></span>
 }
 
 /** One rule: folded it reads as a sentence, unfolded it is the form. */
@@ -260,7 +261,7 @@ function RuleRow({ r, i, count, matches, open, setOpen, set, move, copy, remove 
             </span>
           ) : null}
           <button type="button" role="switch" aria-checked={r.enabled} aria-label={`${r.name || `Rule ${i + 1}`} on`} title={r.enabled ? 'On' : 'Off'} onClick={() => set({ enabled: !r.enabled })}
-            className={cls('relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50', r.enabled ? 'bg-primary' : 'bg-muted/40')}>
+            className={cls('relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50', r.enabled ? 'bg-(--w-on)' : 'bg-(--w-off)')}>
             <span className={cls('absolute top-[3px] left-[3px] size-4 rounded-full bg-white shadow-sm transition-transform duration-150', r.enabled && 'translate-x-4')} />
           </button>
         </span>

@@ -182,18 +182,18 @@
       <div class="socket"><span>private socket,<br>never on the network</span></div>
       <div class="prog">
         <h3>wabby-console</h3>
-        <p class="where">Port 8090, for you</p>
+        <p class="where">At a name of its own, for you</p>
         <p>The web interface and the API. Holds the database, certificates, backups and statistics.</p>
         <p>Sends the engine a complete, checked configuration. One the engine refuses changes nothing.</p>
       </div>
     </div>
     <ul class="kept">
       <li><b>Runs without root</b>The container drops to your user and keeps no Linux capabilities.</li>
-      <li><b>No secrets to generate</b>Wabby creates its own keys on first start.</li>
+      <li><b>No secrets to generate</b>Wabby creates its own keys on first start. The admin password can come from a Docker secret.</li>
       <li><b>Encrypted backups</b>By hand or on a schedule, copied to S3 storage or your NAS.</li>
+      <li><b>A secure console</b>A name and HTTPS of its own in one window. Open it to everyone, or only to networks you trust.</li>
       <li><b>Accounts with roles</b>Passkeys, two-factor sign-in you can require, single sign-on and an audit log.</li>
       <li><b>API and command line</b>What the console does, <span style="font-family:var(--mono);font-size:.92em">wabby-cli</span> can do.</li>
-      <li><b>Docker secrets</b>The admin name and password can come from files.</li>
     </ul>
   </div>
 </section>
@@ -210,8 +210,8 @@
         <b>Get the files</b>
         <p>The compose file and an example <code>.env</code>.</p>
 <pre><code>mkdir wabby &amp;&amp; cd wabby
-curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/docker-compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/.env.example</code></pre>
+curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.6.0/docker-compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.6.0/.env.example</code></pre>
       </li>
       <li>
         <b>Choose your password</b>
@@ -223,7 +223,7 @@ WABBY_ADMIN_PASSWORD=YOUR_OWN_LONG_PASSWORD</code></pre>
       </li>
       <li>
         <b>Start</b>
-        <p>Then open <code>http://YOUR_SERVER:8090</code> and follow Getting started.</p>
+        <p>Then open <code>http://YOUR_SERVER_IP</code> and sign in. Getting started begins with Secure Wabby, which gives the console a name and HTTPS and closes the IP address. Do this before the internet can reach port 80.</p>
 <pre><code>docker compose up -d</code></pre>
       </li>
     </ol>
@@ -249,7 +249,7 @@ WABBY_ADMIN_PASSWORD=YOUR_OWN_LONG_PASSWORD</code></pre>
   <div class="wrap">
     <div class="plain-head"><h2>Guides</h2><p>For the steps after the first one.</p></div>
     <ul>
-      <li><a href="https://github.com/Fahed-Alhammadi/Wabby/blob/main/docs/guides/install.md">Installing Wabby</a>The two files, a private console, Docker secrets.</li>
+      <li><a href="https://github.com/Fahed-Alhammadi/Wabby/blob/main/docs/guides/install.md">Installing Wabby</a>The two files, an address for the console, Docker secrets.</li>
       <li><a href="https://github.com/Fahed-Alhammadi/Wabby/blob/main/docs/guides/using-wabby.md">Everyday use</a>Websites, certificates, the command line, a lost password.</li>
       <li><a href="https://github.com/Fahed-Alhammadi/Wabby/blob/main/docs/guides/apps.md">Your apps</a>Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich, Gitea, Grafana.</li>
       <li><a href="https://github.com/Fahed-Alhammadi/Wabby/blob/main/docs/guides/sign-in-page.md">One sign-in</a>People, groups and phone apps.</li>

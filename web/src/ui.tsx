@@ -1,6 +1,6 @@
 import { CategoryIcon } from './CategoryIcon'
 import type { Tone as IconTone } from './CategoryIcon'
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, ReactNode, TextareaHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -336,34 +336,44 @@ export function Trend({ now, before, invert }: { now: number; before: number; in
 
 const inputClass = 'w-input px-3'
 
-const ErrCtx = createContext<{ errors: FieldError[]; prefix: string }>({ errors: [], prefix: '' })
+// shown has the errors that stand at a field, so SaveError needs no words for that field.
+const ErrCtx = createContext<{ errors: FieldError[]; prefix: string; shown: FieldError[]; show: (e: FieldError) => () => void }>({ errors: [], prefix: '', shown: [], show: () => () => {} })
 
 /** Makes the server's field errors available to the fields inside. */
 export function FormErrors({ error, prefix = '', children }: { error: unknown; prefix?: string; children: ReactNode }) {
   const errors = error instanceof ApiError ? error.fields : []
-  const value = useMemo(() => ({ errors, prefix }), [errors, prefix])
+  const [shown, setShown] = useState<FieldError[]>([])
+  const show = useCallback((e: FieldError) => {
+    setShown((l) => [...l, e])
+    return () => setShown((l) => l.filter((_, i) => i !== l.indexOf(e)))
+  }, [])
+  const value = useMemo(() => ({ errors, prefix, shown, show }), [errors, prefix, shown, show])
   return <ErrCtx.Provider value={value}>{children}</ErrCtx.Provider>
 }
 
 export function useFieldError(name?: string): string | undefined {
-  const { errors, prefix } = useContext(ErrCtx)
-  if (!name) return undefined
+  const { errors, prefix, show } = useContext(ErrCtx)
   const full = prefix + name
-  return errors.find((e) => e.field === full || e.field === name || e.field.startsWith(full + '.') || e.field.startsWith(full + '['))?.message
+  const own = name ? errors.find((e) => e.field === full || e.field === name || e.field.startsWith(full + '.') || e.field.startsWith(full + '[')) : undefined
+  useLayoutEffect(() => (own ? show(own) : undefined), [own, show])
+  return own?.message
 }
+
+/** "networks[1]" as people read it: "networks 2". The server's own names for objects stay as they are. */
+const fieldWords = (field: string) => (/[\s"]/.test(field) ? field : field.replace(/\[(\d+)\]/g, (_, n) => ` ${Number(n) + 1} `).replace(/\./g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().toLowerCase())
 
 /** Error summary for a failed save: the message and any field that has no visible input. */
 export function SaveError({ error }: { error: unknown }) {
+  const { shown } = useContext(ErrCtx)
   if (!error) return null
   const e = error as ApiError
+  const rest = e.fields?.filter((f) => f.message !== e.message)
   return (
     <Notice tone="bad" title={e.message ?? 'This could not be saved'}>
-      {e.fields?.length ? (
+      {rest?.length ? (
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
-          {e.fields.slice(0, 8).map((f, i) => (
-            <li key={i}>
-              <span className="font-mono text-[12px]">{f.field}</span>: {f.message}
-            </li>
+          {rest.slice(0, 8).map((f, i) => (
+            <li key={i}>{shown.includes(f) ? null : fieldWords(f.field) + ': '}{f.message}</li>
           ))}
         </ul>
       ) : null}
@@ -656,6 +666,19 @@ export function Dialog({ open, onClose, title, description, icon, tone, children
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
     if (!open) setAsking(false)
+  }, [open])
+  // The browser gives the focus back only when a window is closed before it is taken out of the page.
+  useLayoutEffect(() => {
+    const d = ref.current
+    const before = document.activeElement
+    if (!open || !d) return
+    return () => {
+      if (d.open) {
+        d.addEventListener('close', (e) => e.stopImmediatePropagation(), { capture: true }) // onClose was called already
+        d.close()
+      }
+      if (before instanceof HTMLElement && before.isConnected && (document.activeElement === document.body || !document.activeElement)) before.focus()
+    }
   }, [open])
   useEffect(() => {
     if (!open) return

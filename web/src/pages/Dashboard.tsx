@@ -11,7 +11,7 @@ import type { Hue } from '../charts'
 import { useAuth, useConfigStatus, useEngine, useList } from '../data'
 import { ago, countryName, duration, eventTypeLabel, fmtBytes, fmtCompact, fmtDate, fmtMs, fmtNum, fmtPct, utc } from '../lib'
 import { cls } from '../lib'
-import { isConsoleSite } from '../secure'
+import { isConsoleSite, onlyConsole } from '../secure'
 import { Badge, Card, DataTable, DefList, EmptyState, Flag, LinkButton, Load, PageHeader, Trend } from '../ui'
 import { Status } from '../status'
 import { EventTile } from './SecurityEvents'
@@ -114,7 +114,7 @@ export default function Dashboard() {
   const lastHours = (key: string) => overview.data?.series.map((p) => Number(p[key]) || 0)
   const account = useQuery({ queryKey: ['certificates', 'account'], queryFn: () => get<{ ready: boolean }>('/certificates/account') })
   const needsAccount = !!account.data && !account.data.ready && (sites.data ?? []).some((s) => s.data.enabled && s.data.tls.enabled && s.data.certMode === 'auto')
-  const unprotected = (sites.data ?? []).filter((s) => s.data.enabled && !s.data.profileId)
+  const unprotected = (sites.data ?? []).filter((s) => s.data.enabled && !s.data.profileId && !onlyConsole(s))
   const failedCerts = certs.data?.filter((c) => certTone(c) === 'bad') ?? []
   const expiring = certs.data?.filter((c) => certTone(c) === 'warn') ?? []
   const todo: Todo[] = [

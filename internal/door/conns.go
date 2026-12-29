@@ -1,7 +1,9 @@
 package door
 
 import (
+	"context"
 	"net"
+	"net/http"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -69,12 +71,43 @@ func (l *fairListener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	return l.keep(nc), nil
+}
+
+func (l *fairListener) keep(nc net.Conn) *fairConn {
 	peer, _ := netip.ParseAddrPort(nc.RemoteAddr().String())
 	c := &fairConn{Conn: nc, l: l, who: crowdsOf(peer.Addr()), opened: time.Now()}
 	if extra := l.add(c); extra != nil {
 		extra.Close()
 	}
-	return c, nil
+	return c
+}
+
+// Spare is room for connections beyond a limit, shared out like the rescue does it.
+type Spare struct{ l *fairListener }
+
+func NewSpare(max int) *Spare { return &Spare{newFairListener(nil, max)} }
+
+// Keep takes a connection in, which may end another one. The caller goes on with what it returns.
+func (s *Spare) Keep(c net.Conn) net.Conn { return s.l.keep(c) }
+
+// Len is how many there are.
+func (s *Spare) Len() int {
+	s.l.mu.Lock()
+	defer s.l.mu.Unlock()
+	return len(s.l.conns)
+}
+
+// WithConn lets the requests of a connection count for it (Asked, Proxy).
+func WithConn(ctx context.Context, c net.Conn) context.Context {
+	return context.WithValue(ctx, connKey{}, c)
+}
+
+// Asked notes that the connection of a request is used for the console.
+func Asked(r *http.Request) {
+	if c, ok := r.Context().Value(connKey{}).(*fairConn); ok {
+		c.asked.Store(true)
+	}
 }
 
 // add counts a new connection and returns the one that has to go for it, if any.

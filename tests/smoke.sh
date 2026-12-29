@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Container smoke test. Starts the image with the project's own docker-compose.yaml (hardened
 # flags, PUID/PGID, only the required .env) on spare local ports, then checks what a new user relies on.
+# The console is used on port 80, and at its own name once that has closed the IP address. Only the
+# last steps turn the optional line for port 8090 on.
 #
 #   tests/smoke.sh [image]      default: wabby:local
 #
@@ -13,13 +15,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 PROJECT=wabby-smoke
 HTTP=18180 HTTPS=18543 CONSOLE=18190 CONSOLE2=18191 OLDHTTP=18181 OLDHTTPS=18544
-BASE="http://127.0.0.1:$CONSOLE"
+BASE="http://127.0.0.1:$HTTP" # where the console is opened
+NAMES=(--resolve "console.localhost:$HTTPS:127.0.0.1") # lets curl find the console's own name
 PASSWORD="smoke-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 
 compose() { docker compose -p "$PROJECT" -f "$WORK/docker-compose.yaml" "$@"; }
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then compose logs --tail 40 || true; fi
+    docker rm -fv "$NAME-proxy" >/dev/null 2>&1 || true
     compose down -v >/dev/null 2>&1 || true
     docker rm -fv "$NAME-secret" >/dev/null 2>&1 || true
     docker volume rm "$NAME-secret" >/dev/null 2>&1 || true
@@ -40,11 +44,10 @@ sed -e "s#ghcr.io/fahed-alhammadi/wabby:latest#$IMAGE#" \
     -e "s#\"80:80\"#\"127.0.0.1:$HTTP:80\"#" \
     -e "s#\"443:443\"#\"127.0.0.1:$HTTPS:443\"#" \
     -e "s#\"443:443/udp\"#\"127.0.0.1:$HTTPS:443/udp\"#" \
-    -e "s#\"8090:8090\"#\"127.0.0.1:$CONSOLE:8090\"#" \
     "$ROOT/docker-compose.yaml" > "$WORK/docker-compose.yaml"
 grep -q "image: $IMAGE\$" "$WORK/docker-compose.yaml" || fail "the image line in docker-compose.yaml was not found"
 grep -q "container_name: $NAME\$" "$WORK/docker-compose.yaml" || fail "the container_name line was not found"
-if grep -Eq '"(80|443|8090):' "$WORK/docker-compose.yaml"; then fail "a port line in docker-compose.yaml was not replaced"; fi
+if grep -Eq '^ *- "(80|443|8090):' "$WORK/docker-compose.yaml"; then fail "a port line in docker-compose.yaml was not replaced"; fi
 # Runs a command in the container as PUID:PGID, the way Wabby's own commands run.
 inside() { docker exec "$NAME" wabby-entrypoint "$@"; }
 # The process id of one of Wabby's two programs: the child of process 1 with that name. A plain
@@ -87,9 +90,10 @@ for pid in 1 "$engine_pid" "$console_pid" exec; do
     if grep -q '^WABBY_ADMIN_' <<<"$penv"; then fail "the environment of process $pid holds the administrator's credentials"; fi
 done
 
-step "Sign in over plain HTTP"
+step "Sign in over plain HTTP at the IP address, on port 80 alone"
+if grep -q '^8090' <<<"$(docker port "$NAME")"; then fail "port 8090 is published"; fi
 api() { # api <method> <path> [json]
-    curl -fsS -b "$WORK/jar" -X "$1" -H 'Content-Type: application/json' -H "Origin: $BASE" \
+    curl -fsSk "${NAMES[@]}" -b "$WORK/jar" -X "$1" -H 'Content-Type: application/json' -H "Origin: $BASE" \
         -H "X-CSRF-Token: ${CSRF:-}" ${3:+-d "$3"} "$BASE/api/v1$2"
 }
 login="$(curl -fsS -c "$WORK/jar" -D "$WORK/headers" -H 'Content-Type: application/json' -H "Origin: $BASE" \
@@ -99,7 +103,7 @@ CSRF="$(printf '%s' "$login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 if grep -Eqi '^set-cookie:.*; *secure' "$WORK/headers"; then fail "the cookie is marked Secure over HTTP"; fi
 api GET /auth/me >/dev/null
 
-step "A new installation is set up at the IP address, on port 80 alone"
+step "Port 80 leads to the console only at the IP address, and believes no forged header"
 # The status of a path on port 80 for a Host header; the answer is kept in $WORK/port80.
 port80() { curl -s -m 5 -o "$WORK/port80" -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$HTTP${2:-/api/healthz}" || true; }
 answers() { [ "$(port80 "$1")" = "$2" ]; }
@@ -228,7 +232,7 @@ site="$(sed -n 's/^{"kind":"[^"]*","id":"\([^"]*\)".*/\1/p' "$WORK/site")"
 [ -n "$site" ] || fail "the website for the console was not created"
 api POST /config/publish '{}' >/dev/null
 named_in() {
-    curl -fsSk -m 5 -o /dev/null --resolve "console.localhost:$HTTPS:127.0.0.1" -H 'Content-Type: application/json' -H "Origin: https://console.localhost:$HTTPS" \
+    curl -fsSk -m 5 -o "$WORK/named" -c "$WORK/jar" "${NAMES[@]}" -H 'Content-Type: application/json' -H "Origin: https://console.localhost:$HTTPS" \
         -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "https://console.localhost:$HTTPS/api/v1/auth/login"
 }
 address_test() { api POST /console-access/test '{"name":"console.localhost"}' >"$WORK/address" && grep -q '"works":true' "$WORK/address"; }
@@ -236,6 +240,10 @@ wait_for 30 address_test
 answers 127.0.0.1 200 || fail "the IP address closed before anybody signed in at the name"
 wait_for 30 named_in
 wait_for 10 answers 127.0.0.1 404
+BASE="https://console.localhost:$HTTPS" # the only way in from here on
+CSRF="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' "$WORK/named")"
+api GET /auth/me >/dev/null || fail "the session at the console's own name does not work"
+if curl -fsS -m 5 -o /dev/null -b "$WORK/jar80" "http://127.0.0.1:$HTTP/api/v1/auth/me" 2>/dev/null; then fail "the old session still works at the closed IP address"; fi
 if grep -qi console "$WORK/port80"; then fail "the closed IP address tells of the console: $(cat "$WORK/port80")"; fi
 to="$(curl -s -m 5 -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: console.localhost' "http://127.0.0.1:$HTTP/login")"
 [ "$to" = "308 https://console.localhost/login" ] || fail "http at the console's name does not lead to https: $to"
@@ -258,13 +266,30 @@ grep -q 'console.localhost' <<<"$(api GET /config/warnings)" || fail "no warning
 api POST /config/publish '{}' >/dev/null
 wait_for 10 answers 127.0.0.1 200 # nobody is locked out
 
+step "The optional line for port 8090 in docker-compose.yaml"
+sed -i.bak "s|^\( *\)# - \"8090:8090\"|\1- \"127.0.0.1:$CONSOLE:8090\"|" "$WORK/docker-compose.yaml"
+grep -q "^ *- \"127.0.0.1:$CONSOLE:8090\"" "$WORK/docker-compose.yaml" || fail "the line for port 8090 was not found"
+compose up -d
+wait_for 60 healthy "$NAME"
+BASE="http://127.0.0.1:$CONSOLE"
+sign_in() {
+    CSRF="$(curl -fsS -m 5 -c "$WORK/jar" -H 'Content-Type: application/json' -H "Origin: $BASE" \
+        -d "{\"username\":\"admin\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
+    [ -n "$CSRF" ]
+}
+sign_in || fail "sign-in on port 8090 failed"
+api GET /auth/me >/dev/null || fail "the console does not work on port 8090"
+
 step "Only trusted networks can open the console"
 # Docker shows the gateway of its network instead of this script's address, so nothing can be saved from here.
 said="$(curl -s -m 5 -b "$WORK/jar" -X PUT -H 'Content-Type: application/json' -H "Origin: $BASE" -H "X-CSRF-Token: $CSRF" \
     -d '{"networks":["0.0.0.0/1","128.0.0.0/1"]}' "$BASE/api/v1/console-access")"
 grep -q 'gateway' <<<"$said" || fail "a list of networks was not refused although the address is hidden: $said"
 subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "${PROJECT}_default")"
-inside sh -c "echo '{\"mode\":\"setup\",\"networks\":[\"$subnet\"],\"proxies\":[{\"ranges\":[\"$subnet\"]}]}' > /data/console/access.json"
+# Another container is the proxy, entered by its own address.
+docker run -d --name "$NAME-proxy" --network "${PROJECT}_default" --entrypoint sleep "$IMAGE" 3600 >/dev/null
+proxy="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME-proxy")"
+inside sh -c "echo '{\"mode\":\"setup\",\"networks\":[\"$subnet\"],\"proxies\":[{\"ranges\":[\"$proxy/32\"]}]}' > /data/console/access.json"
 docker restart "$NAME" >/dev/null
 wait_for 60 healthy "$NAME" # the health check is not subject to the list
 wait_for 20 answers 127.0.0.1 200
@@ -274,16 +299,17 @@ for path in / /api/v1/system/state; do
     [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$BASE$path")" = 403 ] || fail "$path on the console's own port is open to the gateway"
 done
 address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")"
-# The gateway is in the range of the trusted proxies too, but it may not say that the visitor is somebody of the list.
+# The gateway is no trusted proxy, so it may not say that the visitor is somebody of the list.
 said="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: ${address%.*}.200" "http://127.0.0.1:$HTTP/api/v1/system/state")"
 [ "$said" = 403 ] || fail "somebody behind the gateway wrote an address into a header and got $said"
-# Another container has an address of its own in that network. It counts as a trusted proxy, so on port 80 it must say who the visitor is.
-other() { docker run --rm --network "${PROJECT}_default" --entrypoint wget "$IMAGE" -q -T 5 -O - "$@" 2>/dev/null || true; }
+# The other container may say who the visitor is, so on port 80 it must.
+other() { docker exec "$NAME-proxy" wget -q -T 5 -O - "$@" 2>/dev/null || true; }
 grep -q '"version"' <<<"$(other "http://$address:8090/api/v1/system/state")" || fail "a trusted network cannot open the console on its own port"
 grep -q '"version"' <<<"$(other --header "X-Forwarded-For: ${address%.*}.200" "http://$address/api/v1/system/state")" || fail "a visitor in a trusted network cannot open the console through a proxy"
 for hdr in "X-Forwarded-For: 203.0.113.9" "X-Forwarded-For: $(printf '<%.0s' {1..1500}), 203.0.113.9" "X-Other: x"; do
     ! grep -q '"version"' <<<"$(other --header "$hdr" "http://$address/api/v1/system/state")" || fail "somebody whom the proxy does not place in a trusted network got in: $hdr"
 done
+docker rm -fv "$NAME-proxy" >/dev/null
 docker exec "$NAME" wabby console open >/dev/null
 wait_for 10 signed_in
 api PUT /console-access '{"networks":[]}' >/dev/null

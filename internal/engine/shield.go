@@ -107,7 +107,7 @@ func (e *Engine) buildShield(snap *config.Snapshot) (*shieldRT, error) {
 	page := newSignInRT(snap.Global.SignIn)
 	for i := range snap.AccessPolicies {
 		ac := &snap.AccessPolicies[i]
-		s.access[ac.ID] = newAccessRT(ac, e)
+		s.access[ac.ID] = newAccessRT(ac, e, snap.Global.ConsoleID)
 		s.access[ac.ID].page = page
 	}
 	return s, nil

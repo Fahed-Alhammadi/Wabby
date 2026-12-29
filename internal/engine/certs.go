@@ -87,13 +87,19 @@ func (s *certStore) lookup(name string) *certEntry {
 	if i := strings.IndexByte(name, '.'); i > 0 {
 		wildcard = idx.wildcard[name[i+1:]]
 	}
-	yields := func(e *certEntry) bool { return slices.Contains(e.yieldsAt, name) }
+	yields := func(e *certEntry) bool { return coveredBy(e.yieldsAt, name) }
 	if slices.ContainsFunc(exact, yields) || slices.ContainsFunc(wildcard, yields) {
 		if e := lookupIn(slices.DeleteFunc(slices.Clone(exact), yields), slices.DeleteFunc(slices.Clone(wildcard), yields), now); e != nil && certValid(e, now) {
 			return e
 		}
 	}
 	return lookupIn(exact, wildcard, now)
+}
+
+// coveredBy says whether a list has the name, itself or with a wildcard.
+func coveredBy(list []string, name string) bool {
+	_, parent, _ := strings.Cut(name, ".")
+	return slices.Contains(list, name) || slices.Contains(list, "*."+parent)
 }
 
 func lookupIn(exact, wildcard []*certEntry, now time.Time) *certEntry {

@@ -11,7 +11,9 @@ Wabby is made by one person. A question with the right details gets a good answe
 | 502 or 503 | The app behind it does not answer. Look at **Upstreams**. |
 | 403 on something you did yourself | **Security events** names the rule. You can exclude a false alarm right there. |
 | The certificate does not come | **Certificates** shows the last error of the certificate authority. |
-| You are locked out of the console | [Set a new password](docs/guides/using-wabby.md) on the server. |
+| The console does not open any more | `docker exec wabby wabby console open` on the server, then [the way back in](docs/guides/install.md#the-way-back-in). |
+| You forgot the password of the console | [Set a new one](docs/guides/using-wabby.md) on the server. |
+| Every website answers 503 | [When the engine cannot start](docs/guides/install.md#when-the-engine-cannot-start) |
 | An app behaves oddly behind Wabby | [App guides](docs/guides/apps.md) |
 
 The [documentation](docs/README.md) has the rest, and `docker logs wabby` often says it in one line.

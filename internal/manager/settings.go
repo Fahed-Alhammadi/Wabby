@@ -456,6 +456,9 @@ func (m *Manager) settingsRoutes() {
 		if in.PHPUploadSpaceMB < 1024 || in.PHPUploadSpaceMB > 1<<20 {
 			return errInvalid([]fieldError{{"phpUploadSpaceMB", "Choose between 1024 and 1048576 MB."}}, "Check the space for uploads to PHP websites.")
 		}
+		if fe := fewConnections(in.MaxConnections, old.MaxConnections); fe != nil {
+			return errInvalid(fe, "Check the most connections at once.")
+		}
 		if in.PHPUploadSpaceMB == defaultPHPUploadSpaceMB {
 			in.PHPUploadSpaceMB = 0
 		}
@@ -598,4 +601,16 @@ func cleanProxyGroups(e *EngineSettings, exists func(string) bool) []fieldError 
 		}
 	}
 	return fe
+}
+
+// leastConnections is the lowest limit of all connections. One browser opens several, so with a handful
+// anybody could keep everybody else out.
+const leastConnections = 100
+
+// fewConnections refuses a limit below that. One that was there before may stay.
+func fewConnections(n, old int) []fieldError {
+	if n <= 0 || n >= leastConnections || n == old {
+		return nil
+	}
+	return []fieldError{fe("maxConnections", "Use at least %d, or 0 for no limit.", leastConnections)}
 }

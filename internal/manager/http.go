@@ -220,8 +220,8 @@ func (m *Manager) authorize(c *ctx, method, path, need string) *apiError {
 			return &apiError{Status: 401, Code: "unauthorized", Message: "The API token is not valid."}
 		}
 		c.token, c.user = tok, user
-	} else if ck, err := r.Cookie(sessionCookie); err == nil {
-		if s, u := m.sessionUser(r.Context(), ck.Value, m.isHTTPS(r)); s != nil {
+	} else if ck, err := r.Cookie(m.sessionCookie()); err == nil {
+		if s, u := m.sessionUser(r.Context(), ck.Value, cookieHost(r), m.isHTTPS(r)); s != nil {
 			c.sess, c.user = s, u
 		}
 	}
@@ -343,12 +343,15 @@ func (m *Manager) handler() http.Handler {
 		if m.isHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
+		if m.wasAsked(w, r) {
+			return
+		}
 		if m.answersTest(w, r) { // it comes from this machine, which a list of networks keeps out
 			return
 		}
 		// First of all, for every way in: the name, the IP address, the console's own port and the
 		// rescue. The sign-in page for visitors has a handler of its own.
-		if why := m.keptOut(m.consoleIP(r)); why != "" && !m.openToEveryone(r) {
+		if why := m.refuses(r); why != "" && !m.openToEveryone(r) {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeAPIError(w, &apiError{Status: 403, Code: "network", Message: why})
 				return

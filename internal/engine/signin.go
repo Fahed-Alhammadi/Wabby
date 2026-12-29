@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 	"github.com/fahed-alhammadi/wabby/internal/signin"
 )
 
@@ -185,24 +187,38 @@ func cookieValue(r *http.Request, name string) string {
 }
 
 // dropSignInCookies takes the cookies of the sign-in out of a request, so an app never sees them.
-func dropSignInCookies(r *http.Request) {
-	lines := r.Header["Cookie"]
-	if !strings.Contains(strings.Join(lines, ";"), signInCookies) {
-		return
+func dropSignInCookies(r *http.Request) { dropCookies(r.Header, signInCookies) }
+
+// dropConsoleCookies takes the cookies of the console out of a request that is not for it. A browser
+// goes on to send them to a name that led to the console before, and whoever has the session is signed in.
+// Those of another Wabby stay, which may be the app.
+func dropConsoleCookies(h http.Header, instance string) {
+	dropCookies(h, door.ConsoleCookies(instance)...)
+}
+
+// dropCookies takes out every cookie that begins like one of these.
+func dropCookies(h http.Header, starts ...string) {
+	drops := func(s string) bool {
+		return slices.ContainsFunc(starts, func(start string) bool { return strings.HasPrefix(s, start) })
 	}
 	var keep []string
-	for _, line := range lines {
+	found := false
+	for _, line := range h["Cookie"] {
 		for _, part := range strings.Split(line, ";") {
-			if part = strings.TrimSpace(part); part != "" && !strings.HasPrefix(part, signInCookies) {
+			if part = strings.TrimSpace(part); drops(part) {
+				found = true
+			} else if part != "" {
 				keep = append(keep, part)
 			}
 		}
 	}
-	if len(keep) == 0 {
-		r.Header.Del("Cookie")
-		return
+	switch {
+	case !found:
+	case len(keep) == 0:
+		h.Del("Cookie")
+	default:
+		h.Set("Cookie", strings.Join(keep, "; "))
 	}
-	r.Header.Set("Cookie", strings.Join(keep, "; "))
 }
 
 // isNavigation says whether a browser asks for a page to show in its window. Only then does a

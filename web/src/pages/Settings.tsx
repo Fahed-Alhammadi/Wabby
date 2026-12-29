@@ -15,14 +15,14 @@ import { Avatar, displayName } from '../avatar'
 import { invalidateConfig, useAuth, useConsoleAccess } from '../data'
 import { ago, clone, cls, fmtBytes, fmtDate, fmtNum, roleRank } from '../lib'
 import {
-  Bar, Button, Card, Choice, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, FormErrors, FormSection, Hint, IconButton, LinkButton, ListField, Load, Notice, NumberField, PageHeader,
+  Bar, Button, Card, Choice, SearchBox, Code, ConfirmDialog, CopyButton, DataTable, Dialog, EmptyState, ErrorState, FormErrors, FormSection, Hint, IconButton, LinkButton, ListField, Load, Notice, NumberField, PageHeader,
   SaveBar, SaveError, SecretField, SectionNav, SelectField, Tabs, TextField, Toggle, useFieldError, useToast, errText, Field,
 } from '../ui'
 import { Status } from '../status'
 import { roleLabel } from './Users'
 import { BackupDestination } from './BackupDestination'
 import { AddressRows, SecureDialog } from '../consoleAddress'
-import { useConsoleAddress } from '../secure'
+import { openCommand, repairCommands, useConsoleAddress } from '../secure'
 import type { ConsoleAccess, SiteDefaults } from '../api'
 import { DefaultTLSFields, ErrorPageFields } from '../parts'
 import type { IPList, IPListPreset } from '../api'
@@ -56,7 +56,7 @@ function useNow(): Partial<Record<PageId, string>> {
   const e = useQuery({ queryKey: ['config', 'engine-settings'], queryFn: () => get<{ settings: any }>('/settings/engine') }).data?.settings
   const access = useConsoleAccess().data
   const out: Partial<Record<PageId, string>> = {}
-  if (access) out.address = access.networks.length ? 'Trusted networks only' : 'Open to everyone'
+  if (access) out.address = access.shut ? 'Closed to everyone' : access.damaged ? 'Cannot be read' : access.networks.length ? 'Trusted networks only' : 'Open to everyone'
   if (s) {
     const a = s.alerts
     const on = [a.upstreamDown, a.engineOffline, a.errorRatePct, a.certExpiryDays, a.diskFreePct, a.securitySpike, a.failedSignIns, a.newSignIn, a.configPublished].filter(Boolean).length
@@ -295,10 +295,12 @@ function networkOf(address: string): { range: string; whole: boolean } {
   return { range: address, whole: false }
 }
 
+const CommandLine = ({ text }: { text: string }) => <span className="mt-2 flex flex-wrap items-center gap-2"><Code>{text}</Code><CopyButton text={text} /></span>
+
 function Address() {
   const qc = useQueryClient()
   const toast = useToast()
-  const { user } = useAuth()
+  const { user, isAdmin, role } = useAuth()
   const q = useConsoleAccess()
   const address = useConsoleAddress()
   const [open, setOpen] = useState(false)
@@ -323,12 +325,17 @@ function Address() {
       toast('Saved. It applies at once.')
     },
   })
+  if (!isAdmin) return <SettingsFrame page="address"><ErrorState error={new ApiError(403, 'forbidden', `Your role (${role}) does not allow this. It needs the admin role.`)} /></SettingsFrame>
   const change = (p: Partial<Who>) => (setMissing(false), setV((o) => (o ? { ...o, ...p } : o)))
   return (
     <SettingsFrame page="address" description="The name and HTTPS that Wabby uses for itself, and who can open it.">
       <Load q={q}>
         {(a) => {
-          if (a.damaged) return <Notice tone="bad" title="Wabby cannot read who may open this console">{a.shut ? 'Only trusted networks could, so now nobody can, except while the command “wabby console open” holds.' : 'So it stays closed at the IP address of this server on port 80. The other ways in work as before.'} Delete the file access.json in the data folder of the console and start Wabby again. Then set this page up again.</Notice>
+          if (a.damaged) return <Notice tone="bad" title="Wabby cannot read who may open this console">{a.shut ? 'Only trusted networks could, so now nobody can, except while the command “wabby console open” holds.' : 'So it stays closed at the IP address of this server on port 80. The other ways in work as before.'} Delete the file access.json on the server and start Wabby again. Then set this page up again.
+            {repairCommands.map((c) => <CommandLine key={c} text={c} />)}
+            <p className="mt-2">This one opens the console for 30 minutes at the IP address of the server:</p>
+            <CommandLine text={openCommand} />
+          </Notice>
           if (!v) return null
           const old = whoOf(a)
           const nets = v.who === 'nets' ? v.networks : []
@@ -337,19 +344,19 @@ function Address() {
           if (v.keepOpen !== a.keepOpen) body.keepOpen = v.keepOpen
           if (v.requireTwoFactor !== a.requireTwoFactor) body.requireTwoFactor = v.requireTwoFactor
           const mine = networkOf(a.yourAddress)
-          const closes = a.windowUntil && !a.open ? `Open until ${new Date(a.windowUntil).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, because somebody used the command “wabby console open” on the server.` : a.keepOpen ? 'Open, because the switch below says so.' : a.mode === 'setup' ? 'Open now. It closes when an administrator signs in at the secure address.' : a.mode === 'closed' ? `Closed since an administrator signed in at ${a.confirmedHost}.` : 'This installation opens the console on its own port, not at the IP address on port 80.'
+          const closes = a.windowUntil && !a.open ? `Open until ${new Date(a.windowUntil).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, because somebody used the command “wabby console open” on the server.` : a.keepOpen ? 'Open, because the switch below says so.' : a.mode === 'setup' ? 'Open now. It closes when an administrator signs in at the secure address.' : a.mode === 'closed' ? `Closed since an administrator signed in at ${a.confirmedHost}.` : 'Closed. This installation opens the console at its own name, or on port 8090 if the compose file has the line for it.'
           return (
             <FormErrors error={save.error}>
               <FormSection title="Secure address" icon={Lock} tone="green" description="How the console is reached now." actions={<Button variant={address.site ? 'secondary' : 'primary'} onClick={() => setOpen(true)}>{address.site ? 'Show' : 'Set up'}</Button>}>
                 <ul className="w-rows !p-0 [&>li]:!px-6"><AddressRows settings /></ul>
-                {user.hasPassword ? null : <Notice tone="warn" title="Your account cannot sign in at the IP address">It has no password, and single sign-on and passkeys work only at a name. Someone with access to the server can set one with the command “wabby-console reset-password”.</Notice>}
+                {user.hasPassword ? null : <Notice tone="warn" title="Your account cannot sign in at the IP address">It has no password. Passkeys work only at a name, and so does single sign-on, usually. Someone with access to the server can set one with the command “wabby-console reset-password”.</Notice>}
               </FormSection>
               <FormSection title="Who can open the console" icon={Users} tone="purple" description="Your websites stay open to everyone. This is only about the console.">
                 <Choice label="Who can open the console" value={v.who} onChange={(who: Who['who']) => change({ who })} options={[
                   { value: 'nets', icon: Network, title: 'Only trusted networks', text: 'Your home network or VPN. Everyone else is refused.', disabled: !!a.addressProblem && !a.networks.length },
                   { value: 'all', icon: Globe, title: 'Everyone', text: 'Anyone who can reach this server sees the sign-in page.' },
                 ]} />
-                {a.addressProblem ? <Notice tone="warn" title="Trusted networks cannot be set from here">{a.addressProblem}</Notice> : null}
+                {a.addressProblem ? <Notice tone="warn" title={a.networks.length ? 'Look at who can open the console' : 'Trusted networks cannot be set from here'}>{a.addressProblem}</Notice> : null}
                 {a.proxiesChanged ? (
                   <Notice tone="warn" title="The trusted proxies changed" actions={<Button small busy={save.isPending} onClick={() => save.mutate({ approveProxies: a.proxiesId })}>Approve them</Button>}>
                     <span className="[overflow-wrap:anywhere]">Who can open the console still goes by the proxies from before. Approve the new ones only if each of them is yours, because a proxy says where a visitor is. Now: {a.proxies || 'none'}.</span>
@@ -361,8 +368,9 @@ function Address() {
                 {v.who === 'nets' ? (
                   <div className="!border-t-0 !pt-0">
                     <Button small icon={Plus} disabled={!!a.addressProblem || v.networks.includes(mine.range)} onClick={() => change({ networks: [...v.networks, mine.range] })}>{mine.whole ? 'Add my network' : 'Add my address'}</Button>
-                    <p className="w-hint mt-2.5">{a.yourAddress === 'unknown' ? null : `Wabby sees you at ${a.yourAddress}. `}It checks only this address, so if your devices use both IPv4 and IPv6, or a VPN, add those networks too. The list also holds for API tokens. It is not part of a backup.</p>
+                    <p className="w-hint mt-2.5">{a.yourAddress === 'unknown' ? null : `Wabby sees you at ${a.yourAddress}. This must be the address of your own device or network. If it belongs to a proxy, everybody who comes through that proxy gets in, and Wabby cannot notice every proxy by itself. `}It checks only this address, so if your devices use both IPv4 and IPv6, or a VPN, add those networks too. The list also holds for API tokens. It is not part of a backup.</p>
                     {a.proxies && !a.networks.length ? <p className="w-hint mt-2.5 [overflow-wrap:anywhere]">These trusted proxies may say where a visitor is, so each of them must be yours: {a.proxies}. Later changes to them need your approval here.</p> : null}
+                    {a.proxies ? <p className="w-hint mt-2.5">{a.throughProxy ? `This page came through ${a.throughProxy}, so Wabby sees that it passes addresses on. If there are more proxies, open this page once through each of them.` : 'This page did not come through any of them, so Wabby cannot see whether they pass addresses on. Open this page once through each of them.'} Each one must overwrite the header with the address of the visitor. One that lets a header of the visitor pass lets everybody in.</p> : null}
                   </div>
                 ) : null}
                 <Toggle label="Require a passkey or two-factor code" checked={v.requireTwoFactor === 'everyone'} onChange={(on) => change({ requireTwoFactor: on ? 'everyone' : old.requireTwoFactor === 'everyone' ? 'off' : old.requireTwoFactor })}
@@ -674,7 +682,7 @@ function Engine() {
                     <NumberRow icon={FileText} tone="amber" label="Largest request headers" name="maxHeaderKB" suffix="KB" min={4} max={1024} value={s.maxHeaderKB} onChange={(v) => set({ maxHeaderKB: v })} />
                     <NumberRow icon={Timer} label="Time to send the request headers" name="readHeaderTimeoutSec" suffix="s" min={1} max={300} hint="Cuts off clients that open a connection and stall." value={s.readHeaderTimeoutSec} onChange={(v) => set({ readHeaderTimeoutSec: v })} />
                     <NumberRow icon={Clock} tone="amber" label="Close idle connections after" name="idleTimeoutSec" suffix="s" min={1} max={3600} value={s.idleTimeoutSec} onChange={(v) => set({ idleTimeoutSec: v })} />
-                    <NumberRow icon={Plug} tone="amber" label="Most connections at once" name="maxConnections" min={0} zero="No limit" hint="0 means no limit." value={s.maxConnections} onChange={(v) => set({ maxConnections: v })} />
+                    <NumberRow icon={Plug} tone="amber" label="Most connections at once" name="maxConnections" min={0} zero="No limit" hint="At least 100, or 0 for no limit." value={s.maxConnections} onChange={(v) => set({ maxConnections: v })} />
                   </FormSection>
                 </>
               ) : null}

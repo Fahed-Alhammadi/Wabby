@@ -557,7 +557,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 		ids := map[string]bool{}
 		for i := range p.Upstreams {
 			u := &p.Upstreams[i]
-			u.URL = strings.TrimSpace(u.URL)
+			u.URL = tidyServer(strings.TrimSpace(u.URL))
 			if u.ID == "" || ids[u.ID] {
 				u.ID = newID()[:10]
 			}
@@ -660,7 +660,9 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			r.SkipFirewall = false
 		}
 		if r.SiteID != "" {
-			if _, err := m.getResource(ctx, m.db, kindSite, r.SiteID); err != nil {
+			// The rule of a deleted website can be changed for as long as the website runs.
+			was, _ := oldDoc["siteId"].(string)
+			if _, err := m.getResource(ctx, m.db, kindSite, r.SiteID); err != nil && was != r.SiteID {
 				f = append(f, fe("siteId", "This site does not exist."))
 			}
 		}
@@ -687,11 +689,7 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 			json.Unmarshal(old.Data, &prev)
 			r.CreatedBy = prev.CreatedBy
 		}
-		target := r.CIDR
-		if r.ListID != "" {
-			target = "list:" + r.ListID
-		}
-		name, v = strings.TrimSpace(target+" "+r.Action+" "+r.SiteID+r.ProfileID), &r
+		name, v = ipRuleName(&r), &r
 	case kindDNS:
 		var d DNSProviderRes
 		if err := json.Unmarshal(clean, &d); err != nil {
@@ -844,12 +842,95 @@ func (m *Manager) usedBy(ctx context.Context, kind, id string) []string {
 type resourceInput struct {
 	Version int             `json:"version"`
 	Data    json.RawMessage `json:"data"`
+	// CopyRulesFrom is another website, whose IP rules this one gets too, in the same step.
+	CopyRulesFrom string `json:"copyRulesFrom"`
+}
+
+// mayChange says whether somebody who is no administrator may save an object: not one that leads to the
+// console or would (keepsConsole), and not at a name of the console (keepsConsoleNames). data is what will
+// be stored, and never what was sent: the two can be read in different ways.
+func (m *Manager) mayChange(ctx context.Context, def *kindDef, id string, data json.RawMessage) *apiError {
+	if ae := m.keepsConsole(ctx, def, id, data); ae != nil || def.kind != kindSite && def.kind != kindRedirect {
+		return ae
+	}
+	draft, err := m.loadDraft(ctx, m.db)
+	if err != nil {
+		return errNoConfig
+	}
+	return m.keepsConsoleNames(ctx, &Dump{Resources: map[string][]DumpRes{def.kind: {{ID: id, Data: data}}, kindPool: draft.Resources[kindPool]}})
+}
+
+var errNoConfig = &apiError{Status: 500, Code: "internal", Message: "The configuration could not be read."}
+
+// keepsConsole refuses somebody who is no administrator to create, change or delete a website that leads
+// to the console, or would, and the pools and access policies of one. data is nil for a deletion.
+func (m *Manager) keepsConsole(ctx context.Context, def *kindDef, id string, data json.RawMessage) *apiError {
+	if def.kind != kindSite && def.kind != kindPool && def.kind != kindPolicy {
+		return nil
+	}
+	draft, err := m.loadDraft(ctx, m.db)
+	if err != nil {
+		return errNoConfig
+	}
+	here := map[question]bool{}
+	kept := func() bool {
+		w := m.waysOf(draft, here)
+		w.ask(ctx, def.kind, id)
+		return w.keeps(def.kind, id)
+	}
+	no := kept()
+	if !no && data != nil {
+		draft.put(def.kind, DumpRes{ID: id, Data: data})
+		no = kept()
+	}
+	switch {
+	case !no:
+		return nil
+	case def.kind == kindPool:
+		return errForbidden("This pool leads to the console or belongs to a website that does. Only an administrator can create, change or delete it.")
+	case def.kind == kindPolicy:
+		return errForbidden("This access policy belongs to a website that leads to the console, or to the sign-in page. Only an administrator can change or delete it.")
+	case data == nil:
+		return errForbidden("Only an administrator can remove the sign-in page or the address of the console.")
+	}
+	return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
+}
+
+// keepsFiles refuses somebody who is no administrator a change of the files of a website that leads to
+// the console, in the draft or running: they would be pages at a name of the console.
+func (c *ctx) keepsFiles(id string) *apiError {
+	if c.role() == roleAdmin {
+		return nil
+	}
+	ctx := c.r.Context()
+	draft, err := c.m.loadDraft(ctx, c.m.db)
+	if err != nil {
+		return errNoConfig
+	}
+	run, err := c.m.runningDump(ctx)
+	if err != nil {
+		return errNoConfig
+	}
+	here := map[question]bool{}
+	for _, d := range []*Dump{draft, run} {
+		w := c.m.waysOf(d, here)
+		if w.ask(ctx, kindSite, id); w.keeps(kindSite, id) {
+			return errForbidden("This website leads to the console or is its sign-in page. Only an administrator can change its files.")
+		}
+	}
+	return nil
 }
 
 func (m *Manager) resourceRoutes() {
 	for i := range kinds {
 		def := &kinds[i]
 		write := roleOperator
+		check := func(c *ctx) func(string, json.RawMessage) *apiError {
+			if c.role() == roleAdmin {
+				return nil
+			}
+			return func(id string, data json.RawMessage) *apiError { return m.mayChange(c.r.Context(), def, id, data) }
+		}
 		if def.kind == kindDNS || def.kind == kindChannel {
 			write = roleAdmin
 		}
@@ -876,10 +957,7 @@ func (m *Manager) resourceRoutes() {
 			if err := c.bind(&in); err != nil {
 				return err
 			}
-			if def.kind == "site" && opensConsole(in.Data) && roleRank(c.role()) < roleRank(roleAdmin) {
-				return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
-			}
-			r, ae := m.saveResource(c.r.Context(), def, "", in, c.actor())
+			r, ae := m.saveResource(c.r.Context(), def, "", in, c.actor(), check(c))
 			if ae != nil {
 				return ae
 			}
@@ -892,10 +970,7 @@ func (m *Manager) resourceRoutes() {
 			if err := c.bind(&in); err != nil {
 				return err
 			}
-			if def.kind == "site" && (opensConsole(in.Data) || m.siteOpensConsole(c.r.Context(), c.param("id"))) && roleRank(c.role()) < roleRank(roleAdmin) {
-				return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
-			}
-			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor())
+			r, ae := m.saveResource(c.r.Context(), def, c.param("id"), in, c.actor(), check(c))
 			if ae != nil {
 				return ae
 			}
@@ -904,8 +979,10 @@ func (m *Manager) resourceRoutes() {
 			return c.ok(r)
 		})
 		m.route("DELETE", "/"+def.path+"/{id}", write, def.label, "Delete", func(c *ctx) error {
-			if def.kind == "site" && m.siteOpensConsole(c.r.Context(), c.param("id")) && roleRank(c.role()) < roleRank(roleAdmin) {
-				return errForbidden("Only an administrator can remove the sign-in page or the address of the console.")
+			if c.role() != roleAdmin {
+				if ae := m.keepsConsole(c.r.Context(), def, c.param("id"), nil); ae != nil {
+					return ae
+				}
 			}
 			r, ae := m.deleteResource(c.r.Context(), def, c.param("id"), c.query("deleteFiles") == "1")
 			if ae != nil {
@@ -917,8 +994,9 @@ func (m *Manager) resourceRoutes() {
 	}
 }
 
-// saveResource creates (id empty) or changes an object after checking the whole draft.
-func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in resourceInput, actor string) (*Resource, *apiError) {
+// saveResource creates (id empty) or changes an object after checking the whole draft. check, if it is not
+// nil, says whether the person may save what comes out of it.
+func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in resourceInput, actor string, check func(id string, data json.RawMessage) *apiError) (*Resource, *apiError) {
 	m.editMu.Lock()
 	defer m.editMu.Unlock()
 	var old *Resource
@@ -937,6 +1015,11 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 	if ae != nil {
 		return nil, ae
 	}
+	if check != nil {
+		if ae := check(id, data); ae != nil {
+			return nil, ae
+		}
+	}
 	if def.published {
 		d, err := m.loadDraft(ctx, m.db)
 		if err != nil {
@@ -947,15 +1030,28 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 			return nil, ae
 		}
 	}
-	t := now()
-	var err error
-	if old == nil {
-		_, err = m.db.ExecContext(ctx, "INSERT INTO resources (kind, id, name, data, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
-			def.kind, id, name, string(data), t, t)
-	} else {
-		_, err = m.db.ExecContext(ctx, "UPDATE resources SET name = ?, data = ?, version = version + 1, updated_at = ? WHERE kind = ? AND id = ?",
-			name, string(data), t, def.kind, id)
+	from := in.CopyRulesFrom
+	if from != "" {
+		if _, err := m.getResource(ctx, m.db, kindSite, from); def.kind != kindSite || err != nil {
+			return nil, errInvalid([]fieldError{{"copyRulesFrom", "This website does not exist."}}, "The IP rules cannot be copied.")
+		}
 	}
+	t := now()
+	err := m.tx(ctx, func(tx *sql.Tx) error {
+		if old == nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO resources (kind, id, name, data, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+				def.kind, id, name, string(data), t, t); err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, "UPDATE resources SET name = ?, data = ?, version = version + 1, updated_at = ? WHERE kind = ? AND id = ?",
+			name, string(data), t, def.kind, id); err != nil {
+			return err
+		}
+		if from != "" && from != id {
+			return m.copyRules(ctx, tx, from, id, actor)
+		}
+		return nil
+	})
 	if isUnique(err) {
 		return nil, errInvalid([]fieldError{{"name", "This name is already used."}}, "This name is already used.")
 	}
@@ -971,6 +1067,9 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 	}
 	if def.kind == kindSite {
 		m.dropUnusedAuto(ctx)
+	}
+	if from != "" {
+		m.afterChange(kindIPRule)
 	}
 	m.afterChange(def.kind)
 	r, _ := m.getResource(ctx, m.db, def.kind, id)
@@ -1003,15 +1102,9 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 		return nil, &apiError{Status: 500, Code: "internal", Message: "The object could not be deleted."}
 	}
 	if def.kind == kindSite {
-		// IP rules of the site go with it; its files only when asked.
-		rules, _ := m.listResources(ctx, m.db, kindIPRule)
-		for _, r := range rules {
-			var ir IPRuleRes
-			if json.Unmarshal(r.Data, &ir) == nil && ir.SiteID == id {
-				m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID)
-			}
-		}
-		m.rulesDirty.Store(true)
+		// IP rules of the site go with it, once it is gone from the running configuration too; its files
+		// only when asked.
+		m.dropOrphanRules(ctx)
 		if deleteFiles && validID(id) {
 			// The folder is removed once the deletion is published: until then the running
 			// website still serves it. A website that was never published loses it at once.
@@ -1030,6 +1123,82 @@ func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, d
 	}
 	m.afterChange(def.kind)
 	return old, nil
+}
+
+// dropOrphanRules deletes the IP rules of websites that are neither in the draft nor running. IP rules
+// act at once, so those of a deleted website stay until that is published: it is open until then, and
+// comes back when the draft is discarded.
+func (m *Manager) dropOrphanRules(ctx context.Context) {
+	draft, err := m.loadDraft(ctx, m.db)
+	run := &Dump{}
+	if err == nil {
+		run, err = m.runningDump(ctx)
+	}
+	var rules []Resource
+	if err == nil {
+		rules, err = m.listResources(ctx, m.db, kindIPRule)
+	}
+	if err != nil {
+		m.log.Error("cannot look for IP rules of deleted websites", "error", err.Error())
+		return
+	}
+	for _, r := range rules {
+		var ir IPRuleRes
+		if json.Unmarshal(r.Data, &ir) != nil || ir.SiteID == "" || draft.has(kindSite, ir.SiteID) || run.has(kindSite, ir.SiteID) {
+			continue
+		}
+		if _, err := m.db.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID); err != nil {
+			m.log.Error("cannot delete an IP rule of a deleted website", "error", err.Error())
+		}
+		m.rulesDirty.Store(true)
+	}
+}
+
+// ipRuleName is also what tells two rules apart.
+func ipRuleName(r *IPRuleRes) string {
+	target := r.CIDR
+	if r.ListID != "" {
+		target = "list:" + r.ListID
+	}
+	return strings.TrimSpace(target + " " + r.Action + " " + r.SiteID + r.ProfileID)
+}
+
+func ruleOver(r *IPRuleRes) bool { return r.ExpiresAt != nil && r.ExpiresAt.Before(time.Now()) }
+
+// copyRules gives a website the IP rules of another one that it does not have yet. Rules that have
+// ended stay behind.
+func (m *Manager) copyRules(ctx context.Context, q querier, from, to, actor string) error {
+	rules, err := m.listResources(ctx, q, kindIPRule)
+	if err != nil {
+		return err
+	}
+	t := now()
+	for _, r := range rules {
+		var ir IPRuleRes
+		if err := json.Unmarshal(r.Data, &ir); err != nil {
+			return err
+		}
+		if ir.SiteID == to && ruleOver(&ir) { // it would only be in the way
+			if _, err := q.ExecContext(ctx, "DELETE FROM resources WHERE kind = ? AND id = ?", kindIPRule, r.ID); err != nil {
+				return err
+			}
+		}
+	}
+	for _, r := range rules {
+		var ir IPRuleRes
+		if err := json.Unmarshal(r.Data, &ir); err != nil {
+			return err
+		}
+		if ir.SiteID != from || ruleOver(&ir) {
+			continue
+		}
+		ir.ID, ir.SiteID, ir.CreatedBy = newID(), to, actor
+		if _, err := q.ExecContext(ctx, `INSERT INTO resources (kind, id, name, data, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)
+			ON CONFLICT (kind, name) DO NOTHING`, kindIPRule, ir.ID, ipRuleName(&ir), mustJSON(ir), t, t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Manager) afterChange(kind string) {
@@ -1074,22 +1243,25 @@ func validID(id string) bool {
 	return true
 }
 
-func (m *Manager) siteOpensConsole(ctx context.Context, id string) bool {
-	r, err := m.getResource(ctx, m.db, kindSite, id)
-	return err == nil && opensConsole(r.Data)
-}
-
-// sameConsoleSites says whether two configurations have the same websites that lead to the
-// console or are the sign-in page. An import by somebody who is no administrator must not
-// change them: visitors type their passwords there.
-func sameConsoleSites(a, b *Dump) bool {
+// sameConsoleSites says whether two configurations have the same websites that lead to the console or
+// are the sign-in page, with the same pools and access policies. An import by somebody who is no
+// administrator must not change them: visitors type their passwords there. here has the answers of
+// servers that were asked before.
+func (m *Manager) sameConsoleSites(ctx context.Context, here map[question]bool, a, b *Dump) bool {
 	list := func(d *Dump) map[string]any {
-		out := map[string]any{}
-		for _, r := range d.Resources[kindSite] {
-			if opensConsole(r.Data) {
+		out, w := map[string]any{}, m.waysOf(d, here)
+		w.ask(ctx, "", "")
+		for _, kind := range []string{kindSite, kindPool, kindPolicy} {
+			for _, r := range d.Resources[kind] {
+				if !w.keeps(kind, r.ID) {
+					continue
+				}
 				var v any
 				json.Unmarshal(r.Data, &v)
-				out[r.ID] = v
+				if p, ok := v.(map[string]any); ok && kind == kindPolicy {
+					delete(p, "auto") // an import takes it away
+				}
+				out[kind+" "+r.ID] = v
 			}
 		}
 		return out
@@ -1106,35 +1278,15 @@ func (m *Manager) keepsConsoleSites(c *ctx, d *Dump) *apiError {
 	if c.role() == roleAdmin {
 		return nil
 	}
+	here := map[question]bool{}
 	no := errForbidden("This changes the sign-in page or the address of the console. Only an administrator can do that.")
-	if cur, err := m.loadDraft(c.r.Context(), m.db); err != nil || !sameConsoleSites(cur, d) {
+	if cur, err := m.loadDraft(c.r.Context(), m.db); err != nil || !m.sameConsoleSites(c.r.Context(), here, cur, d) {
 		return no
 	}
 	if rev, err := m.activeRevision(c.r.Context()); err == nil && rev != nil {
-		if run, err := rev.load(); err != nil || !sameConsoleSites(run, d) {
+		if run, err := rev.load(); err != nil || !m.sameConsoleSites(c.r.Context(), here, run, d) {
 			return no
 		}
 	}
-	return nil
-}
-
-// opensConsole says whether a website sends any request to the console itself or is the sign-in page. Only an
-// administrator may set that up: it puts the sign-in page on a public name.
-func opensConsole(data json.RawMessage) bool {
-	var site struct {
-		Routes []struct {
-			Action struct {
-				Type string `json:"type"`
-			} `json:"action"`
-		} `json:"routes"`
-	}
-	if json.Unmarshal(data, &site) != nil {
-		return false
-	}
-	for _, r := range site.Routes {
-		if r.Action.Type == config.ActionConsole || r.Action.Type == config.ActionSignIn {
-			return true
-		}
-	}
-	return false
+	return m.keepsConsoleNames(c.r.Context(), d)
 }

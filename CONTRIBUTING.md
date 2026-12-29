@@ -32,7 +32,7 @@ For the web interface with live reload, leave that running and start `pnpm dev` 
 make test       # go vet, and all Go tests with the race detector
 make lint       # gofmt, shellcheck, TypeScript
 make web-test   # the console in a real browser (needs Google Chrome)
-make image && make smoke   # the container, as a new user starts it
+make image && make smoke   # the container: a new installation, an update and a restore
 ```
 
 GitHub runs the same checks on every pull request.
@@ -62,19 +62,20 @@ Changes to the configuration format, to who trusts whom, or to certificates need
 ## Where things are
 
 ```
-cmd/wabby             what the container runs: starts the engine and the console and keeps both running
+cmd/wabby             what the container runs: starts the engine and the console and keeps both running, and `wabby console open`
 cmd/wabby-engine      the public engine
 cmd/wabby-console     the console (API and web interface)
 cmd/wabby-cli         command line tool for the API
 internal/config       the configuration the engine runs (types and validation)
 internal/control      the private control channel between console and engine
+internal/door         the way to the console on port 80: at the IP address, for a while with the command, and while the engine is away
 internal/engine       listeners, routing, static files, proxy, TLS, Shield, streams
 internal/launcher     runs the two programs side by side (used by cmd/wabby)
 internal/manager      database, sign-in, drafts and revisions, certificates, files, backups, statistics
 web/                  the web interface (React)
 docker/               the Dockerfile and the entrypoint
 docs/                 guides, features, architecture decisions and the implementation status
-tests/                container smoke test, browser tests of the console (tests/web), screenshot script (tests/screenshots)
+tests/                container tests (new installation, update, restore of a backup), browser tests of the console (tests/web), screenshot script (tests/screenshots)
 scripts/              run-local.sh: engine and console without Docker
 Website/              the project website (GitHub Pages)
 screenshots/          screenshots used here and on the website

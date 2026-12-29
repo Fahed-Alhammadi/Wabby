@@ -540,6 +540,14 @@ func TestOnlyApprovedProxiesCount(t *testing.T) {
 	}
 }
 
+// outsideSays is what somebody outside writes into X-Forwarded-For to look like a visitor from the list.
+func outsideSays(ip string) []string {
+	if ip == "198.51.100.9" {
+		return []string{"X-Forwarded-For", "192.0.2.11"}
+	}
+	return nil
+}
+
 // The header of a CDN is taken out of a request when the CDN is no longer trusted. The console still
 // reads it from a proxy that was approved.
 func TestApprovedHeaderStaysReadable(t *testing.T) {
@@ -562,7 +570,7 @@ func TestApprovedHeaderStaysReadable(t *testing.T) {
 	}{{[]string{"127.0.0.1/32"}, "X-Real-IP"}, {[]string{}, "X-Real-IP"}, {[]string{"127.0.0.1/32"}, "X-Other"}, {[]string{}, ""}} {
 		set(c.proxies, c.header)
 		for ip, want := range map[string]int{"192.0.2.10": 200, "198.51.100.9": 403} {
-			if code, raw, _ := r.visit(consoleName).do("GET", "/system/state", nil, "X-Real-IP", ip, "X-Forwarded-For", "192.0.2.11", "X-Other", "192.0.2.12"); code != want {
+			if code, raw, _ := r.visit(consoleName).do("GET", "/system/state", nil, append(outsideSays(ip), "X-Real-IP", ip, "X-Other", "192.0.2.12")...); code != want {
 				t.Errorf("%v %q: %s gets %d %s", c.proxies, c.header, ip, code, raw)
 			}
 		}
@@ -636,7 +644,7 @@ func TestConnectionDoesNotHideAnApprovedHeader(t *testing.T) {
 	r.setState(door.Access{Mode: door.ModeSetup, KeepOpen: true, Networks: []string{"192.0.2.0/24"}, Proxies: []door.ProxyRanges{{Header: "X-Client-Ip", Ranges: []string{"127.0.0.1/32"}}}})
 	for _, base := range []string{consoleName, atIP} {
 		for ip, want := range map[string]int{"192.0.2.10": 200, "198.51.100.9": 403} {
-			if code, raw, _ := r.visit(base).do("GET", "/system/state", nil, "Connection", "X-Client-IP", "X-Client-IP", ip, "X-Forwarded-For", "192.0.2.11"); code != want {
+			if code, raw, _ := r.visit(base).do("GET", "/system/state", nil, append(outsideSays(ip), "Connection", "X-Client-IP", "X-Client-IP", ip)...); code != want {
 				t.Errorf("%s at %s: %d %s", ip, base, code, raw)
 			}
 		}
@@ -663,9 +671,16 @@ func TestGatewayInsideATrustedRange(t *testing.T) {
 	for _, base := range []string{"", consoleName, atIP} {
 		v := r.from("192.0.2.10", base)
 		v.login()
-		if msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !contains(msg, "gateway", "exactly this address") {
+		if msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !contains(msg, "127.0.0.0/8", "single address") {
 			t.Errorf("%q: %s", base, msg)
 		}
+	}
+	// On the console's own port the range in the environment counts.
+	trust("127.0.0.1/32")
+	v := r.from("192.0.2.10", "")
+	v.login()
+	if msg := v.fail(422, "PUT", "/console-access", map[string]any{"networks": []string{"192.0.2.0/24"}, "proxyOnServer": true}); !contains(msg, "127.0.0.1", "exactly this address") {
+		t.Errorf("a range in the environment: %s", msg)
 	}
 	// Saved by hand, it holds against a visitor who writes an address of the list into the header.
 	r.setState(door.Access{Mode: door.ModeSetup, KeepOpen: true, Networks: []string{"192.0.2.0/24"}, Proxies: []door.ProxyRanges{{Ranges: []string{"127.0.0.0/8"}}}})
@@ -713,7 +728,7 @@ func (r *rig) signIn(user, password string) int {
 func (r *rig) browserCookie() *http.Cookie {
 	u, _ := url.Parse(r.base + "/api/v1/auth/login")
 	for _, c := range r.client.Jar.Cookies(u) {
-		if c.Name == browserCookie {
+		if c.Name == r.m.browserCookie() {
 			return c
 		}
 	}
@@ -770,7 +785,7 @@ func TestStrangersDoNotLockAKnownBrowser(t *testing.T) {
 	seal := func(parts ...string) string { return r.m.seal(strings.Join(parts, "|")) }
 	soon := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	known := func(value string) bool {
-		_, k := r.m.knownBrowser(t.Context(), withCookie(&http.Cookie{Name: browserCookie, Value: value}))
+		_, k := r.m.knownBrowser(t.Context(), withCookie(&http.Cookie{Name: r.m.browserCookie(), Value: value}))
 		return k != nil
 	}
 	if !known(good) || !known(seal("browser", "x", u.ID, signInSecrets(u), soon)) {

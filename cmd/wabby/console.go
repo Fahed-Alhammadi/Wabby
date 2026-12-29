@@ -42,9 +42,9 @@ func consoleCommand(args []string, out, errOut io.Writer) int {
    number on the server, add it, for example http://SERVER-IP:8080. If the page does not come up,
    wait a minute and try again.
 
-2. Sign in with your username and password. Passkeys and single sign-on do not work at an IP
-   address. If you have no password or forgot it, set a new one. This also removes the passkeys
-   and two-factor codes of the account:
+2. Sign in with your username and password. Passkeys do not work at an IP
+   address, and single sign-on usually does not either. If you have no password or forgot it, set
+   a new one. This also removes the passkeys and two-factor codes of the account:
 
      docker exec -it wabby wabby-console reset-password USERNAME
 

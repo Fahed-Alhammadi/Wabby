@@ -4,15 +4,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { Check, CloudCog, DoorOpen, FileBadge, FileUp, Globe, Globe2, KeyRound, LoaderCircle, Lock, Minus, RefreshCw, Send, TriangleAlert, Users, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Tone } from './CategoryIcon'
-import { ApiError, del, get, post, put } from './api'
-import type { AddressTest, Certificate, DiffEntry, IPRule, Redirect, Res, Site } from './api'
+import { ApiError, get, post, put } from './api'
+import type { AddressTest, Certificate, DiffEntry, Redirect, Res, Site } from './api'
 import { AccountFields, CertFact, DnsProviderSelect, ImportCertificateDialog, Tile, useAccountSetup } from './certs'
 import { invalidateConfig, useConsoleAccess, useList, useRemove } from './data'
 import { clone, cls, plainPage } from './lib'
-import { blankSite, coveredBy } from './parts'
+import { blankSite, coveredBy, shownCert } from './parts'
 import { OpenLink, covers, onlyConsole, openCommand, useConsoleAddress } from './secure'
 import { PublishDialog } from './shell'
 import { Status } from './status'
@@ -96,6 +97,7 @@ function Flow({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<Way | null>(() => (start.site ? wayOf(start.site.data) : null))
   const [provider, setProvider] = useState(start.site?.data.dnsProviderId ?? '')
   const [passed, setPassed] = useState<Passed>('no')
+  const navigate = useNavigate()
   const [review, setReview] = useState(false)
   const [importing, setImporting] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -110,7 +112,9 @@ function Flow({ onClose }: { onClose: () => void }) {
   // must not shut the way in. So a new name gets a website of its own.
   const inUse = !!site && !!was && name !== was && (was === thisHost() || was === access?.confirmedHost)
   const base = (sites.data ?? []).find((s) => s.id !== site?.id && onlyConsole(s) && s.data.domains.includes(name)) ?? (inUse ? null : site)
-  const have = coveredBy([name], certs.data)?.filter((c) => !base || c.siteId !== base.id)
+  // The one that Wabby makes for this website does not count, or it would hide an imported one.
+  const others = certs.data?.filter((c) => !base || c.siteId !== base.id)
+  const have = coveredBy([name], others?.filter((c) => c.source === 'imported')) ?? coveredBy([name], others)
   const way = picked ?? (have?.length ? 'have' : 'dns')
   const taken = [...(sites.data ?? []).filter((s) => s.id !== site?.id && !onlyConsole(s)), ...(redirects.data ?? [])].find((s) => s.data.domains.includes(name))
   const problem = !name ? undefined
@@ -146,8 +150,9 @@ function Flow({ onClose }: { onClose: () => void }) {
         tls: old?.tls.enabled ? old.tls : { enabled: true, redirectHttp: true, hsts: null },
         ...(site && !base ? { name: `Wabby console at ${name}`.slice(0, 100) } : {}),
       }
-      const saved = base ? await put<Res<Site>>('/sites/' + base.id, { version: base.version, data }) : await post<Res<Site>>('/sites', { data })
-      if (site && !base) await copyRules(site.id, saved.id)
+      // IP rules of the website in use hold for the new name too, or it would be open to more people.
+      const copyRulesFrom = site && base?.id !== site.id ? site.id : undefined
+      const saved = base ? await put<Res<Site>>('/sites/' + base.id, { version: base.version, data, copyRulesFrom }) : await post<Res<Site>>('/sites', { data, copyRulesFrom })
       setSite(saved)
       setWas(name)
       const changes = await get<DiffEntry[]>('/config/diff?from=active&to=draft')
@@ -178,6 +183,11 @@ function Flow({ onClose }: { onClose: () => void }) {
         </>
       }>
         <ul className="w-rows rounded-card border border-line"><AddressRows at={name} /></ul>
+        {passed === 'unsure' ? (
+          <Notice title="Does the name lead to a proxy of your own?" actions={<Button small onClick={() => (onClose(), navigate('/settings/engine'))}>Engine and network</Button>}>
+            Then enter the address of that proxy under Engine and network and publish, before you open the new address. Until then browsers are sent around in a circle there.
+          </Notice>
+        ) : null}
         <p className="w-hint">
           {thisHost() === name ? null : access?.mode !== 'setup' ? 'The other ways in stay as they are. '
             : access.keepOpen ? 'The IP address stays open too, because Settings says so. '
@@ -223,7 +233,7 @@ function Flow({ onClose }: { onClose: () => void }) {
               <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-card border border-dashed border-muted/40 p-3.5">
                 <span className="w-tile-icon"><FileUp size={18} aria-hidden /></span>
                 <p className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">No certificate in Wabby covers {name} yet.</p>
-                <Button small variant="primary" icon={FileUp} onClick={() => setImporting(true)}>Import a certificate</Button>
+                <Button small variant="primary" icon={FileUp} onClick={() => (setError(null), setImporting(true))}>Import a certificate</Button>
               </div>
             ) : null}
             {error && !noProvider && error !== setup.error ? <SaveError error={error} /> : null}
@@ -237,16 +247,6 @@ function Flow({ onClose }: { onClose: () => void }) {
 }
 
 class NoProvider extends Error {}
-
-/** IP rules of a website hold for its copy too, or the new name would be open to more people. */
-async function copyRules(from: string, to: string) {
-  try {
-    for (const r of (await get<Res<IPRule>[]>('/ip-rules')).filter((r) => r.data.siteId === from)) await post('/ip-rules', { data: { ...r.data, siteId: to } })
-  } catch (e) {
-    await del('/sites/' + to).catch(() => {})
-    throw e
-  }
-}
 
 // How the test ended. Without a passed test the window shows how the address is now.
 type Passed = 'yes' | 'missing' | 'unsure' | 'no'
@@ -406,7 +406,7 @@ export function AddressRows({ settings, at }: { settings?: boolean; at?: string 
   const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates'), refetchInterval: 15000 })
   const { site, name, url, published, others, off } = address
   const secure = window.location.protocol === 'https:'
-  const cert = coveredBy([name], certs.data)?.[0] ?? certs.data?.find((c) => c.domains.includes(name))
+  const cert = shownCert(name, certs.data, site) ?? certs.data?.find((c) => c.domains.includes(name))
   const state: [StatusKey, string] = !cert ? (secure ? ['https', 'From a proxy in front of Wabby'] : published ? ['certPending', 'On its way'] : ['notPublished', 'After publishing'])
     : cert.status === 'valid' ? ['certValid', cert.source === 'imported' || !cert.autoRenew ? 'You renew it' : 'Renews by itself']
       : cert.status === 'failed' ? ['failed', 'Failed'] : cert.status === 'expired' ? ['certExpired', 'Expired'] : ['certPending', 'On its way']
@@ -427,7 +427,7 @@ export function AddressRows({ settings, at }: { settings?: boolean; at?: string 
             : <Button small busy={remove.isPending} onClick={() => remove.mutate({ id: o.id }, { onSuccess: () => setReview(true), onError: (e) => toast(errText(e), 'bad') })}>Remove</Button>}>{o.data.domains.join(', ')}</Row>
       ))}
       {review ? <li className="!contents"><PublishDialog open onClose={() => setReview(false)} /></li> : null}
-      <Row icon={Users} tone="purple" label="Who can open it" side={nets.length ? 'Trusted networks' : access?.requireTwoFactor === 'everyone' ? 'With a passkey or two-factor code' : settings ? null : 'You can change this in Settings'}>{nets.length ? 'Only ' + nets.join(', ') : 'Everyone who can reach this server'}</Row>
+      <Row icon={Users} tone="purple" label="Who can open it" side={access?.damaged ? null : nets.length ? 'Trusted networks' : access?.requireTwoFactor === 'everyone' ? 'With a passkey or two-factor code' : settings ? null : 'You can change this in Settings'}>{access?.shut ? 'Nobody, because Wabby cannot read the list' : nets.length ? 'Only ' + nets.join(', ') : 'Everyone who can reach this server'}</Row>
       <Row icon={DoorOpen} tone="slate" label="Way back in" below="One command on the server. It opens the IP address for 30 minutes."><span className="inline-flex flex-wrap items-center gap-2"><Code>{openCommand}</Code><CopyButton text={openCommand} /></span></Row>
     </>
   )

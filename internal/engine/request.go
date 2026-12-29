@@ -42,6 +42,7 @@ type reqInfo struct {
 	closed         bool   // a custom rule closed the connection without an answer (444)
 	Country        string
 	BytesIn        atomic.Int64      // an app can answer while the body is still being read
+	pageCSP        string            // what an error page may do; it holds beside every other policy
 	errPage        *config.ErrorPage // the page for the engine's own error answers, if one is wanted
 	done           []func()
 	personal       bool        // the app is told who the visitor is, so its answer may be for them only
@@ -254,6 +255,7 @@ type recorder struct {
 	bytes    int64
 	wrote    bool
 	before   []func(http.Header, int)
+	info     *reqInfo
 	hijacked bool
 }
 
@@ -272,6 +274,9 @@ func (w *recorder) WriteHeader(code int) {
 	w.status = code
 	for _, f := range w.before {
 		f(w.Header(), code)
+	}
+	if w.info != nil && w.info.pageCSP != "" { // last, so that no header of a website or profile replaces it
+		w.Header().Add("Content-Security-Policy", w.info.pageCSP)
 	}
 	w.ResponseWriter.WriteHeader(code)
 }

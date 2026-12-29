@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,9 +26,11 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
-const sessionCookie = "wabby_session"
+func (m *Manager) sessionCookie() string { return door.SessionCookie(m.instance) }
 
 // placeholderPassword is the value in .env.example. It is refused so that nobody runs with it.
 const placeholderPassword = "change-me-to-a-long-password"
@@ -229,6 +232,9 @@ func (m *Manager) userByName(ctx context.Context, name string) (*User, error) {
 // ---- sessions ----
 
 func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, u *User, mfaPending bool, method string) (*session, error) {
+	if err := m.cookiesArrive(ctx, r, u); err != nil {
+		return nil, err
+	}
 	raw := randomToken(32)
 	st := m.settings(ctx)
 	ttl := time.Duration(st.SessionHours) * time.Hour
@@ -237,13 +243,13 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	s := &session{IDHash: sha256hex(raw), UserID: u.ID, CSRF: randomToken(24), MFAPending: mfaPending,
 		CreatedAt: now(), ExpiresAt: time.Now().Add(ttl), IP: m.consoleIP(r), UserAgent: truncate(r.UserAgent(), 200), Method: method}
-	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method, secure)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
-		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method, m.isHTTPS(r))
+	_, err := m.db.ExecContext(ctx, `INSERT INTO sessions (id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method, secure, host)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.IDHash, s.UserID, s.CSRF, mfaPending, s.CreatedAt,
+		s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.CreatedAt, s.IP, s.UserAgent, s.Method, m.isHTTPS(r), cookieHost(r))
 	if err != nil {
 		return nil, err
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: raw, Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
+	http.SetCookie(w, &http.Cookie{Name: m.sessionCookie(), Value: raw, Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode, Expires: s.ExpiresAt})
 	if !mfaPending {
 		m.rememberBrowser(w, r, u)
@@ -251,21 +257,31 @@ func (m *Manager) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	return s, nil
 }
 
+// cookieHost is the host that a cookie belongs to: the name or address in the browser, without the port.
+func cookieHost(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+}
+
 func (m *Manager) clearCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
+	http.SetCookie(w, &http.Cookie{Name: m.sessionCookie(), Value: "", Path: "/", HttpOnly: true, Secure: m.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
 
 // sessionUser finds the session of a cookie. https says that the request came over HTTPS for sure:
-// a session made over plain HTTP does not count there.
-func (m *Manager) sessionUser(ctx context.Context, raw string, https bool) (*session, *User) {
+// a session made over plain HTTP does not count there. host is where the browser sent it, as cookieHost
+// has it: a browser sends a cookie only to the host that set it.
+func (m *Manager) sessionUser(ctx context.Context, raw, host string, https bool) (*session, *User) {
 	if len(raw) != 64 {
 		return nil, nil
 	}
 	var s session
 	var exp string
 	err := m.db.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_pending, created_at, expires_at, last_seen, ip, user_agent, method
-		FROM sessions WHERE id_hash = ? AND (secure = 1 OR NOT ?)`, sha256hex(raw), https).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent, &s.Method)
+		FROM sessions WHERE id_hash = ? AND (secure = 1 OR NOT ?) AND host = ?`, sha256hex(raw), https, host).Scan(&s.IDHash, &s.UserID, &s.CSRF, &s.MFAPending, &s.CreatedAt, &exp, &s.LastSeen, &s.IP, &s.UserAgent, &s.Method)
 	if err != nil {
 		return nil, nil
 	}

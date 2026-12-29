@@ -45,6 +45,8 @@ type Status struct {
 	// WithoutWebsites: it was started without its saved configuration (AskWithoutWebsites) and
 	// has not been given another one yet.
 	WithoutWebsites bool `json:"withoutWebsites"`
+	// Instance is what the engine writes into door.LoopHeader.
+	Instance string `json:"instance,omitempty"`
 }
 
 // CacheStatus says what the response cache holds.

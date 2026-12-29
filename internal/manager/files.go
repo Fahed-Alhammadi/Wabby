@@ -500,6 +500,11 @@ func (m *Manager) siteRoot(c *ctx, needWrite bool) (*os.Root, string, int, *apiE
 	if needWrite && (c.user == nil || !c.user.CanManageFiles) {
 		return nil, "", 0, errForbidden("Your account may not change site files. An administrator can allow it under Users.")
 	}
+	if needWrite {
+		if ae := c.keepsFiles(id); ae != nil {
+			return nil, "", 0, ae
+		}
+	}
 	dir := m.siteDir(id)
 	n := c.queryInt("release", 0, 0, 1<<30)
 	if n == 0 {
@@ -830,6 +835,9 @@ func (m *Manager) fileRoutes() {
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
 		}
+		if ae := c.keepsFiles(c.param("id")); ae != nil {
+			return ae
+		}
 		note, activate := cutText(c.query("note"), 200), c.query("activate") == "1"
 		var n int
 		var replaced bool
@@ -883,6 +891,9 @@ func (m *Manager) fileRoutes() {
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
 		}
+		if ae := c.keepsFiles(c.param("id")); ae != nil {
+			return ae
+		}
 		if fi, err := os.Stat(filepath.Join(m.siteDir(id), "releases", strconv.Itoa(n))); err != nil || !fi.IsDir() {
 			return errMissing
 		}
@@ -900,6 +911,9 @@ func (m *Manager) fileRoutes() {
 		}
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
+		}
+		if ae := c.keepsFiles(c.param("id")); ae != nil {
+			return ae
 		}
 		if activeRelease(m.siteDir(id)) == n {
 			return errConflict("This release is live. Make another one live first.")
@@ -927,6 +941,9 @@ func (m *Manager) fileRoutes() {
 	m.route("POST", "/sites/{id}/deploy", roleOperator, "Deployments", "Fetch the repository now and create a release", func(c *ctx) error {
 		if c.user == nil || !c.user.CanManageFiles {
 			return errForbidden("Your account may not change site files.")
+		}
+		if ae := c.keepsFiles(c.param("id")); ae != nil {
+			return ae
 		}
 		job, ae := m.startDeploy(c.r.Context(), c.param("id"), c.actor())
 		if ae != nil {

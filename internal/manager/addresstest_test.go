@@ -106,7 +106,7 @@ func TestAddressTest(t *testing.T) {
 
 func mustCerts(t *testing.T, r *rig, name string) []*Certificate {
 	t.Helper()
-	certs, err := r.m.certsFor(t.Context(), name)
+	certs, err := r.m.certsFor(t.Context(), &Dump{}, name)
 	if err != nil || len(certs) == 0 {
 		t.Fatalf("certificates for %s: %d, %v", name, len(certs), err)
 	}

@@ -1,24 +1,25 @@
 # Implementation status
 
-Version 1.5.3. Last checked: 28 December 2026.
+Version 1.6.0. Last checked: 29 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
 ## How to repeat the checks
 
-| Check | Command | Result on 22 December 2026 |
+| Check | Command | Last result |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: 301 tests, one skipped because it needs real servers (28 December 2026, 1.5.3) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 428 tests, and one skipped because it needs real servers (29 December 2026, 1.6.0) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 24) |
-| Browser tests | `make web-test` | pass (39 tests, Chromium on Linux, 28 December 2026, 1.5.3) |
-| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/web/run.sh scripts/run-local.sh` | clean |
+| Browser tests | `make web-test` | pass (55 tests, Chromium on Linux, 29 December 2026, 1.6.0) |
+| Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/restore.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
-| Update from the released image, on its data | `tests/update.sh` | pass (1.5.2 to 1.5.3, 28 December 2026) |
-| Container | `make image && make smoke` | pass (linux/amd64, Docker 29 on the Linux test machine) |
+| Update from the released image, on its data | `tests/update.sh` | pass (1.5.3 to 1.6.0 with the old compose file, then with the new one, linux/amd64, 29 December 2026) |
+| A backup of 1.5.3 restored on a new installation with only ports 80 and 443 | `tests/restore.sh` | pass (tiny backups, linux/amd64, 29 December 2026) |
+| Container, set up on port 80 alone | `make image`, `tests/smoke.sh` | pass (linux/amd64, Docker 29 on the Linux test machine, 29 December 2026) |
 
-These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, and for 1.5.3 the Go tests, the web build, the browser tests and shellcheck; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, for 1.5.3 the Go tests, the web build, the browser tests and shellcheck, and for 1.6.0 the checks with a date of 29 December; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -35,7 +36,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | A policy on a route holds for every spelling of its path | tested | `TestPolicyOnARouteCannotBeWalkedAround`, `TestPolicyHoldsForNeighbouringPaths`, `TestOpenPatternDoesNotOpenProtectedPages`, `TestRandomPathsNeverPassAPolicy` (random paths, read in 384 ways; five million of them by hand on 22 December 2026) |
 | WebSocket, server-sent events, gRPC-style streaming | tested | `TestProxyUpgradeAndStreaming`, `TestGRPCStyleStreamingOverH2C` |
 | Response cache on proxy routes | tested | `TestProxyCache` (what is kept and what is not, Vary, conditional and range requests, invalidation, emptied on publish), `TestCacheMemoryLimit`. Seen by hand: three requests through a local run reached the app once. Not tried under load. |
-| Maintenance mode and error pages for the engine's own errors | tested | `TestMaintenanceAndErrorPages`, `TestMaintenanceModeReachesTheEngine`, `TestWebsiteDefaults` (404 on a website and on an unknown host name). Seen by hand in a browser. |
+| Maintenance mode and error pages for the engine's own errors | tested | `TestMaintenanceAndErrorPages`, `TestErrorPagesAreNotTheWebsite`, `TestMaintenanceModeReachesTheEngine`, `TestWebsiteDefaults` (404 on a website and on an unknown host name). Seen by hand in a browser. |
 | Website defaults (redirect, HSTS, error page) and a website's own choice | tested | `TestWebsiteDefaults`, `TestSiteDefaultsAndOwnChoice` (also: a website from an older version behaves as before). Seen by hand in a browser. |
 | Starter folders of websites without files are removed | tested | `TestUnusedSiteFoldersAreRemoved`. Not seen on an installation updated from an older version. |
 | Admin credentials from a file (`_FILE`, Docker secrets) | tested | `tests/smoke.sh`: a root-only file in a hardened container, sign-in with it, both set refused, missing file refused. By hand: a file only PUID can read, and a Windows line ending. Not tried with Swarm secrets. |
@@ -50,6 +51,7 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Redirects | tested | `TestRelativeRedirectStaysOnHost`, `TestRouting` |
 | TCP, UDP, TLS passthrough by server name | tested | `TestTCPStreams`, `TestUDPStream`, `TestTLSPassthroughByServerName` |
 | PHP through FastCGI | tested against a FastCGI server written for the test; most of it also by hand against PHP-FPM 8.6.1 on 28 December 2026, over HTTP/2 and HTTP/3 (a form without a length, a 3 MB upload, a slow answer, a silent script, a worker killed in the middle of an answer) | `TestFastCGI`, `TestPHPGetsBodiesWithoutALength`, `TestPHPBodyLimits`, `TestPHPBrokenUpload`, `TestPHPBrokenAnswer`, `TestPHPMaySlowlyGoOn`, `TestPHPIsFreedWhenTheVisitorLeaves`, `TestStoredUploadsCannotFillTheDisk`, `TestSilentUploadsEnd` (the last three not against PHP-FPM) |
+| Uploads to PHP websites when their space is full: slow ones make room, others go on; the size is a setting | tested over HTTP/1.1, 2 and 3 with a space of 8 MB. **An attack on 4 GB was only simulated**, with the real choosing code and a clock moved by the test. A large honest upload that is silent for 10 to 15 seconds while the space is full can be ended | `TestSlowUploadsDoNotBlockOthers`, `TestTheSlowestUploadMakesRoom`, `TestDecoysDoNotPushOutHonestUploads`, `TestAnHonestCrowdStillFinishes`, `TestALargeUploadGoesOn`, `TestUploadSpaceSetting`, `TestPHPUploadSpaceSetting` |
 | Atomic configuration switch, refusal of a bad one, last good on restart | tested | `TestInvalidConfigIsRejectedAndOldStays`, `TestSwapUnderTraffic`, `TestLastGoodSurvivesRestart` |
 | Control socket | tested | `TestControlSocket` |
 | Access log, statistics | tested | `TestLogsAndStats` |
@@ -67,6 +69,31 @@ The engine and manager tests start real listeners and a real engine in the test 
 | Sign-in in front of a site: basic auth, forward-auth | tested against a test auth server, not against Authelia or Authentik | `TestBasicAuth`, `TestForwardAuth` |
 | Security headers, CORS | tested | `TestSecurityHeadersAndCORS` |
 | CrowdSec decisions | tested against a test server that speaks the decision API, not against a real CrowdSec | `TestCrowdSecDecisions` |
+
+## The way to the console
+
+New in 1.6.0. The decision is in [0014](adr/0014-console-address.md).
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| First setup at the IP address on port 80; unknown names, HTTPS and certificate checks never lead to the console there | tested | `TestNewInstallIsReachedAtTheAddress`, `TestConsoleAtTheAddress` and the tests beside it, `TestIsAddress`, `tests/smoke.sh` |
+| An installation from before 1.6 stays as it was, also with the new compose file | tested | `TestExistingInstallStaysClosedAtTheAddress`, `TestAddressOfAnExistingInstallStaysClosed`, `tests/update.sh` |
+| The first sign-in of an administrator at the console's own name closes the IP address; it opens again when no such name works any more | tested. With trusted proxies configured, a deleted certificate does not open it, because Wabby cannot tell whether a proxy ends HTTPS | `TestAddressClosesAfterTheSignIn`, `TestWhatDoesNotCloseTheAddress`, `TestAddressOpensAgain`, `TestLeadsToConsole`, `tests/smoke.sh` |
+| The certificate at the console's name: one for another website does not take its place, and only administrators can add or remove one | tested; a self-signed certificate stood for a public one | `TestAnotherCertificateForTheConsole`, `TestACertificateOfAWebsiteLeavesTheConsoleAlone`, `TestOnlyAdministratorsStopTheRenewalForTheConsole` |
+| An imported certificate takes the place of Wabby's own one; the IP address opens within a minute when the good certificate ends and another one is shown | tested with self-signed certificates | `TestAnImportedCertificateTakesOver`, `TestAddressOpensWhenTheGoodCertificateEnds`, browser test |
+| The console's session: no website or sign-in service gets it, it counts only where it was made, and it ends with the name. Only administrators can use a former name | tested | `TestConsoleCookiesAreForTheConsole`, `TestASessionIsNotForAFormerName`, `TestAWildcardOfTheConsoleIsKept`, `TestFormerNamesWithoutASignIn`, `TestSessionsFromBeforeEnd`, `tests/update.sh` |
+| The console behind a website that proxies to it, also through the port that the host publishes; another Wabby behind this one; only administrators change such websites and pools | tested | `TestTheConsoleThroughThePortOfTheHost`, `TestNoSessionThroughAMixedPool`, `TestAnotherWabbyBehindThisOne`, `TestOperatorsAndAProxyToTheConsole`, `TestAProxyToTheConsolesOwnPortKeepsItsCookies`, `TestPoolOfTheConsoleStaysHere`, `tests/update.sh` |
+| Operators cannot put a page at a name of the console: error pages, access policies, security profiles, files, other spellings of its port, before the first sign-in, and beside other apps behind one inner proxy | tested, **without a review by somebody else after the last corrections**. The inner proxy was a test program, not nginx | `TestErrorPagesAreNotTheWebsite`, `TestDefaultErrorPageIsNotForTheConsole`, `TestOperatorsAndThePolicyOfTheConsole`, `TestOperatorsBeforeTheFirstSignIn`, `TestOperatorsAndOtherSpellings`, `TestProfileCannotLeadAwayFromTheConsole`, `TestOperatorsAndFilesBesideTheConsole`, `TestConsoleBehindAnInnerProxy`, `tests/update.sh`, browser test "an error page cannot act as the website" |
+| A new name for the console comes with the IP rules of the old one; rules of a deleted website hold until that is published | tested | `TestAWebsiteIsSavedWithTheRulesOfAnother`, `TestRulesOfADeletedWebsiteHoldUntilItIsGone`, browser test |
+| `wabby console open` and `close`: with the engine down, a drop rule, a ban, a wrong list, a limit of connections that is reached, and locked sign-ins | tested | `TestConnectionLimitAndTheWindow`, `TestConsoleCommand`, `TestWindow`, `TestWindowOfTheCommand`, `TestWindowOpensTheConsole`, `TestWindowEndsByItself`, `tests/smoke.sh` |
+| The console on port 80 while the engine keeps failing | tested, with another program on port 443 and with a saved configuration that stops the engine. An engine that hangs without stopping, and a port 80 that cannot be opened, are not covered | `TestStandby`, `TestRescueByState`, `TestRescueByIPRule`, `TestServeGivesThePortBack`, `tests/smoke.sh` |
+| Start without the websites, and back to an earlier revision | tested; the buttons in the browser with given answers, not with an engine that really crashes | `TestStartWithoutTheWebsites`, `TestStartWithoutTheWebsitesIsForgotten`, `tests/smoke.sh`, browser test |
+| Only trusted networks | tested. The tests send the headers of a proxy themselves. nginx 1.30, HAProxy 3.5, Caddy 2.11 and Traefik 3.8 were tried by hand in front of a container; **the rules for ranges and for proxies that are not entered came after that and were tested only with headers**. A real IPv6 gateway and host networking were not tried | `TestARangeOfLocalProxiesIsRefused`, `TestARangeOfAPublicNetworkOfThisMachine`, `TestAProxyThatIsNotEntered`, `TestAnotherProxyInAHeaderOfItsOwn`, `TestTrustedNetworks`, `TestTrustedNetworksThatAreRefused`, `TestOnlyApprovedProxiesCount`, `TestUnknownVisitorOfAProxyIsKeptOut`, `TestGateways`, `tests/smoke.sh`, browser test |
+| Strangers cannot lock a browser out that signed in before; tries over IPv6 count per /64 | tested | `TestStrangersDoNotLockAKnownBrowser`, `TestStrangersDoNotLockTheCodes`, `TestStrangersDoNotLockPasskeys`, `TestSignInLockOverIPv6` |
+| A session made over plain HTTP is refused over HTTPS | tested | `TestPlainSessionIsRefusedOverHTTPS` |
+| The test of the console's address | tested with Wabby's own certificate and with an unknown issuer, not with a public one. It comes from the server itself and uses the DNS server of this machine, so it cannot see what a router does | `TestAddressTest`, `TestAddressTestFindsTheFault`, `TestAddressTestRefuses`, `TestPublicAddress` |
+| The window Secure Wabby | tested in Chrome with Wabby's own certificate. **A real Let's Encrypt request from this window was not made**, neither through DNS nor through port 80; a certificate that signed itself was imported in it. By hand it was also used in the Firefox and WebKit builds of Playwright, before the last corrections. **Not tried on a real phone** or in Safari itself | browser tests from "the notice about plain HTTP" to "a page outside the trusted networks" |
+| A restore on a new server: old password, websites, files, certificate, everybody signed out, the address open until the first sign-in at the name | tested with tiny backups, **not with a large one** | `TestStateAfterARestore`, `TestRestoreWithTheSameRevisionNumber`, `TestRestoreEndsSessionsAndSaysThatTheAddressIsOpen`, `tests/restore.sh` |
 
 ## Console
 
@@ -130,20 +157,23 @@ Run by hand against a running console on 13 December 2026: `status`, `validate`,
 
 ## Container
 
-`tests/smoke.sh`, run on 13 December 2026 with the project's `docker-compose.yaml` and the hardened flags:
+`tests/smoke.sh`, run on 29 December 2026 with the project's `docker-compose.yaml` and the hardened flags. Port 8090 is not open until the last steps turn its line on:
 
 - the example password is refused; a real one creates the administrator
 - `wabby`, the engine and the console are three processes, each running as user 1000 with an empty capability set and `no-new-privileges`
 - the administrator's credentials are in no process environment: process 1, the engine, the console, and a command run with `docker exec`
 - the health check, which asks both programs, reports healthy
-- sign-in over plain HTTP; the cookie is not marked Secure
+- sign-in over plain HTTP at the IP address on port 80; the cookie is not marked Secure
 - a website is created and published, then served over HTTP and over HTTPS with a certificate from the internal CA
 - a script-injection request is answered 403
 - the engine keeps serving while the console is frozen and after the console is ended; the console is started again and the engine is not restarted
 - websites are served again after the container restarts
+- an engine that keeps failing: the console on port 80, and the port goes back to the engine
+- the first sign-in at the console's own name closes the IP address, and `wabby console open` opens it for a while
+- a list of trusted networks holds for another container and for the gateway
 - `wabby-console reset-password` through `docker exec`
 
-Run locally on linux/arm64 and by CI on linux/amd64.
+1.6.0 was run by hand on linux/amd64 only. The release runs it on both processors.
 
 ## Not built
 

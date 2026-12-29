@@ -172,8 +172,14 @@ var migrations = []string{
 	// it proves nothing about whose it is, and single sign-on does not link the account by it.
 	`ALTER TABLE users ADD COLUMN email_trusted INTEGER NOT NULL DEFAULT 1;`,
 	// secure = 0: the session was made over plain HTTP, where its cookie could be read, so it does
-	// not count over HTTPS. How older sessions were made is not known; they stay valid.
+	// not count over HTTPS.
 	`ALTER TABLE sessions ADD COLUMN secure INTEGER NOT NULL DEFAULT 1;`,
+	// host: the name or address at which the session was made. It counts nowhere else, and it ends
+	// when that name stops leading to the console.
+	`ALTER TABLE sessions ADD COLUMN host TEXT NOT NULL DEFAULT '';`,
+	// The older sessions end: nobody knows where they were made, and their cookies had a name that every
+	// Wabby used, so the engine could not tell them from those of another one.
+	`DELETE FROM sessions WHERE host = '';`,
 }
 
 // insightsMigrations belong to the separate traffic database, so heavy statistics never bloat

@@ -12,7 +12,8 @@ The full list. The [README](../README.md#features) has the short version, and th
 - Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
 - Apps below a path: an upstream address may contain one (`http://app:3000/base`), and a route can remove its own path before passing on ([guide](guides/apps.md#an-app-below-a-path))
-- PHP through FastCGI, redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
+- PHP through FastCGI, with a limit you set for the space that uploads may take on the server
+- Redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Edit, upload and delete a website's files in the browser, live at once
 - Versions: upload a whole site as a ZIP, make it live in one step, and go back to an older version just as fast (also from a script, with an API token)
 - Git deploy: fetch a website from a Git repository over HTTPS, by hand or on every push with a webhook at the website's own address (the console can stay private); each deploy is a new version
@@ -46,6 +47,8 @@ The full list. The [README](../README.md#features) has the short version, and th
 - Dashboard, traffic statistics, live access log, security events, upstream health
 - Every change goes into a draft. You review a diff, publish in one step and can roll back to any earlier revision
 - Encrypted backups with restore, scheduled or by hand, with scheduled ones copied to S3 storage or an SFTP server
+- Secure Wabby: a name and HTTPS for the console itself in one window, with a test of the address. The server's IP address then closes for the console
+- Who can open the console: everyone, or only trusted networks. A command on the server lets you back in for 30 minutes
 - Users with roles, first and last name and a profile picture, sign-in with a passkey (fingerprint, face or device PIN), two-factor sign-in that you can require, single sign-on (OpenID Connect), API tokens, audit log, and an alert for a sign-in from a new address
 - Notifications by email, ntfy or webhook
 - A REST API (`/api/v1/openapi.json`) and a command line tool, `wabby-cli`

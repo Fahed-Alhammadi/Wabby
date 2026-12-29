@@ -17,3 +17,4 @@ Short records of decisions that are expensive to change. Add a new numbered file
 | [0011](0011-website-defaults.md) | Website defaults are filled in by the console; error pages are never files |
 | [0012](0012-ip-lists-and-custom-rules.md) | IP lists live apart from the configuration; list rules and custom rules |
 | [0013](0013-sign-in-page.md) | A sign-in page of Wabby's own; the cookie says who, the engine knows what |
+| [0014](0014-console-address.md) | The console is reached on port 80 first, then at a name of its own |

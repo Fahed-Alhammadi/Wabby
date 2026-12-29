@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // The secret store encrypts everything sensitive (certificate keys, DNS tokens, mail passwords,
@@ -36,6 +37,24 @@ func loadMasterKey(dir string) ([]byte, error) {
 		return nil, fmt.Errorf("cannot create the master key: %v", err)
 	}
 	return key, nil
+}
+
+// loadInstance reads the short random name of this installation, or makes one. It is a file of this
+// machine and not in a backup, so a copy of the installation gets another one.
+func loadInstance(dir string) (string, error) {
+	path := filepath.Join(dir, "instance")
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if id := string(trimSpace(b)); len(id) == 12 && strings.Trim(id, "0123456789abcdef") == "" {
+		return id, nil
+	}
+	id := randomToken(6)
+	if err := os.WriteFile(path, []byte(id+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("cannot save the name of this installation: %v", err)
+	}
+	return id, nil
 }
 
 func trimSpace(b []byte) []byte {

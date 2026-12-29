@@ -52,9 +52,11 @@ func (e *Engine) windowOpen() bool {
 // droppedConn is a connection that an IP rule closes at once, but which was let in on port 80 while
 // the window was open. Before the request is read nobody can tell whether it is for the console.
 // Everything else on it is closed without an answer, also after the window has ended. That
-// includes what net/http answers by itself, such as a request it cannot read.
+// includes what net/http answers by itself, such as a request it cannot read. A connection beyond the
+// limit of all connections is let in the same way.
 type droppedConn struct {
 	net.Conn
+	full   bool        // it is beyond the limit; no IP rule is about it
 	answer atomic.Bool // the request that is being answered is for the console
 }
 
@@ -66,16 +68,22 @@ func (c *droppedConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
+// spareConns is how many connections beyond the limit there can be on port 80 while the window is open.
+const spareConns = 128
+
 type droppedKey struct{}
 
 func markDropped(ctx context.Context, c net.Conn) context.Context {
 	if d, ok := c.(*droppedConn); ok {
+		if d.full {
+			ctx = door.WithConn(ctx, d.Conn)
+		}
 		return context.WithValue(ctx, droppedKey{}, d)
 	}
 	return ctx
 }
 
-// dropped returns the connection of a request if an IP rule closes it, else nil.
+// dropped returns the connection of a request if an IP rule or the limit closes it, else nil.
 func dropped(r *http.Request) *droppedConn {
 	c, _ := r.Context().Value(droppedKey{}).(*droppedConn)
 	return c
@@ -106,6 +114,7 @@ func (e *Engine) atAddress(rt *runtime, r *http.Request, info *reqInfo) bool {
 // while the window is open.
 func (e *Engine) serveAtAddress(w http.ResponseWriter, r *http.Request, info *reqInfo) {
 	info.atAddress = true
+	door.Asked(r)
 	if e.windowOpen() {
 		e.console.ServeHTTP(w, r)
 		return

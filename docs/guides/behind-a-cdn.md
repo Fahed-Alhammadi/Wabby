@@ -27,8 +27,9 @@ here:
 - Amazon CloudFront: the `CLOUDFRONT` entries of <https://ip-ranges.amazonaws.com/ip-ranges.json>
 - bunny.net, Akamai and others: see their documentation
 
-For a proxy of your own on the same machine or network, enter its address, for example `172.18.0.0/16` or
-`192.168.1.10`.
+For a proxy of your own on the same machine or network, enter its single address, for example `172.18.0.5` or
+`192.168.1.10`, not the whole network: every machine in a range could say who its visitors are. A container keeps its address when you
+give it one with `ipv4_address` in its compose file.
 
 Do not enter `0.0.0.0/0`. That would let every visitor choose the address Wabby sees.
 

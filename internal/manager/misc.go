@@ -157,7 +157,7 @@ func (m *Manager) hStream(c *ctx) error {
 		m.hub.mu.Unlock()
 	}()
 	// The list of trusted networks may have changed since the check, before this page was counted.
-	if why := m.keptOut(c.ip); why != "" {
+	if why := m.refuses(c.r); why != "" {
 		return &apiError{Status: 403, Code: "network", Message: why}
 	}
 	if m.addressClosed(c.r) {
@@ -338,7 +338,7 @@ func (m *Manager) openAPI() map[string]any {
 			"description": "Sign in to get a session cookie and send its CSRF token in X-CSRF-Token on writes, or send an API token as a Bearer token."},
 		"paths": paths,
 		"components": map[string]any{
-			"securitySchemes": map[string]any{"session": map[string]any{"type": "apiKey", "in": "cookie", "name": sessionCookie},
+			"securitySchemes": map[string]any{"session": map[string]any{"type": "apiKey", "in": "cookie", "name": m.sessionCookie()},
 				"token": map[string]any{"type": "http", "scheme": "bearer"}},
 			"schemas": map[string]any{"Error": map[string]any{"type": "object", "properties": map[string]any{"error": map[string]any{"type": "object",
 				"properties": map[string]any{"code": map[string]any{"type": "string"}, "message": map[string]any{"type": "string"},

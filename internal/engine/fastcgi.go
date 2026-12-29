@@ -407,7 +407,15 @@ type uploadSpace struct {
 	mu   sync.Mutex
 	used int64                // what counts of all visitors
 	by   map[string]*uploader // per visitor, as limitKeyIP names them
+
+	// The last search for slow uploads: when it was, and the most that ending all of them would give back.
+	searched time.Time
+	slow     float64
 }
+
+// searchEvery is how long such an answer counts. Without it a flood of requests for a full space would
+// have thousands of uploads looked through for each of them, while all others wait for the lock.
+const searchEvery = 100 * time.Millisecond
 
 // uploader is what one visitor has stored.
 type uploader struct {
@@ -426,6 +434,7 @@ func (s *uploadSpace) resize(size int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.size.Store(size)
+	s.searched = time.Time{}
 	s.used = 0
 	for _, v := range s.by {
 		s.used += s.counted(v.n)
@@ -499,27 +508,33 @@ func (s *uploadSpace) count(who string, v *uploader, n int64) {
 // makeRoom ends slow uploads until n more bytes of u fit. It chooses first: nobody is ended when that
 // would not be enough, nor when it is the turn of u itself.
 func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
-	var slow []slowOne
+	had := int64(0)
+	if v := s.by[u.who]; v != nil {
+		had = v.n
+	}
+	need := s.used + s.counted(had+n) - s.counted(had) - s.size.Load()
 	now := s.now()
+	if now.Sub(s.searched) < searchEvery && s.slow < float64(need) {
+		return nil
+	}
+	var slow []slowOne
+	s.searched, s.slow = now, 0
 	for _, v := range s.by {
 		for f := range v.files {
 			// Of a visitor above the share only the share counts, so each upload counts for its part of it.
 			holds := float64(f.n) / float64(v.n) * float64(s.counted(v.n))
 			if again := holds / (f.speed(now) + leastSpeed); again > slowUpload.Seconds() {
 				slow = append(slow, slowOne{f, again})
+				s.slow += holds + 1 // at least what it can give back, whatever is rounded off
 			}
 		}
 	}
 	slices.SortFunc(slow, func(a, b slowOne) int {
 		return cmp.Or(cmp.Compare(b.again, a.again), cmp.Compare(b.f.n, a.f.n))
 	})
-	had := int64(0)
-	if v := s.by[u.who]; v != nil {
-		had = v.n
-	}
 	// left is what a visitor would still have, and free what the shared room would get back.
 	left := map[string]int64{}
-	free, need := int64(0), int64(0)
+	free := int64(0)
 	end := func(f *heldFile, back bool) {
 		was, ok := left[f.who]
 		if !ok {
@@ -539,7 +554,6 @@ func (s *uploadSpace) makeRoom(u *heldFile, n int64) (ended []*heldFile) {
 	// A little more than needed, so that thousands of small uploads are not sorted again for every write.
 	spare := min(s.size.Load()/256, 16<<20)
 	enough := func() bool { return free >= need+spare }
-	need = s.used + s.counted(had+n) - s.counted(had) - s.size.Load()
 	var chosen []*heldFile
 	for _, c := range slow {
 		if c.f == u || enough() {

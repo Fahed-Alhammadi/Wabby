@@ -59,8 +59,8 @@ You need Docker with the Compose plugin.
 
 ```bash
 mkdir wabby && cd wabby
-curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/docker-compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/main/.env.example
+curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.6.0/docker-compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.6.0/.env.example
 ```
 
 Open `.env` and choose your own administrator password, 12 characters or more. Wabby does not start with the example
@@ -70,12 +70,14 @@ password. Then:
 docker compose up -d
 ```
 
-Open `http://YOUR_SERVER:8090`, sign in, and follow **Getting started**. Wabby makes its own keys on the first start, so
-there is nothing else to generate.
+Open `http://YOUR_SERVER_IP` in a browser, with the IP address and not a name, and sign in. **Getting started** begins with
+**Secure Wabby**: one window that gives the console a name and HTTPS of its own. Sign in once at the new address, and the
+console closes at the IP address. Wabby makes its own keys on the first start, so there is nothing else to generate.
 
 > [!IMPORTANT]
-> Keep the console on your own network or behind HTTPS. [Installing Wabby](docs/guides/install.md) shows how, and explains
-> the two files, Docker secrets and the optional settings.
+> Until then the console is open at the IP address, without encryption. If your router already sends port 80 to this server,
+> the internet can reach the sign-in page too, so do this first. [Installing Wabby](docs/guides/install.md) explains it, with
+> the way back in, Docker secrets and the optional settings.
 
 ## Features
 
@@ -114,6 +116,7 @@ there is nothing else to generate.
 - Live access log, traffic figures and security events that name the rule that matched
 - Encrypted backups on a schedule, copied to S3 storage or an SFTP server
 - Users with roles, passkeys, single sign-on, an audit log, and alerts by email, ntfy or webhook
+- A name and HTTPS for the console itself, open to everyone or only to networks you trust
 - A REST API and a command line tool
 
 [**See the full list of features**](docs/features.md)
@@ -123,10 +126,11 @@ there is nothing else to generate.
 ```mermaid
 flowchart LR
     visitor(["Visitors"]) -- "80, 443" --> engine
-    you(["You"]) -- "8090" --> console
+    you(["You"]) -- "80, 443" --> engine
     subgraph container ["One container"]
         engine["<b>wabby-engine</b><br>serves, proxies, HTTPS, firewall"]
         console["<b>wabby-console</b><br>web interface, API, database, certificates"]
+        engine -- "the console's own name<br>over a private socket" --> console
         console == "checked configuration<br>over a private socket" ==> engine
     end
     engine --> files["Your websites"]
@@ -135,7 +139,8 @@ flowchart LR
 
 Two separate programs share one container. The console checks every configuration and hands it to the engine as a whole. The
 engine checks it again, and keeps the last one that worked. **If the console stops, your websites keep running**, and after a
-restart the engine is back before the console is.
+restart the engine is back before the console is. If the engine cannot start, a new installation opens the console on port 80,
+so that you can repair it.
 
 Wabby contacts only what you set up: the certificate authority, your DNS provider, notification channels, the place for
 backup copies, IP lists you download, your Git repositories, and services for sign-in or CrowdSec if you use them.
@@ -149,7 +154,7 @@ docker compose pull && docker compose up -d
 ```
 
 A section marked **Before you update** needs something from you. Your websites are away for a few seconds while the
-container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.5.3`.
+container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.6.0`.
 
 ## Backup and restore
 
@@ -157,13 +162,13 @@ container restarts. To stay on one version, write it in the compose file: `ghcr.
 Let Wabby do it on a schedule and copy it to S3 storage or a NAS: a backup on the same disk does not survive that disk.
 
 A backup opens only with its passphrase, so keep that somewhere else. To move to a new server, install Wabby there, upload the
-newest backup and restore it.
+newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new-server)).
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [Installing Wabby](docs/guides/install.md) | The two files, keeping the console private, Docker secrets |
+| [Installing Wabby](docs/guides/install.md) | The two files, an address for the console, the way back in, Docker secrets |
 | [Everyday use](docs/guides/using-wabby.md) | Websites, certificates, passkeys, the command line, a lost password |
 | [App guides](docs/guides/apps.md) | Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich, Gitea, Grafana, PHP apps |
 | [One sign-in for all your apps](docs/guides/sign-in-page.md) | Setting it up, people and groups, phone apps |

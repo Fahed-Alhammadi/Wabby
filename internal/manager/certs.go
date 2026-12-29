@@ -21,6 +21,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,6 +63,39 @@ type Certificate struct {
 	DaysLeft      *int     `json:"daysLeft"`
 	certPEM       string
 	keySecret     string
+	// retired: Wabby's own certificate of a website that is set to use another one now. It is shown only
+	// while there is no other.
+	retired bool
+}
+
+// markRetired finds these certificates for a configuration. Once it is published, certificateTick lets go
+// of such a certificate: it belongs to no website then and is not renewed.
+func markRetired(certs []*Certificate, d *Dump) {
+	manual := map[string][]string{} // names by website
+	for _, r := range d.Resources[kindSite] {
+		var s SiteRes
+		if json.Unmarshal(r.Data, &s) == nil && s.CertMode == "manual" {
+			manual[r.ID] = s.Domains
+		}
+	}
+	for _, r := range d.Resources[kindRedirect] {
+		var s RedirectRes
+		if json.Unmarshal(r.Data, &s) == nil && s.CertMode == "manual" {
+			manual["redirect-"+r.ID] = s.Domains
+		}
+	}
+	for _, c := range certs {
+		if c.retired = false; c.Source != "internal" {
+			continue
+		}
+		if c.SiteID != "" {
+			_, c.retired = manual[c.SiteID]
+			continue
+		}
+		for _, names := range manual {
+			c.retired = c.retired || !c.AutoRenew && slices.ContainsFunc(names, func(n string) bool { return hasName(c.Domains, n) })
+		}
+	}
 }
 
 const certCols = `id, name, domains, source, issuer, challenge, dns_provider_id, key_type, not_before, not_after, fingerprint, cert_pem,
@@ -121,6 +155,11 @@ func (m *Manager) activeCertificates(ctx context.Context) ([]config.Certificate,
 	if err != nil {
 		return nil, err
 	}
+	d, err := m.runningDump(ctx)
+	if err != nil {
+		return nil, err
+	}
+	markRetired(certs, d)
 	m.accessMu.Lock()
 	a := m.access
 	m.accessMu.Unlock()
@@ -134,7 +173,11 @@ func (m *Manager) activeCertificates(ctx context.Context) ([]config.Certificate,
 			m.log.Warn("certificate key cannot be read", "certificate", c.Name)
 			continue
 		}
-		out = append(out, config.Certificate{ID: c.ID, Domains: c.Domains, CertPEM: c.certPEM, KeyPEM: key, YieldsAt: yieldsAt(a, c)})
+		yields := yieldsAt(a, c)
+		if c.retired {
+			yields = c.Domains
+		}
+		out = append(out, config.Certificate{ID: c.ID, Domains: c.Domains, CertPEM: c.certPEM, KeyPEM: key, YieldsAt: yields})
 	}
 	return out, nil
 }

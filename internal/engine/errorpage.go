@@ -43,6 +43,33 @@ small{color:#667085;font:.75rem ui-monospace,SFMono-Regular,Menlo,monospace}
 </html>
 `
 
+// An error page is shown at the address that was asked for, and so would belong to the website there. It
+// must not act as that website: whoever writes the default page is not always the one who may sign in
+// there. Scripts of an own page run, but as a page from nowhere, without cookies and stored data.
+const (
+	ownPageCSP = "sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox " +
+		"allow-top-navigation-by-user-activation"
+	builtinPageCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; sandbox"
+)
+
+// errorPageOf is the page for a website. One that leads to the console, or is the sign-in page, never
+// shows a page that somebody wrote.
+func (s *siteRT) errorPageOf() *config.ErrorPage {
+	if s.toConsole && s.cfg.ErrorPage != nil {
+		return &config.ErrorPage{}
+	}
+	return s.cfg.ErrorPage
+}
+
+// strangerPage is the page for a request that belongs to no website. At the server's own addresses the
+// console may be open, on this port or on another one.
+func strangerPage(page *config.ErrorPage, host string) *config.ErrorPage {
+	if _, err := netip.ParseAddr(host); page != nil && (err == nil || host == "localhost") {
+		return &config.ErrorPage{}
+	}
+	return page
+}
+
 // errorPageFor says whether the engine's own error answer goes out as a page. Only browsers
 // get one: a program that asked for JSON keeps the short text.
 func errorPageFor(r *http.Request, info *reqInfo, code int) bool {
@@ -55,10 +82,11 @@ func errorPageFor(r *http.Request, info *reqInfo, code int) bool {
 // writeErrorPage sends the page. Every value put into it is escaped.
 func writeErrorPage(w http.ResponseWriter, r *http.Request, page *config.ErrorPage, code int, title, msg string) {
 	id := infoFrom(r).ID
-	tpl := builtinErrorPage
+	tpl, csp := builtinErrorPage, builtinPageCSP
 	if page != nil && page.HTML != "" {
-		tpl = page.HTML
+		tpl, csp = page.HTML, ownPageCSP
 	}
+	infoFrom(r).pageCSP = csp
 	body := strings.NewReplacer(
 		"{{status}}", fmt.Sprint(code),
 		"{{title}}", html.EscapeString(title),

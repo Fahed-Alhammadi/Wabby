@@ -12,8 +12,108 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.6.0 (2026-12-29)
+
+**Secure Wabby: set up on port 80, a name and HTTPS for the console in one window, and a way back in when you are locked out.**
+
+**Before you update:** keep your `docker-compose.yaml` as it is, and the ways to the console stay the same. It stays on port 8090, and
+port 80 at the server's IP address stays closed. Everybody signs in to the console once more after the update.
+
+If you open the console through a website of Wabby that leads to the server's own address, such as `http://host.docker.internal:8090` or
+`http://SERVER-IP:8090`, an administrator must be the first to sign in there. Such a website needs a pool with the console as its only server, and
+for that first sign-in no other routes, no changed headers and no access policy that asks another server. Wabby says what is in the way.
+
+If other people have the role Operator, look at the routes and access policies of every website that leads to the console before you sign in
+there. Until now operators could change those that lead to its port. From 1.6 on only administrators can.
+
+If you also take the new `docker-compose.yaml`: it no longer has the line for port 8090. Put `- "8090:8090"` back under `ports:`
+to keep that way in, or first give the console a name of its own with **Secure Wabby** (Settings, Secure address). Without the line,
+this command on the server opens the console at `http://SERVER-IP` for 30 minutes: `docker exec wabby wabby console open`.
+
+**New**
+- A new installation needs only ports 80 and 443. The first setup is at `http://SERVER-IP`, by IP address and not by name. This
+  page is not encrypted, and it stays open until you close it with Secure Wabby.
+- **Secure Wabby** gives the console a name and HTTPS of its own in one window: choose the name and the certificate, publish, and
+  Wabby tests the address. The test runs on this server and works whatever the router does. The window is under Getting started,
+  Settings and Account.
+- New installations: once an administrator has signed in at that name over HTTPS, the console no longer opens at the IP address,
+  which then answers "not found". It opens again, with a message to you, when none of the names at which an administrator signed
+  in leads to the console any more, or when a certificate that browsers may not trust takes the place of the good one.
+- `docker exec wabby wabby console open` lets you back in on every installation. For 30 minutes the console opens at
+  `http://SERVER-IP`, whatever IP rules, bans, trusted networks and sign-in locks say. You still sign in with a password.
+  `docker exec wabby wabby console close` ends it earlier.
+- Settings, **Secure address**: how the console is reached, who can open it, whether a passkey or two-factor code is required, and
+  whether the IP address stays open. "Only trusted networks" refuses everybody else at the name, the IP address and port 8090,
+  also with an API token. A list without your own address is not saved, nor one from an address that Docker or the router hides.
+- With trusted networks, only proxies that an administrator approved may say where a visitor is. A later change of the trusted
+  proxies waits for approval on the same page. Enter each proxy of your own by its single address: a range in a private network is
+  not accepted there. A proxy that is not entered at all is noticed when it adds the usual headers, and then nobody gets in through
+  it. One that adds none, such as nginx with only `proxy_pass`, cannot be noticed: never put its address in the list.
+- When the engine cannot start, port 80 no longer stays dead. New installations open the console there between the tries, so you
+  can repair what is wrong. Installations from before 1.6 answer a short 503.
+- When the saved configuration itself stops the engine, an administrator can start it once without the websites and then go back
+  to an earlier revision. After an ordinary crash the websites still come back by themselves.
+- A notice says when the console is open over the network without encryption. "Not now" hides it in that browser.
+- The console warns before you publish, go back to a revision or import a configuration when it would lose its own address. A page
+  that is still open at an address that no longer leads to the console says so, and where to go.
+
+**Security**
+- Websites and sign-in services never get the cookies of the console any more. Before, a browser went on to send them to a name that
+  had led to the console, so whoever published an app there could take over the session.
+- A session counts only at the name or address where it was made, and ends when that name stops leading to the console. Sessions
+  from before the update end.
+- The cookies of the console have a name of their own on every installation, so two Wabbys at the same address, or one behind the
+  other, no longer get in each other's way.
+- Only administrators can use a name of the console or its sign-in page for another website or redirect. The same holds for names that
+  stop leading there from 1.6 on.
+- An operator who puts a page at a name of the console can act as an administrator who is signed in there. These ways are closed:
+  - A website that leads to the console through its port, for example `http://127.0.0.1:8090`, can only be made, changed and deleted
+    by administrators, like the other websites of the console. The same holds for the pools, access policies and files of all
+    of them. Wabby asks the servers of a website whether they lead to the console before an operator may change it.
+  - The default error page never shows at an address of the console or its sign-in page. There you see Wabby's own page.
+  - Redirects and browser headers of a security profile do not hold for websites that lead to the console.
+
+**Changed**
+- An error page of your own is shown without the rights of the website: its scripts run, but cannot read cookies or stored data, or
+  use the website in the name of a visitor. Fonts that it loads from the website need a CORS header.
+- "Most connections at once" must be at least 100, or 0 for no limit. A lower number that you have already stays. While `wabby console open`
+  holds, the limit does not keep you out of the console at the IP address.
+- When a website uses an imported certificate, the one that Wabby made for it before is no longer shown there, also when it
+  ends later.
+- Uploads to PHP websites share a space on the server. When it is full, uploads that hardly move are ended with 503 to make room, so
+  a few visitors who send almost nothing no longer keep everybody else out. Uploads that really move go on, and new ones above
+  64 KB are refused until there is room. The size is now a setting (Settings, Engine and network, Protocols and limits): from 1 GB
+  to 1 TB, 4 GB unless you change it, and one visitor gets a quarter.
+- When an upload finds no room, Security events says so, at most once a minute.
+- A sign-in made over plain HTTP from now on does not count at the console's HTTPS address. Sign in there once more.
+- After a backup is restored, everybody signs in to the console again.
+- Wrong passwords from strangers no longer lock you out in a browser in which you signed in before. It has a count of its own, with the
+  same number of tries. Over IPv6, wrong tries count for the whole /64 network.
+- An administrator who signed in with a passkey can require two-factor sign-in without setting up codes first.
+- New websites and redirects cannot have a name that ends in a number, such as `*.2.10`, because browsers read it as an IP
+  address. Names you already have stay.
+- The public address in Settings must be a bare address such as `https://wabby.example.com`. One that you saved before stays.
+- New installations: only administrators can add, remove or stop renewing a certificate for a name of the console or its sign-in page.
+- Getting started begins with Secure Wabby. A website that only leads to the console does not tick the other steps.
+
 **Fixed**
-- The audit log, Notifications and Analytics in the console no longer scroll on into empty space below the content.
+- After a restore, the engine could go on with the old websites when the backup and the server had the same revision number.
+- Checking or restoring a large backup no longer fails after 5 minutes when you open the console through Wabby itself.
+- A Settings page that was left open no longer puts an older two-factor rule back.
+- IP rules of a deleted website hold until the deletion is published. They ended at once, while the website still ran, and were lost when
+  you discarded the draft.
+- After a window is closed, the keyboard goes on where it was. Errors no longer show the internal names of fields.
+- The audit log, Notifications and Insights in the console no longer scroll on into empty space below the content.
+
+**API**
+- `GET` and `PUT /console-access` show and change how the console can be opened, and by whom. `POST /console-access/test` tests its
+  address, and `PUT /console-access/public-address` makes it the public address.
+- `GET /config/warnings` says what to know before publishing, and `POST /config/import` answers with the same warnings.
+- `POST` and `DELETE /engine/start-without-websites`, and `POST /engine/start-websites`. `GET /engine/status` says whether the engine
+  runs, or will start, without the websites.
+- `POST` and `PUT /sites` take `copyRulesFrom`, the ID of a website whose IP rules the saved one gets too.
+- Requests from outside the trusted networks get 403 with the code `network`.
+- `GET` and `PUT /settings/engine` have `phpUploadSpaceMB`.
 
 ## 1.5.3 (2026-12-28)
 

@@ -6,18 +6,23 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // upState is the health of one upstream. It lives in the engine, not in a runtime, so a
@@ -122,6 +127,17 @@ type poolRT struct {
 	wmu       sync.Mutex
 	cancel    context.CancelFunc
 	events    *eventLog
+	console   bool     // config.Global.ConsolePools
+	consoleAt []string // config.Global.ConsoleAddresses
+}
+
+// onlyHere refuses a connection that leaves this machine. The console found that the names of its pool
+// lead here, but a name can lead elsewhere a moment later, and the cookies of the console go there.
+func onlyHere(_, address string, _ syscall.RawConn) error {
+	if ap, err := netip.ParseAddrPort(address); err != nil || !door.IsThisMachine(ap.Addr()) {
+		return errors.New("the console is not at this address any more")
+	}
+	return nil
 }
 
 func buildPool(cfg *config.Pool, reg *healthRegistry, events *eventLog) (*poolRT, error) {
@@ -170,9 +186,21 @@ func (p *poolRT) transport(a *config.ProxyAction) *http.Transport {
 	if idle == 0 {
 		idle = 90 * time.Second
 	}
+	d := &net.Dialer{Timeout: connect, KeepAlive: 30 * time.Second}
+	dial := d.DialContext
+	if p.console {
+		here := *d
+		here.Control = onlyHere
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if slices.Contains(p.consoleAt, addr) {
+				return d.DialContext(ctx, network, addr)
+			}
+			return here.DialContext(ctx, network, addr)
+		}
+	}
 	tr := &http.Transport{
 		Proxy:                  nil,
-		DialContext:            (&net.Dialer{Timeout: connect, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:            dial,
 		TLSHandshakeTimeout:    10 * time.Second,
 		ResponseHeaderTimeout:  time.Duration(a.ResponseHeaderTimeoutSec) * time.Second,
 		IdleConnTimeout:        idle,

@@ -1,5 +1,5 @@
 # Common tasks. `make` builds everything into ./bin.
-VERSION ?= 1.5.3
+VERSION ?= 1.6.0
 BUILD   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/fahed-alhammadi/wabby/internal/version.Version=$(VERSION) -X github.com/fahed-alhammadi/wabby/internal/version.Build=$(BUILD)
 
@@ -15,7 +15,7 @@ build:          ## build the programs into ./bin
 
 test:           ## run every test with the race detector
 	go vet ./...
-	go test -race ./...
+	go test -race -timeout 25m ./...
 
 lint:           ## the checks CI runs besides the tests
 	test -z "$$(gofmt -l cmd internal)"

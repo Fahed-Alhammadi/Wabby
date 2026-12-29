@@ -49,7 +49,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # a stuck step ends here instead of holding a runner for six hours
+    timeout-minutes: 35 # a stuck step ends here instead of holding a runner for six hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +60,8 @@ jobs:
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal)"
       - run: go vet ./...
-      - run: go test -race ./...
+      # The tests of the console alone come close to Go's own limit of 10 minutes on a slow runner.
+      - run: go test -race -timeout 25m ./...
 
   web:
     name: Web interface

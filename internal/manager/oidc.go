@@ -359,6 +359,10 @@ func (m *Manager) oidcRoutes() {
 			return fail("This account is disabled.")
 		}
 		s, err := m.newSession(rctx, c.w, c.r, u, false, "sso")
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return fail(ae.Message)
+		}
 		if err != nil {
 			return fail("The session could not be created.")
 		}

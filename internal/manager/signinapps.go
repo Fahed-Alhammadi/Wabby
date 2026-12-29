@@ -137,8 +137,11 @@ func (m *Manager) setAppAccess(ctx context.Context, siteID string, in *appAccess
 	if isSignInSite(&site) {
 		return "", errConflict("This is the sign-in page itself.")
 	}
-	if opensConsole(stored.Data) && !admin {
-		return "", errForbidden("Only an administrator can change who opens this console.")
+	if !admin {
+		w := m.waysOf(d, map[question]bool{})
+		if w.ask(ctx, kindSite, siteID); w.keeps(kindSite, siteID) {
+			return "", errForbidden("Only an administrator can change who opens this console.")
+		}
 	}
 
 	var policy *DumpRes // to be stored

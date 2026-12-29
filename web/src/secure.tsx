@@ -21,6 +21,9 @@ export const onlyConsole = (s: Res<Site>) => isConsoleSite(s) && s.data.routes.e
 /** The way back in, on the server. */
 export const openCommand = 'docker exec wabby wabby console open'
 
+/** Puts a damaged access.json right: it is deleted, and Wabby makes a new one when it starts. */
+export const repairCommands = ['docker exec wabby wabby-entrypoint rm /data/console/access.json', 'docker restart wabby']
+
 export const covers = (domains: string[], name: string) => domains.includes(name) || domains.includes('*' + name.slice(name.indexOf('.')))
 
 type Ports = { publicHttpPort?: number; publicHttpsPort?: number }
@@ -144,16 +147,20 @@ export function AddressClosed({ host, window: over }: Closed) {
   const ports = usePorts()
   // A page that missed the message, for example on a phone that slept, may still know when the time ended.
   const ended = over || (!host && !!access?.windowUntil && Date.parse(access.windowUntil) <= Date.now())
-  const proven = host || access?.confirmedHost
-  const url = proven ? siteAddress(proven, true, ports).replace(/\/$/, '') : known.published ? known.url : ''
-  const moved = !!proven && !ended
+  // What is known may still say that this page is at the console's own name.
+  const here = window.location.hostname
+  const gone = window.location.protocol === 'https:'
+  const proven = [host, access?.confirmedHost].find((h) => h && !(gone && h === here))
+  const url = proven ? siteAddress(proven, true, ports).replace(/\/$/, '') : known.published && !(gone && known.name === here) ? known.url : ''
+  const moved = !!proven && !ended && !gone
   return (
     <div className="flex w-full max-w-md flex-col items-center text-center" role="alert">
       <span className="mb-4 grid size-12 place-items-center rounded-[14px] bg-(--tone-green) text-white"><Lock size={22} aria-hidden /></span>
-      <h1 className="text-[18px] font-semibold">{moved ? 'Wabby has moved to its secure address' : ended ? 'The time of the command is over' : 'Wabby no longer opens at this address'}</h1>
+      <h1 className="text-[18px] font-semibold">{gone ? 'This address no longer leads to Wabby' : moved ? 'Wabby has moved to its secure address' : ended ? 'The time of the command is over' : 'Wabby no longer opens at this address'}</h1>
       <p className="mt-2 mb-5 text-muted [overflow-wrap:anywhere]">
-        {window.location.origin} {moved ? 'no longer opens the console.' : ended ? 'was open for 30 minutes at most, because somebody used a command on the server.' : 'was closed for the console.'}
-        {moved ? null : url ? ' Open it at its own name, or use the command again.' : ' Use the port of the console if it has one, or the command on the server.'}
+        {window.location.origin} {gone ? 'does not open the console any more, because its website was removed or changed.' : moved ? 'no longer opens the console.' : ended ? 'was open for 30 minutes at most, because somebody used a command on the server.' : 'was closed for the console.'}
+        {gone ? (url ? ' Open it at its other name, or use the command.' : access?.mode === 'off' ? ' Use the port of the console if it has one, or the command on the server.' : ' Open it at http://SERVER-IP, the IP address of this server. If that does not open, use the command on the server first.')
+          : moved ? null : url ? ' Open it at its own name, or use the command again.' : ' Use the port of the console if it has one, or the command on the server.'}
       </p>
       {url ? <OpenLink url={url} /> : null}
       {moved ? null : <span className="mt-4 inline-flex flex-wrap items-center justify-center gap-2"><Code>{openCommand}</Code><CopyButton text={openCommand} /></span>}

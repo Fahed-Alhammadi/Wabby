@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { del, get, post, put } from './api'
+import { del, get, post, put, setMovedHandler } from './api'
 import type { ConsoleAccess, EngineStatus, Job, Res, Revision, User } from './api'
 import { roleRank } from './lib'
 
@@ -91,8 +91,8 @@ export function useJob(id: string | undefined | null) {
 }
 
 // Whether this address still leads to the console. Once the server's IP address is closed it answers
-// "not found". Every other trouble, such as a restart, passes.
-const addressClosed = () => fetch('/api/healthz', { cache: 'no-store' }).then((r) => r.status === 404, () => false)
+// "not found", and a name that leads there no longer "misdirected". Every other trouble, such as a restart, passes.
+const addressClosed = () => fetch('/api/healthz', { cache: 'no-store' }).then((r) => r.status === 404 || r.status === 421, () => false)
 
 /** Why the console no longer opens at the address of this page: `window` when the time of the command is over. */
 export type Closed = { host: string; window: boolean }
@@ -113,9 +113,7 @@ export function useLiveUpdates(): { live: boolean; closed: Closed | null } {
       config: [['res'], ['config'], ['engine']], engine: [['engine'], ['config']], certificates: [['certificates'], ['engine']],
       access: [['access']], releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']],
     }
-    // Only a page over plain HTTP can lose its address this way.
     const look = (why: Closed) => {
-      if (window.location.protocol !== 'http:') return
       addressClosed().then((gone) => {
         if (!gone || stopped) return
         setClosed((old) => (old?.host || old?.window ? old : why))
@@ -135,15 +133,17 @@ export function useLiveUpdates(): { live: boolean; closed: Closed | null } {
       }
       es.addEventListener('access', (e) => {
         const now = JSON.parse((e as MessageEvent).data) as { open: boolean; host: string; window?: boolean }
-        if (!now.open) look({ host: now.host, window: !!now.window })
+        look(now.open ? { host: '', window: false } : { host: now.host, window: !!now.window })
       })
       for (const [topic, keys] of Object.entries(topics)) {
         es.addEventListener(topic, () => keys.forEach((k) => qc.invalidateQueries({ queryKey: k })))
       }
     }
     connect()
+    setMovedHandler(() => look({ host: '', window: false }))
     return () => {
       stopped = true
+      setMovedHandler(null)
       es?.close()
       window.clearTimeout(timer)
     }

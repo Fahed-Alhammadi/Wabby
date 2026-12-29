@@ -594,6 +594,10 @@ func TestTLS(t *testing.T) {
 	if got := []string{shown(renewed, short), shown(renewed, wild), shown(renewed, gone), shown(renewed)}; !slices.Equal(got, []string{"short", "wild", "ca2", "ca2"}) {
 		t.Errorf("shown at a.test: %v", got)
 	}
+	renewed.YieldsAt = []string{"*.test"} // names with a wildcard count for every name they cover
+	if got := shown(renewed, short); got != "short" {
+		t.Errorf("one that yields at *.test: %s", got)
+	}
 	renewed.YieldsAt = []string{"b.test"}
 	if got := shown(renewed, short); got != "ca2" {
 		t.Errorf("one that yields elsewhere: %s", got)

@@ -83,6 +83,32 @@ func (m *Manager) keptOut(ip string) string {
 	return why + "This command on the server lets everyone reach the sign-in page for 30 minutes: " + door.OpenCommand
 }
 
+// refuses is keptOut for a request. A proxy that is not entered as trusted hides who the visitor is: its
+// address may be in the list, and everybody who comes through it would get in.
+func (m *Manager) refuses(r *http.Request) string {
+	why := m.keptOut(m.consoleIP(r))
+	o := m.openers.Load()
+	if why != "" || o == nil {
+		return why
+	}
+	if _, open := m.window.Current(); open {
+		return ""
+	}
+	from, proxies := m.sender(r, o.proxies)
+	if p := proxies.unentered(from); p.IsValid() {
+		return "This console can only be opened from trusted networks. " + unenteredProxy(r, p) + " This command on the server lets everyone reach the sign-in page for 30 minutes: " + door.OpenCommand
+	}
+	return ""
+}
+
+func unenteredProxy(r *http.Request, p netip.Addr) string {
+	where := "under Engine and network, publish"
+	if !viaEngine(r) {
+		where = "as WABBY_TRUSTED_PROXIES in the .env file, start Wabby again"
+	}
+	return fmt.Sprintf("Your request came through a proxy at %s that is not entered as a trusted proxy, so everybody who comes through it looks the same. Enter it %s, then set the trusted networks.", p, where)
+}
+
 const notPassedOn = "Wabby cannot see your address: the proxy in front of it does not pass it on in the header that is set for it."
 
 // openToEveryone says whether a request is for something that no list of networks may stop: the
@@ -191,11 +217,78 @@ func inRanges(a netip.Addr, ranges []netip.Prefix) bool {
 	return slices.ContainsFunc(ranges, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
-// speaksFor says whether a peer may say who the visitor is. An address that stands for others, such as
-// Docker's gateway, may only when it is entered by itself: strangers arrive from there too, and a
-// range such as 172.16.0.0/12 has it by accident.
+// localNets are private, shared, loopback and link-local addresses.
+var localNets = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("fc00::/7"), netip.MustParsePrefix("fe80::/10")}
+
+// localRange says whether a range of proxies has more than one address and some of them are local. Such
+// a range also has machines that are no proxy, and the gateways of Docker's networks, also of those that
+// Wabby is not in: a proxy in another network sees strangers arrive from there.
+//
+// The networks of this machine count too, also with public addresses, as Docker has them over IPv6.
+func localRange(p netip.Prefix) bool {
+	return !p.IsSingleIP() && (slices.ContainsFunc(localNets, p.Overlaps) || slices.ContainsFunc(ownNets(), p.Overlaps))
+}
+
+// ownNets are the networks of this machine, or of the container; changed only by a test.
+var ownNets = func() (out []netip.Prefix) {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			out = append(out, p.Masked())
+		}
+	}
+	return out
+}
+
+// speaksFor says whether a peer may say who the visitor is. A local address, or one that stands for others,
+// may only when it is entered by itself (see localRange).
 func (ps proxySets) speaksFor(peer netip.Addr) bool {
-	return ps.trusts(peer) && (!hidesVisitors(peer) || ps.names(peer))
+	return ps.trusts(peer) && (ps.names(peer) || !hidesVisitors(peer) && !ps.maybeProxy(peer))
+}
+
+// maybeProxy says whether a local address is only inside a wider range of proxies. It may be a proxy or
+// somebody else, and nothing shows which.
+func (ps proxySets) maybeProxy(a netip.Addr) bool {
+	return ps.trusts(a) && !ps.names(a) && (inRanges(a, localNets) || inRanges(a, ownNets()))
+}
+
+// unentered returns the proxy that hides the visitor because it is not one of these, if there is one:
+// the peer, or the last one that a trusted proxy names. Browsers do not send the headers that show it.
+func (ps proxySets) unentered(s door.Sender) netip.Addr {
+	if !ps.trusts(s.Peer) {
+		if s.Proxied {
+			return s.Peer
+		}
+		return netip.Addr{}
+	}
+	at, known := ps.visitor(s)
+	if !known {
+		return netip.Addr{}
+	}
+	i := slices.Index(s.For, at)
+	if i >= 0 && (i+1 < len(s.For) || s.Cut) {
+		return at
+	}
+	// The address may come from a header of its own. X-Forwarded-For then has to fit: proxies and at
+	// the end the visitor. When somebody else is in it, the visitor is only another proxy.
+	between := s.For
+	if i >= 0 {
+		between = between[:i]
+	}
+	for _, a := range between {
+		if !ps.trusts(a) {
+			if i < 0 {
+				return at
+			}
+			return a
+		}
+	}
+	if i < 0 && s.Cut {
+		return at
+	}
+	return netip.Addr{}
 }
 
 // names says whether an address is entered by itself and not only inside a wider range.
@@ -209,7 +302,7 @@ func (ps proxySets) names(a netip.Addr) bool {
 func (ps proxySets) visitor(s door.Sender) (at netip.Addr, known bool) {
 	at = s.Peer
 	if !ps.speaksFor(at) {
-		return at, at.IsValid()
+		return at, at.IsValid() && !ps.maybeProxy(at)
 	}
 	i := slices.IndexFunc(ps, func(p proxySet) bool { return inRanges(at, p.ranges) })
 	if h := http.CanonicalHeaderKey(ps[i].header); h != "" && h != "X-Forwarded-For" {
@@ -221,7 +314,7 @@ func (ps proxySets) visitor(s door.Sender) (at netip.Addr, known bool) {
 	}
 	for _, at = range s.For {
 		if !ps.speaksFor(at) {
-			return at, true
+			return at, !ps.maybeProxy(at)
 		}
 	}
 	// All of them are proxies, or people in a wider range of proxies.
@@ -243,15 +336,19 @@ func (m *Manager) consoleIP(r *http.Request) string {
 // addressBy works out where a request comes from when only these proxies are believed. On the
 // console's own port it is those that the owner of the server set in the environment.
 func (m *Manager) addressBy(r *http.Request, proxies proxySets) string {
-	from := door.Sent(r)
-	if !viaEngine(r) {
-		ap, _ := netip.ParseAddrPort(r.RemoteAddr)
-		from, proxies = door.ReadSender(ap.Addr().Unmap(), r.Header), m.ownPortProxies()
-	}
+	from, proxies := m.sender(r, proxies)
 	if a, known := proxies.visitor(from); known {
 		return a.String()
 	}
 	return unknownIP
+}
+
+func (m *Manager) sender(r *http.Request, proxies proxySets) (door.Sender, proxySets) {
+	if viaEngine(r) {
+		return door.Sent(r), proxies
+	}
+	ap, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return door.ReadSender(ap.Addr().Unmap(), r.Header), m.ownPortProxies()
 }
 
 func (m *Manager) ownPortProxies() proxySets { return proxySets{{ranges: m.trusted}} }
@@ -260,11 +357,15 @@ func (m *Manager) ownPortProxies() proxySets { return proxySets{{ranges: m.trust
 // problem says why they cannot be approved.
 func (m *Manager) proxiesOf(ctx context.Context, d *Dump) (out []door.ProxyRanges, problem string, err error) {
 	total, wide4, wide6 := 0, 0., 0.
+	var local netip.Prefix
 	add := func(header string, ranges []netip.Prefix) {
 		set := door.ProxyRanges{Header: http.CanonicalHeaderKey(header)}
 		for _, p := range ranges {
 			if tooWide(p) {
 				problem = fmt.Sprintf("The trusted proxies have the range %s. Then nearly everybody could say that they are in one of the networks. Enter only the addresses of your proxies under Engine and network, and publish.", p)
+			}
+			if localRange(p) {
+				local = p
 			}
 			if p.Addr().Is4() {
 				wide4 += math.Pow(2, float64(config.MinListBits4-p.Bits()))
@@ -300,6 +401,9 @@ func (m *Manager) proxiesOf(ctx context.Context, d *Dump) (out []door.ProxyRange
 	add(d.Engine.ClientIPHeader, ranges)
 	if problem == "" && max(wide4, wide6) > maxProxyWidth {
 		problem = "The trusted proxies have so many addresses that nearly everybody could say that they are in one of the networks. Enter only the addresses of your proxies under Engine and network, and publish."
+	}
+	if problem == "" && local.IsValid() {
+		problem = fmt.Sprintf("The trusted proxies have the range %s. Such a range in a local network also has other machines and the gateways of Docker, and strangers could say that they are in one of the networks. Enter each proxy by its single address under Engine and network, and publish.", local)
 	}
 	if problem == "" && total > maxProxyRanges {
 		problem = fmt.Sprintf("The trusted proxies have %d ranges, and at most %d can be used together with trusted networks. Use a shorter IP list.", total, maxProxyRanges)
@@ -362,6 +466,9 @@ func (m *Manager) reviewProxies(ctx context.Context) {
 func (c *ctx) addressProblem(ip string, proxies proxySets) string {
 	a := visitorAddr(ip)
 	if !a.IsValid() {
+		if from, ps := c.m.sender(c.r, proxies); ps.maybeProxy(from.Peer) {
+			return fmt.Sprintf("Your request came from %s, which is only inside a range of trusted proxies, so Wabby cannot tell a proxy there from anybody else. If it is your own proxy, enter exactly this address as a trusted proxy. A range is not enough.", from.Peer)
+		}
 		return notPassedOn + " Without a header of its own that is X-Forwarded-For. If there is no proxy, your address is in a range of trusted proxies: enter only the address of each proxy."
 	}
 	if !viaEngine(c.r) {
@@ -373,6 +480,10 @@ func (c *ctx) addressProblem(ip string, proxies proxySets) string {
 			msg += " If that is your own proxy, enter exactly this address as a trusted proxy. A range is not enough."
 		}
 		return msg
+	}
+	from, proxies := c.m.sender(c.r, proxies)
+	if p := proxies.unentered(from); p.IsValid() {
+		return unenteredProxy(c.r, p)
 	}
 	return ""
 }
@@ -438,6 +549,7 @@ func (c *ctx) approveProxies(sure bool) ([]door.ProxyRanges, *apiError) {
 		return nil, &apiError{Status: 500, Code: "internal", Message: "Wabby cannot read which proxies it trusts. Try again."}
 	}
 	if problem != "" {
+		problem += c.cameThrough(now)
 		return nil, errInvalid([]fieldError{{"networks", problem}}, "Trusted networks cannot be used with these proxies.")
 	}
 	if sure {
@@ -454,6 +566,15 @@ func (c *ctx) approveProxies(sure bool) ([]door.ProxyRanges, *apiError) {
 		}
 	}
 	return now, nil
+}
+
+// cameThrough names the proxy of this request, for somebody who has to enter it.
+func (c *ctx) cameThrough(list []door.ProxyRanges) string {
+	sets, _ := parseProxies(list)
+	if from := door.Sent(c.r); viaEngine(c.r) && sets.trusts(from.Peer) {
+		return fmt.Sprintf(" This page came through %s.", from.Peer)
+	}
+	return ""
 }
 
 // secondFactorProblem says why the person who asks may not turn the rule for two-factor sign-in on:
@@ -606,7 +727,7 @@ func (c *ctx) accessState() map[string]any {
 	m.accessMu.Unlock()
 	out := map[string]any{"mode": a.Mode, "open": a.KeepOpen || a.Mode == door.ModeSetup, "keepOpen": a.KeepOpen,
 		"confirmedHost": a.Host(), "damaged": damaged, "shut": false, "networks": append([]string{}, a.Networks...),
-		"requireTwoFactor": m.settings(c.r.Context()).RequireTwoFactor, "proxies": "", "proxiesId": "", "proxiesChanged": false, "windowUntil": ""}
+		"requireTwoFactor": m.settings(c.r.Context()).RequireTwoFactor, "proxies": "", "proxiesId": "", "proxiesChanged": false, "throughProxy": "", "windowUntil": ""}
 	if w, open := m.window.Current(); open {
 		out["windowUntil"] = w.Until.UTC().Format(time.RFC3339)
 	}
@@ -627,7 +748,14 @@ func (c *ctx) accessState() map[string]any {
 	} else {
 		out["proxiesChanged"], problem = !sameProxies(now, count), ""
 	}
+	if problem != "" {
+		problem += c.cameThrough(now)
+	}
 	sets, _ := parseProxies(count) // checked when they were saved
+	// Only of this one the page shows that it passes the address of visitors on.
+	if from := door.Sent(c.r); viaEngine(c.r) && sets.speaksFor(from.Peer) {
+		out["throughProxy"] = from.Peer.String()
+	}
 	ip := m.addressBy(c.r, sets)
 	out["yourAddress"], out["addressProblem"] = ip, cmp.Or(problem, c.addressProblem(ip, sets))
 	return out
@@ -635,7 +763,7 @@ func (c *ctx) accessState() map[string]any {
 
 // ---- browsers that signed in before ----
 
-const browserCookie = "wabby_browser"
+func (m *Manager) browserCookie() string { return door.BrowserCookie(m.instance) }
 
 // rememberBrowser marks a browser in which somebody signed in, for 90 days. Its tries for that
 // account then have a counter of their own (knownBrowser), so strangers with wrong passwords cannot
@@ -647,14 +775,14 @@ func (m *Manager) rememberBrowser(w http.ResponseWriter, r *http.Request, u *Use
 	}
 	until := time.Now().AddDate(0, 0, signInMemoryDays)
 	value := m.seal(strings.Join([]string{"browser", id, u.ID, signInSecrets(u), until.UTC().Format(time.RFC3339)}, "|"))
-	http.SetCookie(w, &http.Cookie{Name: browserCookie, Value: value, Path: "/api/v1/auth", HttpOnly: true, Secure: m.isHTTPS(r),
+	http.SetCookie(w, &http.Cookie{Name: m.browserCookie(), Value: value, Path: "/api/v1/auth", HttpOnly: true, Secure: m.isHTTPS(r),
 		SameSite: http.SameSiteStrictMode, Expires: until})
 }
 
 // knownBrowser returns the name of the browser's own counter and the account it signed in to, or
 // no account.
 func (m *Manager) knownBrowser(ctx context.Context, r *http.Request) (id string, u *User) {
-	ck, err := r.Cookie(browserCookie)
+	ck, err := r.Cookie(m.browserCookie())
 	if err != nil || len(ck.Value) > 1000 {
 		return "", nil
 	}

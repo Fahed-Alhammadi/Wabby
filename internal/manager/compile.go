@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +48,10 @@ func (d *Dump) put(kind string, r DumpRes) {
 	}
 	d.Resources[kind] = append(list, r)
 	sort.Slice(d.Resources[kind], func(i, j int) bool { return d.Resources[kind][i].ID < d.Resources[kind][j].ID })
+}
+
+func (d *Dump) has(kind, id string) bool {
+	return slices.ContainsFunc(d.Resources[kind], func(r DumpRes) bool { return r.ID == id })
 }
 
 func (d *Dump) remove(kind, id string) {
@@ -150,6 +155,9 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			}
 			p.TLS.ClientKeyPEM = key
 		}
+		for i := range p.Upstreams {
+			p.Upstreams[i].URL = tidyServer(p.Upstreams[i].URL) // saved so before 1.6
+		}
 		s.Pools = append(s.Pools, p)
 	}
 	for _, r := range d.Resources[kindProfile] {
@@ -243,7 +251,7 @@ func (m *Manager) compile(d *Dump, revision string) (*config.Snapshot, error) {
 			s.Streams = append(s.Streams, st.Stream)
 		}
 	}
-	m.exemptConsole(s)
+	m.exemptConsole(s, d)
 	protectSignInPage(s)
 	s.Defaults()
 	return s, nil
@@ -391,6 +399,10 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 	if ae := m.checkDump(d); ae != nil {
 		return nil, ae
 	}
+	was, err := m.runningDump(ctx)
+	if err != nil {
+		return nil, &apiError{Status: 500, Code: "internal", Message: "The running configuration could not be read."}
+	}
 	dumpJSON, _ := json.Marshal(d)
 	res, err := m.db.ExecContext(ctx, `INSERT INTO revisions (created_at, author, comment, status, hash, snapshot, resources) VALUES (?, ?, ?, 'pending', ?, '', ?)`,
 		now(), author, truncate(comment, 500), d.hash(), string(dumpJSON))
@@ -407,6 +419,10 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		return fail(422, "validation", err.Error())
 	}
 	hash, _ := snap.Hash()
+	// Before anybody else can have them. A name that is remembered for nothing does no harm.
+	if err := m.rememberLostNames(ctx, was, d); err != nil {
+		return fail(500, "internal", "The names of the console could not be saved.")
+	}
 	actx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	resp, err := m.engine.Apply(actx, snap, hash)
@@ -433,10 +449,17 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 	warnings = append(warnings, openAppWarnings(snap)...)
 	warnings = append(warnings, m.nobodyWarnings(ctx, snap)...)
 	warnings = append(warnings, m.movedPageWarnings(ctx, snap)...)
-	for _, name := range consoleSites(snap) {
+	for _, name := range withoutFirewall(snap) {
 		warnings = append(warnings, fmt.Sprintf("The website %s leads to this console, so the firewall of its security profile is off for it. The rest of the profile still applies.", name))
 	}
 	m.db.ExecContext(ctx, "UPDATE revisions SET status = 'applied', applied_at = ?, warnings = ? WHERE id = ?", now(), mustJSON(warnings), id)
+	if err := m.endSessions(ctx, was, d); err != nil {
+		m.log.Error("cannot end the sessions of a former name of the console", "error", err.Error())
+	}
+	if err := m.forgetConsolePlaces(ctx, d); err != nil {
+		m.log.Error("cannot forget an address of the console", "error", err.Error())
+	}
+	m.dropOrphanRules(ctx)
 	if err := m.reviewAccess(ctx); err != nil {
 		m.log.Error("cannot tell whether the console still has a name of its own", "error", err.Error())
 	}
@@ -677,6 +700,7 @@ func (m *Manager) configRoutes() {
 		if err := m.restoreDraft(rctx, d); err != nil {
 			return err
 		}
+		m.dropOrphanRules(rctx)
 		c.audit("config.discard", "revision", active.Name, active.Name, "Draft discarded")
 		m.hub.publish("config", nil)
 		return c.noContent()
@@ -794,6 +818,7 @@ func (m *Manager) configRoutes() {
 		if err != nil {
 			return c.ok(map[string]any{"online": false, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
 		}
+		st.Instance = "" // only for cookiesArrive
 		return c.ok(map[string]any{"online": true, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "status": st})
 	})
 	m.repairRoutes()
@@ -862,8 +887,16 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin 
 			n++
 		}
 	}
-	if !admin && !sameConsoleSites(cur, out) {
+	if !admin && !m.sameConsoleSites(ctx, map[question]bool{}, cur, out) {
 		return 0, errForbidden("This import changes the sign-in page or the address of the console. Only an administrator can do that.")
+	}
+	if !admin {
+		if ae := m.keepsConsoleNames(ctx, out); ae != nil {
+			return 0, ae
+		}
+	}
+	if fe := fewConnections(out.Engine.MaxConnections, cur.Engine.MaxConnections); fe != nil {
+		return 0, errInvalid(fe, "Check the most connections at once.")
 	}
 	if ae := m.checkDump(out); ae != nil {
 		return 0, ae
@@ -874,6 +907,7 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin 
 		}
 		return 0, &apiError{Status: 500, Code: "internal", Message: "The configuration could not be saved."}
 	}
+	m.dropOrphanRules(ctx)
 	for _, r := range out.Resources[kindSite] {
 		m.initSiteFiles(ctx, r.ID, actor)
 	}
@@ -923,14 +957,20 @@ func (m *Manager) syncEngine(ctx context.Context) {
 	// An engine that was started without the websites gets the active revision only from a person
 	// (startWebsites, publish): it may be what stopped it.
 	if !st.WithoutWebsites && m.publishMu.TryLock() {
-		if rev, err := m.activeRevision(ctx); err == nil && (st.Revision != rev.Name || m.resend) {
+		if rev, err := m.activeRevision(ctx); err == nil && (st.Revision != rev.Name || m.resend || restarted || m.poolsDue()) {
 			if d, err := rev.load(); err == nil {
 				if snap, err := m.compile(d, rev.Name); err == nil {
 					hash, _ := snap.Hash()
-					actx, cancel := context.WithTimeout(ctx, 60*time.Second)
-					resp, err := m.engine.Apply(actx, snap, hash)
-					cancel()
+					var resp *control.ApplyResponse
+					// After an update the same revision can say more than the engine has saved.
+					same := st.Revision == rev.Name && !m.resend && st.Hash == hash
+					if !same {
+						actx, cancel := context.WithTimeout(ctx, 60*time.Second)
+						resp, err = m.engine.Apply(actx, snap, hash)
+						cancel()
+					}
 					switch {
+					case same:
 					case err != nil:
 						m.log.Warn("the engine could not be brought up to date", "revision", rev.Name, "error", err.Error())
 					case !resp.OK:

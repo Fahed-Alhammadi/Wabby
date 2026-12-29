@@ -97,6 +97,16 @@ type Global struct {
 	ErrorPage *ErrorPage `json:"errorPage,omitempty"`
 	// SignIn is Wabby's own sign-in page, when one of the websites is it.
 	SignIn *SignInPage `json:"signIn,omitempty"`
+	// ConsoleID is the installation, as it is in the names of the console's cookies.
+	ConsoleID string `json:"consoleId,omitempty"`
+	// ConsoleSites are the websites that lead to this console, by a pool or by themselves. ConsolePools are
+	// pools that lead to nothing but this console. Only a proxy of such a website to such a pool gets its
+	// cookies. The console works them out; nobody can set them.
+	ConsoleSites []string `json:"consoleSites,omitempty"`
+	ConsolePools []string `json:"consolePools,omitempty"`
+	// ConsoleAddresses are the servers in these pools, as host:port, that are not on this machine: the
+	// console's port as the host publishes it, for example. The other pools lead to nothing but this machine.
+	ConsoleAddresses []string `json:"consoleAddresses,omitempty"`
 }
 
 // SignInPage tells the engine where people sign in and how to check what the console vouches for.

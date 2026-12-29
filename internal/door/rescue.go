@@ -124,9 +124,7 @@ func (h *rescue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "503 "+http.StatusText(http.StatusServiceUnavailable))
 		return
 	}
-	if c, ok := r.Context().Value(connKey{}).(*fairConn); ok {
-		c.asked.Store(true)
-	}
+	Asked(r)
 	h.console.ServeHTTP(w, r)
 }
 
@@ -145,7 +143,7 @@ func refuse(w http.ResponseWriter, code int, msg string) {
 func Serve(ctx context.Context, addrs string, h http.Handler, log *slog.Logger) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
 		MaxHeaderBytes: 64 << 10, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }}
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return WithConn(ctx, c) }}
 	defer srv.Close()
 	opened := false
 	failed := errors.New("no address given")

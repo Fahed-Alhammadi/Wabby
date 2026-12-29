@@ -443,6 +443,10 @@ func (m *Manager) signOutAfterRestore(ctx context.Context) error {
 		return err
 	}
 	m.db.ExecContext(ctx, "DELETE FROM visitor_invites")
+	// On another machine something else may stand there.
+	if err := m.setConsolePlaces(ctx, []consolePlace{}); err != nil {
+		return err
+	}
 	return os.Remove(path)
 }
 

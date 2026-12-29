@@ -99,6 +99,8 @@ type siteRT struct {
 	hsts        string
 	maint       *maintenanceRT
 	hook        *deployHookRT
+	// toConsole: some route leads to the console or its sign-in page.
+	toConsole bool
 }
 
 type routeRT struct {
@@ -114,6 +116,8 @@ type routeRT struct {
 	// hideIdentity: the app is behind the sign-in page somewhere, so what a visitor says about
 	// who they are is taken out.
 	hideIdentity bool
+	// toConsole: the route leads to the console, so its cookies are for it.
+	toConsole bool
 }
 
 // compile validates a snapshot and builds every handler it needs. Nothing that is live is
@@ -162,6 +166,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 		if err != nil {
 			return rt, err
 		}
+		p.console, p.consoleAt = slices.Contains(snap.Global.ConsolePools, p.cfg.ID), snap.Global.ConsoleAddresses
 		rt.pools[p.cfg.ID] = p
 		rt.closers = append(rt.closers, p.close)
 	}
@@ -175,7 +180,10 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 	behind := behindSignIn(snap)
 	for i := range snap.Sites {
 		sc := &snap.Sites[i]
-		site := &siteRT{cfg: sc, maint: newMaintenance(sc.Maintenance)}
+		site := &siteRT{cfg: sc, maint: newMaintenance(sc.Maintenance), toConsole: slices.Contains(snap.Global.ConsoleSites, sc.ID)}
+		site.toConsole = site.toConsole || slices.ContainsFunc(sc.Routes, func(r config.Route) bool {
+			return r.Action.Type == config.ActionConsole || r.Action.Type == config.ActionSignIn
+		})
 		if h := sc.TLS.HSTS; h != nil && sc.TLS.Enabled {
 			site.hsts = fmt.Sprintf("max-age=%d", h.MaxAgeSec)
 			if h.IncludeSubdomains {
@@ -235,6 +243,8 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				r.handler = h
 			case config.ActionProxy:
 				h := newProxyHandler(rt.pools[rc.Action.Proxy.PoolID], rc, e.instance)
+				// The same pool may lead other websites to other apps, by their names.
+				r.toConsole = rt.pools[rc.Action.Proxy.PoolID].console && slices.Contains(snap.Global.ConsoleSites, sc.ID)
 				if rc.Action.Proxy.Cache != nil {
 					h.cache, h.gen = e.cache, rt.gens[sc.ID]
 				}
@@ -244,6 +254,7 @@ func (e *Engine) compile(snap *config.Snapshot) (rt *runtime, err error) {
 				h := newConsoleHandler(e.consoleSocket())
 				rt.closers = append(rt.closers, h.close)
 				r.handler = h
+				r.toConsole = true
 				r.maxBody = 0 // the console has its own limits, which the settings change
 			case config.ActionSignIn:
 				h := newSignInHandler(e.signInSocket())

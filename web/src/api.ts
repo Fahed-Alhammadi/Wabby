@@ -19,7 +19,7 @@ export class ApiError extends Error {
 // from something in front of it: a reverse proxy or its firewall.
 function notFromConsole(status: number): string {
   if (status === 403) {
-    return 'A proxy or firewall in front of the console refused this request (403). If the console is behind Wabby itself, publish once from the direct console port, or see Security events.'
+    return 'A proxy or firewall in front of the console refused this request (403). If that is Wabby itself, look at Security events. To get past it, use “docker exec wabby wabby console open” on the server and open the console at http://SERVER-IP.'
   }
   if (status === 502 || status === 503 || status === 504) return `The console could not be reached (${status}). It may be restarting; try again in a moment.`
   return `The console answered ${status}.`
@@ -29,6 +29,7 @@ let csrf = ''
 let onSignedOut: (() => void) | null = null
 let onTwoFactor: (() => void) | null = null
 let onKeptOut: ((why: string) => void) | null = null
+let onMoved: (() => void) | null = null
 
 export function setCsrf(token: string) {
   csrf = token || ''
@@ -45,6 +46,11 @@ export function setTwoFactorHandler(fn: () => void) {
 /** Called when this address may not open the console, because only trusted networks may. */
 export function setKeptOutHandler(fn: (why: string) => void) {
   onKeptOut = fn
+}
+
+/** Called when the engine says that the name of this page does not lead to the console any more (421). */
+export function setMovedHandler(fn: (() => void) | null) {
+  onMoved = fn
 }
 
 type Opts = { raw?: boolean; headers?: Record<string, string>; quiet401?: boolean; signal?: AbortSignal }
@@ -69,6 +75,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     throw new ApiError(0, 'network', 'The console cannot be reached. Check that it is running and that you are connected.')
   }
   if (resp.status === 401 && !opts.quiet401) onSignedOut?.()
+  if (resp.status === 421) onMoved?.()
   if (!resp.ok) {
     let code = 'error'
     let message = notFromConsole(resp.status)
@@ -255,6 +262,8 @@ export type ConsoleAccess = {
   shut: boolean
   /** The trusted proxies of the running configuration, and whether they are not the ones approved for the list. */
   proxies: string; proxiesId: string; proxiesChanged: boolean
+  /** The trusted proxy that this page came through, if any. Of the others Wabby cannot see whether they pass addresses on. */
+  throughProxy: string
   /** While the command `wabby console open` holds: when that ends. */
   windowUntil: string
 }

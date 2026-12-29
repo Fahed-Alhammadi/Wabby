@@ -46,9 +46,15 @@ await session(big, 'dark', async (page, go, shot) => {
     ['06-reverse-proxies', '/routes'], ['07-upstreams', '/pools'], ['08-certificates', '/certificates'], ['09-shield', '/security'], ['10-security-profiles', '/security/policies'],
     ['11-security-events', '/security/events'], ['12-insights', '/analytics'], ['13-access-logs', '/logs'], ['14-health', '/health'], ['15-revisions', '/revisions'],
     ['16-backups', '/backups'], ['17-settings', '/settings'], ['18-about', '/about'], ['29-whats-new', '/about/whats-new'], ['19-account', '/settings/account'], ['23-dns-providers', '/dns'],
-    ['26-website-defaults', '/settings/websites'], ['30-ip-lists', '/security/lists'], ['32-ip-rules', '/security/ip'],
+    ['26-website-defaults', '/settings/websites'], ['30-ip-lists', '/security/lists'], ['32-ip-rules', '/security/ip'], ['38-getting-started', '/setup'],
   ]
   for (const [n, p] of list) { await go(p); await shot(n) }
+  // Secure Wabby, at the choice of the certificate. Nothing is saved.
+  await go('/setup')
+  await page.getByRole('listitem').filter({ hasText: 'Secure Wabby' }).getByRole('button', { name: 'Set up' }).click()
+  await dlg.getByLabel('Name for Wabby').fill('wabby.example.com'); await dlg.getByRole('button', { name: 'Next' }).click()
+  await dlg.getByText("Let's Encrypt, through DNS").waitFor(); await shot('39-secure-wabby')
+  await dlg.getByRole('button', { name: 'Close' }).click()
   await go('/security/rules')
   await page.getByRole('button', { name: /WordPress probes/ }).first().click(); await shot('31-custom-rules')
   // The form with sample values; nothing is saved.
@@ -148,6 +154,38 @@ await session(big, 'dark', async (page, go, shot) => {
   await phone.screenshot({ path: `${out}/36-visitor-apps-phone.png` })
   await theirs.close()
   await go('/security/sign-in'); await page.getByRole('combobox', { name: 'Who can open Photos' }).waitFor(); await shot('37-who-can-open-what')
+})
+// Settings, Secure address, last of all: the console gets a name, and a list that keeps its own port out.
+// The test proxy that the traffic comes through (seed.mjs) says that this visitor is in the home network.
+await session(big, 'dark', async (page) => {
+  const name = 'wabby.example.com', at = `https://${name}:${process.env.SHOT_HTTPS_PORT}`
+  const api = async (p, from, method, path, data) => {
+    const me = await (await p.request.get(from + '/api/v1/auth/me')).json()
+    const r = await p.request.fetch(from + '/api/v1' + path, { method, headers: { 'X-CSRF-Token': me.csrf, Origin: from }, data })
+    if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
+  }
+  await api(page, base, 'POST', '/sites', { data: { name: 'Wabby console', type: 'console', enabled: true, domains: [name], certMode: 'internal', tls: { enabled: true, redirectHttp: true }, accessLog: true, routes: [{ match: { path: '/', pathType: 'prefix' }, action: { type: 'console', console: {} } }] } })
+  await api(page, base, 'POST', '/config/publish', { comment: 'A secure address for the console' })
+  const own = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors', `--host-resolver-rules=MAP ${name} 127.0.0.1`] })
+  const p = await (await own.newContext({ viewport: big, deviceScaleFactor: 2, colorScheme: 'dark', extraHTTPHeaders: { 'X-Forwarded-For': '192.0.2.20' } })).newPage()
+  p.setDefaultTimeout(8000); p.on('pageerror', (e) => errors.push(String(e)))
+  for (let i = 0; ; i++) { try { await p.goto(at + '/login', { waitUntil: 'domcontentloaded' }); break } catch (e) { if (i > 30) throw e; await p.waitForTimeout(500) } }
+  await p.getByLabel('Username').fill('admin'); await p.getByLabel('Password').fill(pw)
+  await p.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await p.getByRole('heading', { name: 'Dashboard' }).waitFor()
+  // In the page: only the browser itself knows that this name leads here.
+  const saved = await p.evaluate(async () => {
+    const { csrf } = await (await fetch('/api/v1/auth/me')).json()
+    const r = await fetch('/api/v1/console-access', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ networks: ['192.0.2.0/24'], proxyOnServer: true }) })
+    return r.ok ? '' : `${r.status} ${await r.text()}`
+  })
+  if (saved) throw new Error('PUT /console-access: ' + saved)
+  // Loaded again, because saving the list ended the live updates of the open page.
+  await p.goto(at + '/settings/address', { waitUntil: 'domcontentloaded' })
+  await p.getByText(`Closed since an administrator signed in at ${name}.`).waitFor()
+  await p.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await p.waitForTimeout(600); await p.screenshot({ path: `${out}/40-secure-address.png` })
+  await own.close()
 })
 if (errors.length) console.log('ERRORS\n' + [...new Set(errors)].join('\n'))
 await browser.close(); console.log('done')

@@ -2,6 +2,8 @@
 
 Date: 2026-12-13
 
+Since 1.6 the console is reached on these ports too: see [0014](0014-console-address.md).
+
 ## Decision
 
 Inside the container the engine listens on 80 and 443 (TCP, and UDP 443 for HTTP/3). The compose file maps

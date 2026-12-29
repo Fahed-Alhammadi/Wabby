@@ -104,8 +104,8 @@ func TestConsoleBehindItself(t *testing.T) {
 }
 
 func TestIsThisMachine(t *testing.T) {
-	for host, want := range map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true, "192.0.2.10": false, "example.invalid": false, "": false} {
-		if got := isThisMachine(host); got != want {
+	for host, want := range map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true, "0.0.0.0": true, "::": true, "::ffff:0.0.0.0": true, "192.0.2.10": false, "example.invalid": false, "": false} {
+		if got, _ := isThisMachine(host); got != want {
 			t.Errorf("isThisMachine(%q) = %v, want %v", host, got, want)
 		}
 	}

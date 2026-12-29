@@ -54,9 +54,8 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			info.HTTPS = true
 		}
 	}
-	info.errPage = rt.snap.Global.ErrorPage // until the request is known to belong to a site
 	r = withInfo(r, info)
-	rec := &recorder{ResponseWriter: w}
+	rec := &recorder{ResponseWriter: w, info: info}
 	if r.Body != nil && r.Body != http.NoBody {
 		r.Body = countingBody{ReadCloser: r.Body, n: &info.BytesIn}
 	}
@@ -64,11 +63,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	unusual := r.Method == http.MethodConnect || r.URL.Path == "" || r.RequestURI == "*"
 	host, err := parseHost(r.Host)
+	info.errPage = strangerPage(rt.snap.Global.ErrorPage, host) // until the request is known to belong to a site
 	if c := dropped(r); c != nil {
 		info.Host = host
 		if unusual || !e.windowOpen() || !e.atAddress(rt, r, info) {
-			e.connDropped(peerAddr(r.RemoteAddr))
-			info.Shield, info.closed = "ip", true
+			if info.closed = true; !c.full {
+				e.connDropped(peerAddr(r.RemoteAddr))
+				info.Shield = "ip"
+			}
 			panic(http.ErrAbortHandler) // closes the connection without an answer
 		}
 		c.answer.Store(true)
@@ -112,6 +114,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(rec, r, code, "")
 		return
 	}
+	if site.toConsole { // before the first answer with its name
+		info.errPage = site.errorPageOf()
+	}
 	if r.TLS != nil {
 		// The name in the TLS handshake and the Host header must lead to the same site, unless the
 		// connection may be reused for this one (see mayReuse).
@@ -141,7 +146,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rec.WriteHeader(http.StatusPermanentRedirect)
 		return
 	}
-	info.errPage = site.cfg.ErrorPage
+	info.errPage = site.errorPageOf()
 	// The deploy webhook works also while the website is in maintenance.
 	if h := site.hook; h != nil && r.URL.Path == h.path {
 		e.serveDeployHook(rec, r, info, site, h)
@@ -153,7 +158,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if m := site.maint; m != nil && !m.open(info.ClientIP) {
 		info.Shield = "maintenance"
-		m.serve(rec, r, site.cfg.ErrorPage)
+		m.serve(rec, r, site.errorPageOf())
 		return
 	}
 	if err := checkPath(r, site.cfg.AllowEncodedSlashes); err != nil {
@@ -183,6 +188,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, h := range identityHeaders {
 			r.Header.Del(h)
 		}
+	}
+	if !route.toConsole {
+		dropConsoleCookies(r.Header, rt.snap.Global.ConsoleID)
 	}
 	// The cookies of the sign-in are for the engine and the sign-in page, never for an app. When
 	// the sign-in of another route is asked for as well, they go right after that (shield.go).

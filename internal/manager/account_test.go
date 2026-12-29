@@ -373,7 +373,7 @@ func TestBackupUploadSaysWhatWentWrong(t *testing.T) {
 	}
 	defer conn.Close()
 	io.WriteString(conn, "POST /api/v1/backups/upload HTTP/1.1\r\nHost: "+u.Host+"\r\nX-CSRF-Token: "+r.csrf+"\r\nCookie: "+
-		sessionCookie+"="+r.client.Jar.Cookies(u)[0].Value+"\r\nContent-Length: "+strconv.Itoa(1000)+"\r\n\r\n"+backupMagic+"half")
+		r.m.sessionCookie()+"="+r.client.Jar.Cookies(u)[0].Value+"\r\nContent-Length: "+strconv.Itoa(1000)+"\r\n\r\n"+backupMagic+"half")
 	conn.(*net.TCPConn).CloseWrite()
 	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)

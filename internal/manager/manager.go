@@ -65,6 +65,12 @@ type Manager struct {
 	accessDamaged bool        // the file cannot be read, so it is not written either
 	addressOpen   atomic.Bool // whether the engine lets anybody in at the IP address now, without a window
 	proxiesTold   string      // the change of the trusted proxies that was reported last; guarded by syncMu
+	// instance is this installation in the names of the console's cookies. consolePlaces,
+	// poolsUnsure and asking belong to the ways through a website (selfproxy.go).
+	instance      string
+	consolePlaces atomic.Pointer[[]consolePlace]
+	poolsUnsure   atomic.Int64 // when to look the name of a server up again; 0: not needed
+	asking        sync.Map     // the words of questions that are on their way -> *atomic.Bool
 	// who may open the console (networks.go)
 	openers atomic.Pointer[openers]
 	window  *door.WindowReader
@@ -107,6 +113,7 @@ type Manager struct {
 	certsDirty    atomic.Bool
 	rulesDirty    atomic.Bool
 	accessDirty   atomic.Bool
+	accessSeen    time.Time // when reviewAccess ran last; only syncAddress uses it
 	listsDirty    atomic.Bool
 	listSyncMu    sync.Mutex // one list download at a time
 	lists         listCache
@@ -185,6 +192,13 @@ func New(opt Options) (*Manager, error) {
 		m.Close()
 		return nil, err
 	}
+	if m.instance, err = loadInstance(opt.DataDir); err != nil {
+		m.Close()
+		return nil, err
+	}
+	var places []consolePlace
+	m.loadSetting(ctx, db, consolePlacesKey, &places)
+	m.consolePlaces.Store(&places)
 	if _, err := os.Stat(filepath.Join(opt.DataDir, resendMarker)); err == nil {
 		m.resend = true
 	}

@@ -3,7 +3,11 @@
 // a picture of the page (set WABBY_WEB_SHOTS to a folder to keep it).
 import { chromium } from 'playwright-core'
 import { createHmac } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { connect } from 'node:tls'
 
 const base = process.env.WABBY_WEB_BASE
 const sites = process.env.WABBY_WEB_SITES
@@ -979,7 +983,11 @@ step('Secure Wabby: from the IP address to a name with HTTPS', async () => {
   check((await name.inputValue()).includes('Console.Example.test'), 'Back lost the name')
   await next.click()
   await kinds.getByText('A certificate you have').click()
+  await dialog.getByRole('button', { name: 'Publish and test' }).click()
+  const none = dialog.getByText(`Import a certificate that covers ${consoleName}, or choose another way.`)
+  await none.waitFor()
   await dialog.getByRole('button', { name: 'Import a certificate' }).click()
+  await none.waitFor({ state: 'detached' })
   const importing = plain.getByRole('dialog', { name: 'Import a certificate' })
   await importing.getByText("finish here with Wabby's own certificate first").waitFor()
   await importing.getByRole('button', { name: 'Cancel' }).click()
@@ -1071,6 +1079,14 @@ step('a test that fails says so, and that nothing is broken', async () => {
     await dialog.getByRole('button', { name: 'Back' }).click()
     await dialog.getByRole('button', { name: 'Publish and test' }).waitFor()
     await dialog.getByRole('button', { name: 'Close' }).click()
+    // The name leads somewhere else, perhaps to a proxy that Wabby does not know yet.
+    await plain.unroute('**/console-access/test')
+    await plain.route('**/console-access/test', (route) => route.fulfill({ json: { name: consoleName, url: consoleURL, works: true, lines: ['name', 'certificate', 'address', 'page'].map((id) => ({ id, state: id === 'name' ? 'unsure' : 'ok', text: 'Fine.' })) } }))
+    await plain.getByRole('listitem').filter({ hasText: 'Secure Wabby' }).getByRole('button', { name: 'Finish' }).click()
+    await dialog.getByRole('button', { name: 'Finish' }).click()
+    const once = plain.getByRole('dialog', { name: 'Almost done: open the address once' })
+    await once.getByText('Does the name lead to a proxy of your own?').waitFor()
+    await once.getByRole('button', { name: 'Close' }).click()
   } finally {
     await plain.unroute('**/console-access/test')
   }
@@ -1113,6 +1129,7 @@ step('who can open the console: a list that shuts out its author is refused', as
     await plain.getByLabel('Trusted networks', { exact: true }).fill('203.0.113.0/24')
     await save.click()
     await plain.getByText('Without it you would lock yourself out.').first().waitFor()
+    check((await plain.getByText('networks:').count()) === 0, 'the error has the name of the field in the API')
     await plain.getByRole('button', { name: 'Add my network' }).click()
     await fits(plain, 'the list of trusted networks')
     // A proxy that looks like everybody whom Docker hides is only used after a question.
@@ -1126,6 +1143,7 @@ step('who can open the console: a list that shuts out its author is refused', as
     await plain.getByText('Saved. It applies at once.').waitFor()
     check(JSON.stringify(sent.at(-1)) === '{"networks":["203.0.113.0/24","192.168.1.0/24"],"proxyOnServer":true}', 'sent: ' + JSON.stringify(sent))
     await plain.getByText('The trusted proxies changed').waitFor()
+    await plain.getByText('This page did not come through any of them').waitFor()
     await plain.getByRole('button', { name: 'Approve them' }).click()
     await sure.getByRole('button', { name: 'Yes, only my proxy' }).click()
     await plain.getByText('The trusted proxies changed').waitFor({ state: 'detached' })
@@ -1229,12 +1247,139 @@ step('a new name for the console: the one in use stays until somebody signed in 
     await review.getByRole('button', { name: 'Publish', exact: true }).click()
     await review.waitFor({ state: 'detached' })
     check(await answers(secondURL) !== 200, 'the removed name still opens the console')
+    // A page that is still open there says it, and does not go on as if nothing had happened.
+    await q.getByRole('heading', { name: 'This address no longer leads to Wabby' }).waitFor({ timeout: 20000 })
+    await q.getByRole('link', { name: 'Open ' + consoleURL }).waitFor()
     check(await answers(consoleURL) === 200 && (await sites()).length === 1, 'the other name was removed too')
     check((await visitAs('192.0.2.20', '/login')).status === 404, 'the IP address opened')
   } finally {
     await p.context().close()
     await q?.context().close()
   }
+})
+
+// Operators may write the default error page. It shows at addresses where others are signed in.
+step('an error page cannot act as the website', async () => {
+  const { csrf } = await (await page.request.get(base + '/api/v1/auth/me')).json()
+  const send = async (method, path, data) => {
+    const r = await page.request.fetch(base + '/api/v1' + path, { method, headers: { 'X-CSRF-Token': csrf }, data })
+    check(r.ok(), `${method} ${path}: ` + (await r.text()))
+  }
+  const { siteDefaults } = await (await page.request.get(base + '/api/v1/settings/engine')).json()
+  const html = `<title>waits</title><script>(async () => {
+    let cookies = 'no cookies', answers = 'no answers'
+    try { document.cookie; cookies = 'cookies' } catch {}
+    try { await (await fetch('/api/healthz')).text(); answers = 'answers' } catch {}
+    document.title = 'ran: ' + cookies + ', ' + answers
+  })()</script>`
+  const p = await signInAt(consoleURL)
+  try {
+    await send('PUT', '/settings/engine', { siteDefaults: { ...siteDefaults, errorPage: { html } } })
+    await send('POST', '/config/publish', { comment: 'an error page' })
+    const tab = await p.context().newPage()
+    await tab.goto(`http://nobody.example.test:${httpPort}/`)
+    await tab.waitForFunction(() => document.title.startsWith('ran'))
+    check((await tab.title()) === 'ran: no cookies, no answers', 'the page acts as the website: ' + (await tab.title()))
+    await tab.goto(consoleURL + '/a%5Cb')
+    check((await tab.title()) === 'This request cannot be handled', 'at the name of the console: ' + (await tab.title()))
+    await tab.getByText('Request ID').waitFor()
+    check((await tab.evaluate(() => getComputedStyle(document.body).display)) === 'grid', "the styles of Wabby's own page are refused")
+    if (shots) await tab.screenshot({ path: `${shots}/error-page.png` })
+  } finally {
+    await p.context().close()
+    await send('PUT', '/settings/engine', { siteDefaults })
+    await send('POST', '/config/publish', { comment: 'the error page from before' })
+  }
+})
+
+step("a certificate that was imported takes the place of Wabby's own one", async () => {
+  const p = await signInAt(consoleURL)
+  const dir = mkdtempSync(join(tmpdir(), 'wabby-cert-'))
+  const { csrf } = await (await page.request.get(base + '/api/v1/auth/me')).json()
+  const send = async (method, path, data) => {
+    const r = await page.request.fetch(base + '/api/v1' + path, { method, headers: { 'X-CSRF-Token': csrf }, data })
+    check(r.ok(), `${method} ${path}: ${await r.text()}`)
+    return r.status() === 204 ? null : r.json()
+  }
+  const issuer = () => new Promise((resolve, reject) => {
+    const c = connect({ host: '127.0.0.1', port: Number(httpsPort), servername: consoleName, rejectUnauthorized: false }, () => (resolve(c.getPeerCertificate().issuer.CN), c.destroy()))
+    c.on('error', reject)
+  })
+  try {
+    // It ends long before the other one.
+    for (const n of ['own', 'other']) execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '20', '-subj', '/CN=Imported', '-addext', `subjectAltName=DNS:${consoleName}`, '-keyout', join(dir, n + '.key'), '-out', join(dir, n + '.pem')], { stdio: 'ignore' })
+    const text = (n) => readFileSync(join(dir, n), 'utf8')
+    await within(p, '/settings/address')
+    const show = p.getByRole('button', { name: 'Show', exact: true })
+    await show.focus()
+    await p.keyboard.press('Enter')
+    await p.getByRole('dialog', { name: 'The secure address of Wabby' }).getByText("Wabby's own certificate").waitFor()
+    await p.keyboard.press('Escape')
+    await p.getByRole('dialog').waitFor({ state: 'detached' })
+    await p.waitForTimeout(100)
+    check(await show.evaluate((el) => el === document.activeElement), 'the focus is lost after a window is closed')
+    await p.keyboard.press('Enter')
+    await p.getByRole('button', { name: 'Change', exact: true }).click()
+    const dialog = secureWindow(p)
+    await dialog.getByRole('button', { name: 'Next' }).click()
+    await dialog.getByRole('group', { name: 'Certificate' }).getByText('A certificate you have').click()
+    await dialog.getByRole('button', { name: 'Import a certificate' }).click()
+    const importing = p.getByRole('dialog', { name: 'Import a certificate' })
+    await importing.getByLabel('Certificate with its chain (PEM)').fill(text('own.pem'))
+    await importing.getByLabel('Private key (PEM, without a passphrase)').fill(text('other.key'))
+    await importing.getByRole('button', { name: 'Import', exact: true }).click()
+    await importing.getByText('does not belong').first().waitFor()
+    check((await importing.getByText('keyPem').count()) === 0, 'the error has the name of the field in the API')
+    await importing.getByLabel('Private key (PEM, without a passphrase)').fill(text('own.key'))
+    await importing.getByLabel('Name (optional)').fill('Zz') // after Wabby's own one in the list
+    await importing.getByRole('button', { name: 'Import', exact: true }).click()
+    await dialog.getByText(`Wabby will use the certificate for ${consoleName}`).waitFor()
+    await dialog.getByRole('button', { name: 'Publish and test' }).click()
+    // Nobody knows who issued it, so the review says that browsers may refuse it.
+    const review = p.getByRole('dialog', { name: 'Review and publish' })
+    await review.getByText('This changes how you reach the console').waitFor()
+    await review.getByRole('button', { name: 'Publish', exact: true }).click()
+    await dialog.getByText('The sign-in page answers').waitFor()
+    for (let i = 0; i < 40 && await issuer() !== 'Imported'; i++) await p.waitForTimeout(250)
+    check(await issuer() === 'Imported', 'browsers still get ' + (await issuer()))
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await p.getByRole('listitem').filter({ hasText: 'Certificate' }).getByText('Your own certificate').waitFor()
+
+    // The console's website is deleted from its own page: that says where to go.
+    const site = (await send('GET', '/sites')).find((s) => s.data.type === 'console')
+    await send('PUT', '/sites/' + site.id, { data: { ...site.data, certMode: 'internal' } })
+    for (const c of (await send('GET', '/certificates')).filter((c) => c.source === 'imported' && c.domains.includes(consoleName))) await send('DELETE', '/certificates/' + c.id)
+    const good = await send('POST', '/config/publish', { comment: 'back' })
+    await (await signInAt(consoleURL)).context().close()
+    await send('DELETE', '/sites/' + site.id)
+    await p.reload({ waitUntil: 'domcontentloaded' })
+    await p.getByRole('button', { name: 'Review & publish' }).click()
+    await review.getByRole('button', { name: 'Publish', exact: true }).click()
+    await p.getByRole('heading', { name: 'This address no longer leads to Wabby' }).waitFor({ timeout: 20000 })
+    await p.getByText('Open it at http://SERVER-IP').waitFor()
+    if (shots) await p.screenshot({ path: `${shots}/address-gone.png` })
+    await send('POST', `/config/revisions/${good.name}/rollback`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    await p.context().close()
+  }
+  for (let i = 0; i < 40 && !(await issuer().catch(() => '')); i++) await page.waitForTimeout(250)
+  await (await signInAt(consoleURL)).context().close()
+})
+
+step('the page Secure address: a file that cannot be read, and people who may not see it', async () => {
+  await page.route('**/api/v1/console-access', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), damaged: true, shut: true } }))
+  await open('/settings/address')
+  await page.getByText('so now nobody can').waitFor()
+  for (const c of ['docker exec wabby wabby-entrypoint rm /data/console/access.json', 'docker restart wabby', 'docker exec wabby wabby console open']) await page.getByText(c, { exact: true }).waitFor()
+  await page.getByText('Closed to everyone').first().waitFor()
+  check((await page.getByText('Open to everyone').count()) === 0, 'it says that everybody can open the console')
+  if (shots) await page.screenshot({ path: `${shots}/access-damaged.png` })
+  await page.unroute('**/api/v1/console-access')
+  await page.route('**/api/v1/auth/me', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), role: 'operator' } }))
+  await open('/settings/address')
+  await page.getByText('You do not have access to this').waitFor()
+  await page.unroute('**/api/v1/auth/me')
 })
 
 step('a page whose address was closed says why', async () => {
@@ -1279,10 +1424,35 @@ step('the website that only leads to the console ticks no other step', async () 
   }
 })
 
+step("the dashboard does not ask for a security profile for the console's own website", async () => {
+  // Beside it there is one other website, with a profile.
+  let profileId = 'balanced'
+  await page.route('**/api/v1/sites', async (route) => {
+    const all = await (await route.fetch()).json()
+    const own = all.find((s) => s.data.type === 'console')
+    const other = all.find((s) => s.data.type !== 'console')
+    return route.fulfill({ json: [own, { ...other, data: { ...other.data, enabled: true, profileId } }] })
+  })
+  try {
+    await open('/')
+    await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
+    await page.waitForTimeout(1500)
+    check((await page.getByText(/no security profile/).count()) === 0, "the dashboard complains about the console's own website")
+    profileId = ''
+    await open('/')
+    await page.getByText(/ has no security profile$/).waitFor() // only the other one
+  } finally {
+    await page.unroute('**/api/v1/sites')
+  }
+})
+
 step('publishing, going back and an import warn when the console loses its name', async () => {
   const warned = (where) => where.getByText(new RegExp(`this console can no longer be opened at https://${consoleName}`)).waitFor()
   await open('/revisions')
-  await page.getByRole('button', { name: 'Actions for r1', exact: true }).click()
+  const actions = page.getByRole('button', { name: 'Actions for r1', exact: true })
+  await actions.scrollIntoViewIfNeeded() // it is the last row, and scrolling closes an open menu
+  await page.waitForTimeout(300)
+  await actions.click()
   await page.getByRole('menuitem', { name: 'Roll back to this' }).click()
   const back = page.getByRole('dialog', { name: 'Roll back to r1?' })
   await warned(back)

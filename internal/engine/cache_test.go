@@ -413,6 +413,54 @@ func TestMaintenanceAndErrorPages(t *testing.T) {
 	}
 }
 
+// The default error page can be written by somebody who may not sign in everywhere. It must not act as the
+// website at whose address it is shown, and it never shows at an address of the console.
+func TestErrorPagesAreNotTheWebsite(t *testing.T) {
+	te := newTestEngine(t)
+	echoConsole(t, te)
+	page := &config.ErrorPage{HTML: "<script>evil()</script>{{status}}"}
+	route := func(typ string) config.Route {
+		a := config.Action{Type: typ}
+		if typ == config.ActionConsole {
+			a.Console = &config.ConsoleAction{}
+		} else {
+			a.SignIn = &config.SignInAction{}
+		}
+		return config.Route{ID: "r", Match: config.Match{Path: "/", PathType: config.PathPrefix}, Action: a}
+	}
+	up := httptest.NewServer(http.NotFoundHandler())
+	defer up.Close()
+	sites := []config.Site{site("app", []string{"app.test"}, proxyRoute("r", "/", "p")), site("own", []string{"own.test"}, proxyRoute("r", "/", "p")),
+		site("console", []string{"console.test"}, route(config.ActionConsole)), site("page", []string{"login.test"}, route(config.ActionSignIn)),
+		site("closed", []string{"closed.test"}, route(config.ActionConsole))}
+	for i := range sites {
+		sites[i].ErrorPage = page
+	}
+	sites[0].ResponseHeaders = map[string]string{"Content-Security-Policy": "script-src *"}
+	sites[3].TLS = config.SiteTLS{Enabled: true, RedirectHTTP: true}
+	sites[4].Maintenance = &config.Maintenance{Enabled: true}
+	snap := snapshot("r1", sites, pool("p", up.URL))
+	snap.Global.ErrorPage, snap.Global.ConsoleSites = page, []string{"own"}
+	te.apply(snap)
+	for url, evil := range map[string]bool{
+		"http://app.test/a%5Cb": true, "http://unknown.test/": true, "http://own.test/a%5Cb": false, "http://console.test/a%5Cb": false,
+		"http://console.test./a%5Cb": false, "http://closed.test/": false, "http://192.0.2.20/": false, "http://localhost/": false,
+		"http://192.0.2.20/.well-known/acme-challenge/x": false, "http://[2001:db8::9]/": false,
+	} {
+		resp, body := te.do("GET", url, nil, "Accept", "text/html")
+		csp := resp.Header.Values("Content-Security-Policy")
+		if resp.StatusCode < 400 || strings.Contains(body, "evil") != evil || !strings.Contains(body, "<") {
+			t.Errorf("%s: %d %.80q", url, resp.StatusCode, body)
+		}
+		if len(csp) == 0 || !strings.Contains(csp[len(csp)-1], "sandbox") || strings.Contains(csp[len(csp)-1], "allow-same-origin") {
+			t.Errorf("%s: the page may act as the website: %q", url, csp)
+		}
+	}
+	if resp, _ := te.do("GET", "http://app.test/", nil, "Accept", "text/html"); len(resp.Header.Values("Content-Security-Policy")) != 1 {
+		t.Errorf("an answer of the app: %q", resp.Header.Values("Content-Security-Policy"))
+	}
+}
+
 func TestHSTSPreload(t *testing.T) {
 	mk := func(h config.HSTS) *config.Snapshot {
 		s := site("h", []string{"h.test"}, config.Route{ID: "r", Match: config.Match{Path: "/", PathType: config.PathPrefix},

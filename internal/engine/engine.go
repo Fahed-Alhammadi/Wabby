@@ -77,6 +77,7 @@ type Engine struct {
 	limiter    *tokenLimiter
 	eventGate  *tokenLimiter
 	perIP      *perIPCounter
+	spare      *door.Spare // connections beyond the limit, while the window is open
 	uploads    *uploadSpace
 
 	applyMu       sync.Mutex
@@ -117,6 +118,7 @@ func New(opt Options) (*Engine, error) {
 		logs: newAccessLogger(opt.LogDir), events: newEventLog(opt.LogDir),
 		bans: newBanList(), geo: &geoDB{dir: filepath.Dir(opt.ControlSocket)}, limiter: newTokenLimiter(), eventGate: newTokenLimiter(), perIP: newPerIPCounter(), startedAt: time.Now(), listeners: map[string]control.ListenerStatus{}}
 	e.uploads = newUploadSpace()
+	e.spare = door.NewSpare(spareConns)
 	e.console = newConsoleHandler(e.consoleSocket())
 	e.window = door.NewWindowReader(filepath.Join(filepath.Dir(opt.ControlSocket), door.WindowName))
 	e.loadConsoleAccess()
@@ -476,7 +478,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 // Status reports the engine's current state.
 func (e *Engine) Status() control.Status {
 	rt := e.rt.Load()
-	st := control.Status{Version: e.opt.Version, Protocol: control.ProtocolVersion, StartedAt: e.startedAt,
+	st := control.Status{Version: e.opt.Version, Protocol: control.ProtocolVersion, Instance: e.instance, StartedAt: e.startedAt,
 		Revision: rt.snap.Revision, Hash: rt.hash, AppliedAt: rt.appliedAt, Sites: len(rt.snap.Sites),
 		ActiveConns: e.conns.Load(), InFlight: e.inFlight.Load(), Goroutines: goruntime.NumGoroutine(),
 		DroppedLogs: e.logs.dropped.Load(), ActiveBans: e.bans.count(), Cache: e.cache.status(), GeoIPLoaded: e.geo.loaded(),
@@ -517,7 +519,10 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if max := l.e.rt.Load().snap.Global.MaxConnections; max > 0 && l.e.conns.Load() >= int64(max) {
+		if max := l.e.rt.Load().snap.Global.MaxConnections; max > 0 && l.e.conns.Load()-int64(l.e.spare.Len()) >= int64(max) {
+			if l.plain && l.e.windowOpen() { // the limit must not shut out the owner either
+				return &droppedConn{Conn: l.e.spare.Keep(c), full: true}, nil
+			}
 			c.Close()
 			continue
 		}

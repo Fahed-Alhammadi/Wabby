@@ -88,8 +88,8 @@ func (m *Manager) loadAccess(ctx context.Context) error {
 		m.log.Error("cannot read how the console may be opened. "+what, "file", path, "error", err.Error(),
 			"open it for a while with", door.OpenCommand)
 		m.notify(ctx, "error", "security", "Wabby cannot read how its console may be opened",
-			"The file "+door.AccessName+" in the data folder of the console cannot be read. "+what+" Delete the file and start Wabby again, then look at Settings, Secure address. "+
-				"This command on the server opens the console for 30 minutes: "+door.OpenCommand, "access-damaged")
+			"The file "+door.AccessName+" in the data folder of the console cannot be read. "+what+" Delete it on the server with \"docker exec wabby wabby-entrypoint rm /data/console/"+door.AccessName+"\", "+
+				"start Wabby again with \"docker restart wabby\", then look at Settings, Secure address. This command opens the console for 30 minutes: \"docker exec wabby "+door.OpenCommand+"\"", "access-damaged")
 		return nil
 	}
 	fresh := m.marked(newInstallMarker) // somebody deleted a file that could not be read
@@ -187,6 +187,9 @@ func (m *Manager) consoleReached(ctx context.Context, r *http.Request, s *sessio
 	a := m.access
 	proof, err := m.provesName(ctx, r, a, host)
 	if err == nil && proof != nil {
+		err = m.rememberConsoleNames(ctx, host)
+	}
+	if err == nil && proof != nil {
 		// Every name that was proven counts, so that losing one of them opens nothing.
 		a.Names = append([]door.ProvenName{*proof}, slices.DeleteFunc(slices.Clone(a.Names), func(n door.ProvenName) bool { return n.Host == host })...)
 		a.Names = a.Names[:min(len(a.Names), maxNames)]
@@ -236,7 +239,7 @@ func (m *Manager) provesName(ctx context.Context, r *http.Request, a door.Access
 	if err != nil || !leadsToConsole(d, host) {
 		return nil, err
 	}
-	certs, err := m.certsFor(ctx, host)
+	certs, err := m.certsFor(ctx, d, host)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +274,7 @@ func (m *Manager) hasWayIn(ctx context.Context, d *Dump, a door.Access, name doo
 	if name.Issuer == "" && trustsProxies(d) { // one of them ended HTTPS
 		return true, nil
 	}
-	certs, err := m.certsFor(ctx, name.Host)
+	certs, err := m.certsFor(ctx, d, name.Host)
 	c := servedCert(shownCerts(certs, a, name.Host), name.Host)
 	if err != nil || c == nil {
 		return false, err
@@ -300,9 +303,9 @@ func yieldsAt(a door.Access, c *Certificate) (names []string) {
 	return names
 }
 
-// shownCerts leaves out the certificates that yield at a name, unless no other is valid.
+// shownCerts leaves out the certificates that yield at a name, unless no other is valid, as the engine does it.
 func shownCerts(certs []*Certificate, a door.Access, host string) []*Certificate {
-	first := slices.DeleteFunc(slices.Clone(certs), func(c *Certificate) bool { return slices.Contains(yieldsAt(a, c), host) })
+	first := slices.DeleteFunc(slices.Clone(certs), func(c *Certificate) bool { return c.retired || slices.Contains(yieldsAt(a, c), host) })
 	if slices.ContainsFunc(first, (*Certificate).validNow) {
 		return first
 	}
@@ -386,12 +389,7 @@ func (c *ctx) keepsConsoleCert(domains []string) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range d.Resources[kindSite] {
-		var s SiteRes
-		if opensConsole(r.Data) && json.Unmarshal(r.Data, &s) == nil {
-			names = append(names, s.Domains...)
-		}
-	}
+	names = append(names, m.consoleNames(d)...)
 	for _, d := range domains {
 		if slices.ContainsFunc(names, func(n string) bool { return hasName([]string{d}, n) || hasName([]string{n}, d) }) {
 			return errForbidden("%s is a name of this console or its sign-in page. Only an administrator can add a certificate for it, or stop or remove one.", d)
@@ -414,9 +412,10 @@ func (m *Manager) runningDump(ctx context.Context) (*Dump, error) {
 	return rev.load()
 }
 
-// certsFor returns the certificates the engine has for a name.
-func (m *Manager) certsFor(ctx context.Context, host string) ([]*Certificate, error) {
+// certsFor returns the certificates the engine has for a name with a configuration.
+func (m *Manager) certsFor(ctx context.Context, d *Dump, host string) ([]*Certificate, error) {
 	certs, err := m.listCerts(ctx)
+	markRetired(certs, d)
 	return slices.DeleteFunc(certs, func(c *Certificate) bool {
 		if c.certPEM == "" || c.keySecret == "" || !hasName(c.Domains, host) {
 			return true
@@ -437,7 +436,39 @@ func hasName(domains []string, host string) bool {
 // that sends some of them elsewhere does not count, whatever the order of its routes: a mistake on
 // this side leaves the IP address open, one on the other side would shut the administrator out.
 func leadsToConsole(d *Dump, host string) bool {
-	var site SiteRes // the one that has the name; an exact name comes before a wildcard
+	site := siteAt(d, host)
+	if !site.TLS.Enabled || site.Maintenance != nil && site.Maintenance.Enabled {
+		return false
+	}
+	leads := func(path string) bool {
+		found := false
+		for _, rt := range site.Routes {
+			mt, hit := rt.Match, routeHits(rt.Match, path)
+			if hit && rt.Action.Type != config.ActionConsole {
+				return false
+			}
+			found = found || hit && len(mt.Methods) == 0 && len(mt.Headers) == 0
+		}
+		return found
+	}
+	return leads("/") && leads("/login") && leads("/api/v1/auth/login")
+}
+
+// routeHits says whether a route is for a path. Methods and headers are not looked at.
+func routeHits(mt config.Match, path string) (hit bool) {
+	switch mt.PathType {
+	case config.PathExact:
+		return path == mt.Path
+	case config.PathRegex:
+		hit, _ = regexp.MatchString(mt.Path, path)
+		return hit
+	}
+	return path == mt.Path || strings.HasPrefix(path, strings.TrimSuffix(mt.Path, "/")+"/")
+}
+
+// siteAt returns the enabled website that has a name; an exact name comes before a wildcard. It is
+// empty when there is none, or a redirect.
+func siteAt(d *Dump, host string) (site SiteRes) {
 	exact := false
 	take := func(domains []string, s SiteRes) {
 		if own := slices.Contains(domains, host); own || !exact && hasName(domains, host) {
@@ -456,30 +487,139 @@ func leadsToConsole(d *Dump, host string) bool {
 			take(s.Domains, SiteRes{})
 		}
 	}
-	if !site.TLS.Enabled || site.Maintenance != nil && site.Maintenance.Enabled {
-		return false
-	}
-	leads := func(path string) bool {
-		found := false
-		for _, rt := range site.Routes {
-			mt := rt.Match
-			var hit bool
-			switch mt.PathType {
-			case config.PathExact:
-				hit = path == mt.Path
-			case config.PathRegex:
-				hit, _ = regexp.MatchString(mt.Path, path)
-			default:
-				hit = path == mt.Path || strings.HasPrefix(path, strings.TrimSuffix(mt.Path, "/")+"/")
-			}
-			if hit && rt.Action.Type != config.ActionConsole {
-				return false
-			}
-			found = found || hit && len(mt.Methods) == 0 && len(mt.Headers) == 0
+	return site
+}
+
+// ---- names that people trust ----
+
+// consoleNamesKey is the setting with the names that led to the console or its sign-in page: people have
+// them in their bookmarks, and type their password there.
+const consoleNamesKey = "consoleNames"
+
+const maxConsoleNames = 1000
+
+func (m *Manager) rememberConsoleNames(ctx context.Context, hosts ...string) error {
+	var names []string
+	m.loadSetting(ctx, m.db, consoleNamesKey, &names)
+	had := len(names)
+	for _, h := range hosts {
+		if !slices.Contains(names, h) {
+			names = append(names, h)
 		}
-		return found
 	}
-	return leads("/") && leads("/login") && leads("/api/v1/auth/login")
+	if len(names) == had {
+		return nil
+	}
+	return m.saveSetting(ctx, m.db, consoleNamesKey, names[max(0, len(names)-maxConsoleNames):])
+}
+
+// consoleNames are the names of all websites that lead to this console or are its sign-in page.
+func (m *Manager) consoleNames(d *Dump) (names []string) {
+	w := m.waysOf(d, nil)
+	for _, s := range w.sites {
+		if w.opens(s) {
+			names = append(names, s.Domains...)
+		}
+	}
+	return names
+}
+
+// webName is a name that an ordinary website or redirect answers at. A disabled one answers at none.
+type webName struct{ kind, id, domain string }
+
+func (m *Manager) webNames(d *Dump) (out []webName) {
+	w := m.waysOf(d, nil)
+	for _, kind := range []string{kindSite, kindRedirect} {
+		for _, r := range d.Resources[kind] {
+			var s struct {
+				Enabled bool     `json:"enabled"`
+				Domains []string `json:"domains"`
+			}
+			if json.Unmarshal(r.Data, &s) != nil || !s.Enabled || w.keeps(kind, r.ID) {
+				continue
+			}
+			for _, name := range s.Domains {
+				if n, err := config.NormalizeDomain(strings.TrimSpace(name)); err == nil {
+					out = append(out, webName{kind, r.ID, n})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// keepsConsoleNames refuses somebody who is no administrator an ordinary website or redirect at a name of
+// the console or its sign-in page, or at one that the console had: people would go on to trust what they
+// see there. What the draft or the running configuration has already may stay.
+func (m *Manager) keepsConsoleNames(ctx context.Context, d *Dump) *apiError {
+	draft, err := m.loadDraft(ctx, m.db)
+	run := &Dump{}
+	if err == nil {
+		run, err = m.runningDump(ctx)
+	}
+	if err != nil {
+		return &apiError{Status: 500, Code: "internal", Message: "The configuration could not be read."}
+	}
+	var had, now []string
+	m.loadSetting(ctx, m.db, consoleNamesKey, &had)
+	for _, d := range []*Dump{draft, run} {
+		now = append(now, m.consoleNames(d)...)
+	}
+	old := append(m.webNames(draft), m.webNames(run)...)
+	for _, n := range m.webNames(d) {
+		if slices.Contains(old, n) {
+			continue
+		}
+		// A wildcard beside an exact name of the console is ordinary: the exact name comes first. At a
+		// name that the console had, the wildcard would answer.
+		takes := hasName(now, n.domain) || hasName(had, n.domain) || slices.ContainsFunc(had, func(h string) bool { return hasName([]string{n.domain}, h) && !hasName(now, h) })
+		if takes {
+			return errForbidden("%s is a name of this console or its sign-in page, or was one. Only an administrator can use it for something else.", n.domain)
+		}
+	}
+	return nil
+}
+
+// rememberLostNames keeps the names that lead to the console or its sign-in page now and will not with
+// another configuration.
+func (m *Manager) rememberLostNames(ctx context.Context, was, is *Dump) error {
+	stay := m.consoleNames(is)
+	return m.rememberConsoleNames(ctx, slices.DeleteFunc(m.consoleNames(was), func(n string) bool { return slices.Contains(stay, n) })...)
+}
+
+// endSessions ends the sessions that were made at a name which led to this console and does not any more.
+// Browsers go on to send their cookies to that name.
+func (m *Manager) endSessions(ctx context.Context, was, is *Dump) error {
+	wasWays, isWays := m.waysOf(was, nil), m.waysOf(is, nil)
+	here := func(d *Dump, w *ways, host string) bool {
+		site := siteAt(d, host)
+		return slices.ContainsFunc(site.Routes, func(r config.Route) bool { return w.leads(&site, &r) })
+	}
+	rows, err := m.db.QueryContext(ctx, "SELECT DISTINCT host FROM sessions WHERE host <> ''")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var gone []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return err
+		}
+		if here(was, wasWays, host) && !here(is, isWays, host) {
+			gone = append(gone, host)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, host := range gone {
+		if _, err := m.db.ExecContext(ctx, "DELETE FROM sessions WHERE host = ?", host); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reviewAccess opens the IP address again when no proven name leads to the console any more, so that
@@ -532,7 +672,16 @@ func (m *Manager) addressReopened(ctx context.Context, host, why string) {
 // revision is what the engine runs. Only syncEngine calls it.
 func (m *Manager) syncAddress(ctx context.Context, revision string, restarted bool) error {
 	due := restarted || m.accessDirty.Swap(false)
+	if !due && time.Since(m.accessSeen) >= accessEvery {
+		// A certificate ends, or another one begins to count, without anybody doing something.
+		m.accessSeen = time.Now()
+		if err := m.reviewAccess(ctx); err != nil {
+			return err
+		}
+		due = m.accessDirty.Swap(false)
+	}
 	if due {
+		m.accessSeen = time.Now()
 		if err := m.reviewAccess(ctx); err != nil {
 			return err
 		}
@@ -566,6 +715,9 @@ func (m *Manager) syncAddress(ctx context.Context, revision string, restarted bo
 	return nil
 }
 
+// accessEvery is how often the names of the console are looked at when nothing changed.
+var accessEvery = time.Minute // changed only by a test
+
 var emptyRevision = config.Empty().Revision
 
 // addressClosed says whether a request came to the IP address although that is closed: the engine let
@@ -596,6 +748,13 @@ func (m *Manager) accessWarnings(ctx context.Context, d *Dump) ([]string, error)
 	then, err := m.waysIn(ctx, d, a, now)
 	if err != nil {
 		return nil, err
+	}
+	if a.Mode == door.ModeOff {
+		// Nobody signed in since the certificate changed, perhaps. The name still opens the console.
+		leads := func(d *Dump) []door.ProvenName {
+			return slices.DeleteFunc(slices.Clone(a.Names), func(n door.ProvenName) bool { return !leadsToConsole(d, n.Host) })
+		}
+		now, then = leads(cur), leads(d)
 	}
 	if len(now) > 0 && len(then) == 0 {
 		msg := "After publishing, this console can no longer be opened at https://" + now[0].Host + ". "

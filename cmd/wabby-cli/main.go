@@ -35,7 +35,7 @@ Usage:
   wabby-cli version
 
 Connection (not needed for "backup verify" and "version"):
-  WABBY_URL     address of the console, for example http://YOUR_SERVER:8090
+  WABBY_URL     address of the console, for example https://wabby.example.com
   WABBY_TOKEN   an API token created under Settings, API tokens
 
 "backup verify" reads the passphrase from WABBY_BACKUP_PASSPHRASE or from standard input.

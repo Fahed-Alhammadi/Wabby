@@ -359,7 +359,7 @@ func TestPlainSessionIsRefusedOverHTTPS(t *testing.T) {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	r.client.Jar = nil
-	if got := me("X-Forwarded-Proto", "https", "Cookie", sessionCookie+"="+resp.Cookies()[0].Value); got != 200 {
+	if got := me("X-Forwarded-Proto", "https", "Cookie", r.m.sessionCookie()+"="+resp.Cookies()[0].Value); got != 200 {
 		t.Errorf("made over HTTPS: %d", got)
 	}
 }

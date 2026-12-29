@@ -16,13 +16,14 @@ import (
 	"syscall"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 const attemptKey ctxKey = 2
 
 // loopHeader marks requests this engine has already forwarded, so a route that points back at
 // the gateway is cut off instead of spinning.
-const loopHeader = "X-Wabby-Loop"
+const loopHeader = door.LoopHeader
 
 const loopText = "This route points back at the gateway"
 

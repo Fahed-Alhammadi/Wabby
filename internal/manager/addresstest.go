@@ -88,9 +88,15 @@ func (m *Manager) publishedName(ctx context.Context, name string) (string, *Dump
 func (m *Manager) testAddress(ctx context.Context, name, usedAt string, d *Dump) ([]testLine, error) {
 	state, text := m.testName(ctx, name, usedAt)
 	lines := []testLine{{"name", state, text}}
-	certs, err := m.certsFor(ctx, name)
+	certs, err := m.certsFor(ctx, d, name)
 	if err != nil {
 		return nil, err
+	}
+	m.accessMu.Lock()
+	a := m.access
+	m.accessMu.Unlock()
+	if shown := servedCert(shownCerts(certs, a, name), name); shown != nil { // the one to speak about
+		certs = append([]*Certificate{shown}, slices.DeleteFunc(certs, func(c *Certificate) bool { return c == shown })...)
 	}
 	if state, text, err = m.testCertificate(ctx, name, certs, d); err != nil {
 		return nil, err

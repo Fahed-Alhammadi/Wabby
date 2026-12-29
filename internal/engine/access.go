@@ -22,6 +22,8 @@ type accessRT struct {
 	users  map[string]string
 	client *http.Client
 	page   *signInRT // the sign-in page, for a policy that uses it
+	// consoleID is config.Global.ConsoleID.
+	consoleID string
 
 	mu      sync.Mutex
 	cache   map[[32]byte]time.Time      // right passwords, for five minutes
@@ -38,8 +40,8 @@ type passwordCheck struct {
 // time either way and user names cannot be probed.
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("wabby-no-such-user"), bcrypt.DefaultCost)
 
-func newAccessRT(cfg *config.AccessPolicy, e *Engine) *accessRT {
-	a := &accessRT{cfg: cfg, e: e, users: map[string]string{}, cache: map[[32]byte]time.Time{},
+func newAccessRT(cfg *config.AccessPolicy, e *Engine, consoleID string) *accessRT {
+	a := &accessRT{cfg: cfg, e: e, consoleID: consoleID, users: map[string]string{}, cache: map[[32]byte]time.Time{},
 		running: map[[32]byte]*passwordCheck{}, pending: map[string]int{}}
 	for _, u := range cfg.Users {
 		a.users[u.Username] = u.Hash
@@ -182,6 +184,7 @@ func (a *accessRT) forward(w http.ResponseWriter, r *http.Request, info *reqInfo
 			req.Header[h] = v
 		}
 	}
+	dropConsoleCookies(req.Header, a.consoleID) // the service is another app, also when the website leads to the console
 	proto := "http"
 	if info.HTTPS {
 		proto = "https"

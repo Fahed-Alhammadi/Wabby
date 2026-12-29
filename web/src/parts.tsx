@@ -221,6 +221,18 @@ export function coveredBy(domains: string[], certs: Certificate[] | undefined): 
   return out
 }
 
+// shownCert is the certificate that browsers get at a name (servedCert in the console's code). A website
+// that uses an imported one no longer shows the one that Wabby made for it, unless there is no other.
+export function shownCert(name: string, certs: Certificate[] | undefined, site?: Res<Site>): Certificate | undefined {
+  const retired = (c: Certificate) => site?.data.certMode === 'manual' && c.source === 'internal' && (c.siteId === site.id || (!c.siteId && !c.autoRenew))
+  const at = (list: Certificate[]) => {
+    const wild = '*' + name.slice(name.indexOf('.'))
+    const last = (d: string) => list.filter((c) => c.status === 'valid' && c.domains.includes(d)).sort((a, b) => Date.parse(b.notAfter) - Date.parse(a.notAfter))[0]
+    return last(name) ?? last(wild)
+  }
+  return at((certs ?? []).filter((c) => !retired(c))) ?? at(certs ?? [])
+}
+
 // ---- website defaults (Settings) and a website's own choice ----
 
 // The starting point for "My own page".
@@ -256,7 +268,7 @@ const pageOptions: { value: PageKind; icon: LucideIcon; title: string; text: str
   { value: 'page', icon: FileText, title: 'Wabby page', text: 'A plain, friendly page. Follows light and dark mode.' },
   { value: 'own', icon: CodeXml, title: 'My own page', text: 'Your HTML, kept in the configuration.' },
 ]
-const pageHint = 'Put styles inside the page. {{status}}, {{title}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode.'
+const pageHint = 'Put styles inside the page. {{status}}, {{title}}, {{message}} and {{request_id}} are filled in. The same page is used for maintenance mode. Scripts in it cannot read cookies or use the website for the visitor.'
 
 export const describeDefaults = (d?: SiteDefaults) => ({
   page: d ? pageOptions.find((o) => o.value === pageKind(d.errorPage))!.title : '',

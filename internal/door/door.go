@@ -18,6 +18,29 @@ import (
 	"time"
 )
 
+// The cookies of the console: the session, and the mark of a browser in which somebody signed in.
+const (
+	sessionCookie = "wabby_session"
+	browserCookie = "wabby_browser"
+)
+
+// SessionCookie and BrowserCookie name them for one installation. Another Wabby may stand behind this
+// one, or beside it at the same address on another port, and its cookies must not be taken for these.
+func SessionCookie(instance string) string { return sessionCookie + "_" + instance }
+func BrowserCookie(instance string) string { return browserCookie + "_" + instance }
+
+// ConsoleCookies says how the cookies of this console begin. Without an instance, which an engine does
+// not know until the console told it, these are the cookies of every Wabby.
+func ConsoleCookies(instance string) []string {
+	if instance == "" {
+		return []string{sessionCookie + "_", browserCookie + "_"}
+	}
+	return []string{SessionCookie(instance) + "=", BrowserCookie(instance) + "="}
+}
+
+// LoopHeader marks requests that an engine has passed on to an app, with a random word of its own.
+const LoopHeader = "X-Wabby-Loop"
+
 // maxFile is far more than the small files read here ever hold.
 const maxFile = 256 << 10
 
@@ -87,7 +110,14 @@ type Sender struct {
 	Cut bool         `json:"cut,omitempty"`
 	// Own has every other header that came once and holds one address, as proxies set it.
 	Own map[string]netip.Addr `json:"own,omitempty"`
+	// Proxied says that the peer is a proxy for somebody else, or says so: browsers do not send these
+	// headers.
+	Proxied bool `json:"proxied,omitempty"`
 }
+
+// proxyHeaders are what proxies add to the requests of others.
+var proxyHeaders = []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port", "X-Forwarded-Server", "Forwarded", "Via",
+	"X-Real-Ip", "X-Client-Ip", "True-Client-Ip", "Cf-Connecting-Ip", "Cdn-Loop"}
 
 // More than real proxies need.
 const (
@@ -97,7 +127,7 @@ const (
 
 // ReadSender reads what the headers of a request say.
 func ReadSender(peer netip.Addr, h http.Header) Sender {
-	s := Sender{Peer: peer}
+	s := Sender{Peer: peer, Proxied: slices.ContainsFunc(proxyHeaders, func(name string) bool { return len(h[name]) > 0 })}
 	if vs := h["X-Forwarded-For"]; len(vs) > 0 {
 		parts := strings.Split(strings.Join(vs, ","), ",")
 		for _, p := range slices.Backward(parts) {
@@ -166,6 +196,23 @@ func tell(out, in http.Header, v Visitor) {
 	if err == nil {
 		out.Set(sentHeader, string(b))
 	}
+}
+
+// IsThisMachine says whether an address belongs to this machine, or to the container. A connection to
+// 0.0.0.0 or [::] ends here too.
+func IsThisMachine(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if ip.IsLoopback() || ip.IsUnspecified() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(net.IP(ip.AsSlice()))
+	})
 }
 
 // Plain is an address without what only describes how it was written or carried: IPv4 inside IPv6,

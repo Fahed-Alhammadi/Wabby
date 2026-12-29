@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://fahed-alhammadi.github.io/Wabby/"><img src="docs/assets/header.png" alt="Wabby: Serve. Route. Protect." width="100%"></a>
+  <a href="https://fahed-alhammadi.github.io/Wabby/"><img src="docs/assets/header.webp" alt="Wabby: Serve. Route. Protect." width="100%"></a>
 </h1>
 
 <p align="center">
@@ -83,7 +83,7 @@ console closes at the IP address. Wabby makes its own keys on the first start, s
 
 ### Serve
 
-<img src="docs/assets/serve.png" alt="The list of websites with their domains, HTTPS state, security profile and requests" width="100%">
+<img src="docs/assets/serve.webp" alt="The list of websites with their domains, HTTPS state, security profile and requests" width="100%">
 
 - Static websites, single-page apps and PHP, with compression, HTTP/2 and HTTP/3
 - Files edited and uploaded in the browser, and versions you can switch back to
@@ -92,7 +92,7 @@ console closes at the IP address. Wabby makes its own keys on the first start, s
 
 ### Route
 
-<img src="docs/assets/route.png" alt="Upstream pools with their servers and health: one pool has one of two servers up" width="100%">
+<img src="docs/assets/route.webp" alt="Upstream pools with their servers and health: one pool has one of two servers up" width="100%">
 
 - Reverse proxy with WebSocket, server-sent events and gRPC
 - Load balancing with health checks, backup servers and sticky sessions
@@ -101,7 +101,7 @@ console closes at the IP address. Wabby makes its own keys on the first start, s
 
 ### Protect
 
-<img src="docs/assets/protect.png" alt="One page with the websites and who can open each, and the people who may sign in" width="100%">
+<img src="docs/assets/protect.webp" alt="One page with the websites and who can open each, and the people who may sign in" width="100%">
 
 - Certificates from Let's Encrypt, requested and renewed by themselves, with wildcards through 30 DNS services, or from a
   built-in authority for names on your own network
@@ -111,7 +111,7 @@ console closes at the IP address. Wabby makes its own keys on the first start, s
 
 ### Keep an eye on it
 
-<img src="docs/assets/watch.png" alt="Security events: blocked requests with the rule that matched, the country and the website" width="100%">
+<img src="docs/assets/watch.webp" alt="Security events: blocked requests with the rule that matched, the country and the website" width="100%">
 
 - Live access log, traffic figures and security events that name the rule that matched
 - Encrypted backups on a schedule, copied to S3 storage or an SFTP server
@@ -182,17 +182,17 @@ newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new
 
 | | |
 | --- | --- |
-| ![Secure Wabby: a name and HTTPS for the console](screenshots/web/39-secure-wabby.png) | ![Who can open the console](screenshots/web/40-secure-address.png) |
-| ![The sign-in page in front of an app](screenshots/web/35-visitor-sign-in.png) | ![New website wizard](screenshots/web/03-new-website.png) |
-| ![Shield overview](screenshots/web/09-shield.png) | ![Custom rules, with how often each matched](screenshots/web/31-custom-rules.png) |
-| ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.png) | ![Security profiles](screenshots/web/10-security-profiles.png) |
-| ![Request a certificate in one window](screenshots/web/24-request-certificate.png) | ![Certificates](screenshots/web/08-certificates.png) |
-| ![Insights](screenshots/web/12-insights.png) | ![Configuration history](screenshots/web/15-revisions.png) |
-| ![Backups](screenshots/web/16-backups.png) | ![Settings](screenshots/web/17-settings.png) |
+| ![Secure Wabby: a name and HTTPS for the console](screenshots/web/39-secure-wabby.webp) | ![Who can open the console](screenshots/web/40-secure-address.webp) |
+| ![The sign-in page in front of an app](screenshots/web/35-visitor-sign-in.webp) | ![New website wizard](screenshots/web/03-new-website.webp) |
+| ![Shield overview](screenshots/web/09-shield.webp) | ![Custom rules, with how often each matched](screenshots/web/31-custom-rules.webp) |
+| ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.webp) | ![Security profiles](screenshots/web/10-security-profiles.webp) |
+| ![Request a certificate in one window](screenshots/web/24-request-certificate.webp) | ![Certificates](screenshots/web/08-certificates.webp) |
+| ![Insights](screenshots/web/12-insights.webp) | ![Configuration history](screenshots/web/15-revisions.webp) |
+| ![Backups](screenshots/web/16-backups.webp) | ![Settings](screenshots/web/17-settings.webp) |
 
 </details>
 
-The pictures come from Wabby 1.6.0 with sample websites. More are in [`screenshots/web`](screenshots/web).
+The pictures come from Wabby 1.7.0 with sample websites. More are in [`screenshots/web`](screenshots/web).
 
 ## Development
 

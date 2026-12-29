@@ -229,7 +229,7 @@ dialog[open]::backdrop {
 .w-pop [role=option] { min-height: 36px; overflow-wrap: anywhere; }
 main table th { color: var(--w-muted); }
 main table tbody td { padding-block: 13px; }
-.w-hero { background: #191b1f; color: white; }
+.w-hero { background: linear-gradient(160deg, #0b1220 0%, #12264f 55%, #2563eb 130%); color: white; } /* the same as on About and the sign-in page */
 .w-grid { background-image: radial-gradient(#ffffff28 1px,transparent 1px); background-size: 17px 17px; }
 
 @media (min-width: 960px) {

@@ -133,6 +133,10 @@ Most installations need nothing else. Look here only if one of these is true for
   or below the visible part of a window.
 - A revision no longer shows "Waiting for the engine" for ever when its publishing was cut off. It then counts as not published.
 - When publishing or going back to an earlier revision fails, the audit log says so, also when the browser lost its connection meanwhile.
+- A Git deploy or certificate request that a restart of Wabby cut off counted as running for up to 30 days. Until then the website could
+  not be deployed again, and the certificate was not requested or renewed. It now ends with the restart, and a certificate is requested
+  again after five minutes. This also frees what is stuck since an earlier version. A restored backup no longer shows a backup that never ends.
+- Wabby stops at once while a Git deploy waits for a slow server. Docker had to end it before.
 - The top lists under Insights left out slow requests that ended after newer ones. They count now.
 - When the engine is stopped, the console says that your websites are off. Before, it said that they may still be served.
 - After a window is closed, the keyboard goes on where it was. Errors no longer show the internal names of fields.

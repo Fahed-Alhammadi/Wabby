@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -1117,6 +1118,7 @@ func (m *Manager) newRelease(ctx context.Context, siteID, author, note, source s
 		os.RemoveAll(staging)
 		return 0, false, err
 	}
+	ctx = context.WithoutCancel(ctx) // the version is there now, also when Wabby stops at this moment
 	size, files := treeSize(final)
 	_, err = m.db.ExecContext(ctx, `INSERT INTO releases (id, site_id, number, created_at, author, note, size, files, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		newID(), siteID, n, now(), author, note, size, files, source)
@@ -1138,6 +1140,7 @@ func (m *Manager) replaceStarter(ctx context.Context, dir, siteID, author, note,
 	}
 	one := filepath.Join(dir, "releases", "1")
 	old := filepath.Join(dir, "releases", ".starter-"+tag)
+	ctx = context.WithoutCancel(ctx) // from here on to the end, also when Wabby stops meanwhile
 	if err := os.Rename(one, old); err != nil {
 		os.RemoveAll(staging)
 		return err
@@ -1358,6 +1361,10 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 		args = append(args, "clone", "--depth", "1", "--single-branch", "--no-tags",
 			"--no-recurse-submodules", "--branch", dep.Branch, "--", dep.Repo, filepath.Join(work, "repo"))
 		cmd := exec.CommandContext(ctx, gitPath, args...)
+		// Git starts a program of its own for the network. Both end together, or stopping Wabby would wait for the server.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = 5 * time.Second
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 			"GIT_ASKPASS=/bin/false", "LC_ALL=C"}
 		if token != "" {

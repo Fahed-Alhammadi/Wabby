@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A configuration that stops the engine also ends the connection of a browser that came through it, and the
@@ -112,4 +113,78 @@ func TestCutOffWithNothingApplied(t *testing.T) {
 	if resp, _ := r.edge("GET", "http://one.test/"); resp.StatusCode != 200 {
 		t.Errorf("the website: %d", resp.StatusCode)
 	}
+}
+
+// What ran when the console stopped has ended after the next start, and can be started again.
+func TestJobsThatAreCutOff(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	r.create("sites", staticSite("One", "one.test"))
+	r.m.db.Exec("DELETE FROM jobs")
+	for _, q := range []string{
+		`INSERT INTO certificates (id, name, domains, source, status, created_at, updated_at) VALUES ('new', 'New', '["new.test"]', 'acme', 'issuing', '', '')`,
+		`INSERT INTO certificates (id, name, domains, source, status, cert_pem, created_at, updated_at) VALUES ('renewed', 'Renewed', '["old.test"]', 'acme', 'valid', 'x', '', '')`,
+		`INSERT INTO certificates (id, name, domains, source, status, cert_pem, created_at, updated_at) VALUES ('other', 'Other', '["other.test"]', 'acme', 'valid', 'x', '', '')`,
+		`INSERT INTO jobs (id, kind, status, target_id, created_at) VALUES ('a', 'certificate.issue', 'running', 'new', '` + now() + `'), ('b', 'certificate.issue', 'running', 'renewed', '` + now() + `'),
+			('c', 'deploy.git', 'running', 'site', '` + now() + `'), ('d', 'deploy.git', 'done', 'site', '` + now() + `')`,
+	} {
+		if _, err := r.m.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.stopConsole()
+	r.startConsole()
+	r.login()
+	for id, want := range map[string]string{"a": "failed", "b": "failed", "c": "failed", "d": "done"} {
+		var j Job
+		r.call("GET", "/jobs/"+id, nil, &j)
+		if j.Status != want || (want == "failed") != strings.Contains(j.Message, "Wabby stopped") || (want == "failed" && j.FinishedAt == "") {
+			t.Errorf("job %s: %+v", id, j)
+		}
+	}
+	for id, want := range map[string]string{"new": "pending", "renewed": "valid", "other": "valid"} {
+		c, err := r.m.getCert(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wait := c.NextAttempt != "" && parseTime(c.NextAttempt).After(time.Now().Add(4*time.Minute)); c.Status != want || wait != (id != "other") {
+			t.Errorf("certificate %s: %s, next attempt %q", id, c.Status, c.NextAttempt)
+		}
+	}
+	// "Renew now" is not refused because of the job that was cut off.
+	r.call("POST", "/certificates/new/renew", nil, nil)
+}
+
+// A Git server that does not answer holds up neither the stop of the console nor the next deployment.
+func TestDeployThatIsCutOff(t *testing.T) {
+	asked, end := make(chan struct{}, 8), make(chan struct{})
+	slow := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		asked <- struct{}{}
+		select {
+		case <-end:
+		case <-req.Context().Done():
+		}
+	}))
+	defer slow.Close()
+	defer close(end)
+	ca := newGitServer(t, map[string]string{"index.html": "x"}).caFile // every server of httptest has the same certificate
+	r := newRig(t, func(o *Options) { o.GitTestCA = ca })
+	r.login()
+	site := staticSite("One", "one.test")
+	site["deploy"] = map[string]any{"repo": slow.URL + "/site.git", "branch": "main"}
+	id := r.create("sites", site)
+	r.call("POST", "/sites/"+id+"/deploy", nil, nil)
+	select {
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("git did not ask the server")
+	}
+	began := time.Now()
+	r.stopConsole()
+	if d := time.Since(began); d > 4*time.Second {
+		t.Errorf("the console took %s to stop", d)
+	}
+	r.startConsole()
+	r.login()
+	r.call("POST", "/sites/"+id+"/deploy", nil, nil)
 }

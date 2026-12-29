@@ -279,6 +279,27 @@ func (m *Manager) startJob(kind, target, author, idem string, fn func(ctx contex
 	return &Job{ID: id, Kind: kind, Status: "running", TargetID: target, Author: author, CreatedAt: t, StartedAt: t}, nil
 }
 
+// endCutJobs ends the jobs that were running when the console stopped, or when the backup was made that is now
+// restored. Nothing else ends them, and as long as one runs, another of its kind does not start. A certificate waits
+// a while before it is requested again, so that a server that keeps restarting does not use up the authority's limits.
+func (m *Manager) endCutJobs() {
+	later := time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339Nano)
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE certificates SET next_attempt = ? WHERE source = 'acme' AND (status = 'issuing' OR id IN
+			(SELECT target_id FROM jobs WHERE kind = 'certificate.issue' AND status = 'running'))`, []any{later}},
+		{"UPDATE certificates SET status = 'pending' WHERE status = 'issuing'", nil},
+		{"UPDATE jobs SET status = 'failed', message = 'Wabby stopped before this was finished.', finished_at = ? WHERE status = 'running'", []any{now()}},
+	} {
+		if _, err := m.db.Exec(q.sql, q.args...); err != nil {
+			m.log.Error("cannot end the jobs that were cut off", "error", err.Error())
+			return
+		}
+	}
+}
+
 // housekeeping removes what the retention settings say is too old.
 func (m *Manager) housekeeping(ctx context.Context) {
 	st := m.settings(ctx)

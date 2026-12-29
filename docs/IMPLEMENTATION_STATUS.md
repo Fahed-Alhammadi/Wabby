@@ -9,7 +9,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | Check | Command | Last result |
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
-| Go tests, race detector | `go test -race -count=1 ./...` | pass: 449 tests, and one skipped because it needs real servers (29 December 2026, 1.6.0) |
+| Go tests, race detector | `go test -race -count=1 ./...` | pass: 451 tests, and one skipped because it needs real servers (29 December 2026, 1.6.0) |
 | Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 26, 29 December 2026, 1.6.0) |
 | Browser tests | `make web-test` | pass (58 tests, Chromium on Linux, 29 December 2026, 1.6.0) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/restore.sh tests/web/run.sh scripts/run-local.sh` | clean |
@@ -120,6 +120,7 @@ New in 1.6.0. The decision is in [0014](adr/0014-console-address.md).
 | Drafts, validation, diff, publish, rollback | tested | `TestPublishProxyDiffAndRollback`, `TestEngineRefusalKeepsRunningConfig` |
 | Engine and console independent | tested | `TestEngineAndConsoleAreIndependent`, container smoke test |
 | File manager, ZIP upload, versions (releases in the API) | tested | `TestSiteFilesAndReleases`, `TestReleaseUploadWithToken` |
+| Deploys and certificate requests that a restart cuts off | tested | `TestJobsThatAreCutOff`, `TestDeployThatIsCutOff` |
 | Git deploy | tested | `TestGitDeploy` against a local HTTPS Git server: fetch with a token, release made live and served, links and files outside the chosen folder left out, token never in the log or the API, webhook signature and repeated delivery, refused addresses and branch names, missing folder. By hand on 13 December 2026 against a public repository. Not tried against a private repository on a real forge.. Run by hand on 15 December 2026 against a real public GitHub repository: fetched, made live as a new version and served. Webhook at the website's own address: `TestDeployWebhookOnTheWebsite` (engine + console, Strict profile, GitHub-like JSON) and `TestDeployHook`, `TestDeployHookFlood` (refusals, rate limit, ban after wrong signatures, maintenance). On 16 December 2026, with 1.0.4 on a real server, a push sent by GitHub to the website's own address was accepted (202) and deployed, with the website on Strict and the console not reachable from the internet. |
 | Certificates: internal CA, import, renewal logic, validation of requests | tested | `TestCertificates` |
 | Certificates: issuing from an ACME service | **works with Let's Encrypt: HTTP-01, Cloudflare DNS-01, automatic renewal** | On 13 December 2026 a running Wabby 0.2.2 issued a wildcard certificate (a domain and `*.` of it, ECDSA P-384) from the Let's Encrypt production service through DNS-01 at Cloudflare; it shows as valid for 89 days. HTTP-01, TLS-ALPN-01, the other 29 DNS services, renewal near expiry and other ACME services have not been run against the real thing. The request path is covered by tests up to the call into lego. HTTP-01 and automatic renewal were confirmed by the author on his server on 15 December 2026. |

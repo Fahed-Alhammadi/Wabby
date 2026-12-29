@@ -49,7 +49,9 @@ for the roles too, with its pool: a page beside the console can use it as whoeve
 outside the container, such as `http://host.docker.internal:8090`, Wabby cannot see that. Asking the server proves nothing, because a stranger's could pass the
 question on. So the first sign-in of an administrator through it decides: whoever stands there gets that session anyway. The address then counts as the console at
 this name until no website there uses it, and is not taken over from a backup. Until then a sign-in there is refused with the reason, instead of ending at the sign-in page
-again. It is also refused when the website does anything besides leading here, because an operator may have set that up.
+again. It is also refused when the website does anything besides leading here, because an operator may have set that up. The refusal names the short way, which needs
+no such sign-in: `http://127.0.0.1:8090` as the server in the pool. The security profile does not count there: its redirects and browser headers are gone before the
+session is made.
 
 **For the roles a question is enough.** When an operator changes a website, a pool or an access policy, the console sends a random word to the servers in question and sees
 whether it arrives here. A server that passes it on without need only keeps its own pool to the administrators. So nobody can prepare such a website

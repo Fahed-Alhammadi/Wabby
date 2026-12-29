@@ -232,7 +232,9 @@ func TestProfileCannotLeadAwayFromTheConsole(t *testing.T) {
 	at := r.published()
 	r.create("sites", with(consoleSite("Console", "console.test")))
 	r.create("sites", with(proxySite("Own", "own.test", r.create("pools", poolFor("own", r.base)))))
-	r.create("sites", with(proxySite("Host", "host.test", r.create("pools", poolFor("host", at)))))
+	onRoute := proxySite("Host", "host.test", r.create("pools", poolFor("host", at)))
+	onRoute["routes"].([]map[string]any)[0]["profileId"] = "balanced"
+	r.create("sites", with(onRoute))
 	r.create("sites", with(staticSite("App", "app.test")))
 	r.publish()
 	r.nameWorks("console.test")
@@ -242,6 +244,10 @@ func TestProfileCannotLeadAwayFromTheConsole(t *testing.T) {
 	}
 	if code, cors := ask("http://app.test/login"); code != 302 || cors == "" {
 		t.Errorf("an ordinary website: %d %q", code, cors)
+	}
+	// Nobody knows this one yet. The first sign-in takes it out before the session is made, so notPlain does not ask.
+	if code, cors := ask("http://host.test/login"); code != 302 || cors == "" {
+		t.Errorf("before the first sign-in: %d %q", code, cors)
 	}
 	v := r.visit("http://host.test") // the API is not redirected
 	v.login()

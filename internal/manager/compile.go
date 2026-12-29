@@ -390,6 +390,8 @@ func (r *Revision) load() (*Dump, error) {
 // publish makes the draft the running configuration. The engine validates it again and only
 // switches when it is good; a refused configuration leaves the running one untouched.
 func (m *Manager) publish(ctx context.Context, author, comment string) (*Revision, *apiError) {
+	// The browser may be connected through the engine that this stops. What came of it is still written down.
+	ctx = context.WithoutCancel(ctx)
 	m.publishMu.Lock()
 	defer m.publishMu.Unlock()
 	d, err := m.loadDraft(ctx, m.db)
@@ -486,6 +488,14 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		m.notify(ctx, "info", "config", fmt.Sprintf("Configuration r%d published", id), fmt.Sprintf("Published by %s. %s", author, comment), "")
 	}
 	return rev, nil
+}
+
+// endCutPublishing marks the revisions as failed that were on their way when the console stopped. The
+// engine gets the last applied one again (syncEngine). The text does not say what runs: the page marks the live revision.
+func (m *Manager) endCutPublishing() {
+	if _, err := m.db.Exec("UPDATE revisions SET status = 'failed', error = 'Wabby stopped while this was published. Publish again.' WHERE status = 'pending'"); err != nil {
+		m.log.Error("cannot end a publishing that was cut off", "error", err.Error())
+	}
 }
 
 // restoreDraft replaces the draft by the content of a dump.
@@ -676,7 +686,7 @@ func (m *Manager) configRoutes() {
 		c.bind(&in)
 		rev, ae := m.publish(c.r.Context(), c.actor(), in.Comment)
 		if ae != nil {
-			m.auditRaw(c.r.Context(), c.actor(), c.user.ID, c.ip, "config.publish", "revision", "", "", "failed", ae.Message)
+			m.auditRaw(context.WithoutCancel(c.r.Context()), c.actor(), c.user.ID, c.ip, "config.publish", "revision", "", "", "failed", ae.Message)
 			return ae
 		}
 		c.audit("config.publish", "revision", rev.Name, rev.Name, "Configuration published. "+in.Comment)
@@ -767,6 +777,7 @@ func (m *Manager) configRoutes() {
 		name := "r" + strings.TrimPrefix(c.param("id"), "r")
 		rev, ae := m.publish(rctx, c.actor(), "Rollback to "+name)
 		if ae != nil {
+			m.auditRaw(context.WithoutCancel(rctx), c.actor(), c.user.ID, c.ip, "config.rollback", "revision", name, name, "failed", ae.Message)
 			return ae
 		}
 		c.audit("config.rollback", "revision", rev.Name, rev.Name, "Rolled back to "+name)
@@ -816,7 +827,7 @@ func (m *Manager) configRoutes() {
 		defer cancel()
 		st, err := m.engine.Status(ectx)
 		if err != nil {
-			return c.ok(map[string]any{"online": false, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "message": "The engine is not reachable. Public traffic may still be served; check the container log."})
+			return c.ok(map[string]any{"online": false, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "message": "The engine is not reachable. While it is stopped, the websites are off. Check the container log."})
 		}
 		st.Instance = "" // only for cookiesArrive
 		return c.ok(map[string]any{"online": true, "startsWithoutWebsites": control.WithoutWebsitesAsked(m.controlDir()), "status": st})

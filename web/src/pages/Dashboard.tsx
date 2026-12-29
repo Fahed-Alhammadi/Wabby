@@ -118,7 +118,7 @@ export default function Dashboard() {
   const failedCerts = certs.data?.filter((c) => certTone(c) === 'bad') ?? []
   const expiring = certs.data?.filter((c) => certTone(c) === 'warn') ?? []
   const todo: Todo[] = [
-    ...(engine.data && !engine.data.online ? [{ tone: 'bad' as const, text: 'The engine is not reachable', detail: 'Websites may still be served, but nothing can be published.', to: '/health', action: 'Health' }] : []),
+    ...(engine.data && !engine.data.online ? [{ tone: 'bad' as const, text: 'The engine is not reachable', detail: 'While it is stopped, your websites are off and nothing can be published.', to: '/health', action: 'Health' }] : []),
     ...(down ? [{ tone: 'bad' as const, text: down === 1 ? '1 upstream server is down' : `${down} upstream servers are down`, detail: ups.filter(u => !u.draining && u.checked && !u.healthy).map(u => u.url).slice(0, 3).join(', '), to: '/health?state=down', action: 'View servers' }] : []),
     ...(failedCerts.length ? [{ tone: 'bad' as const, text: failedCerts.length === 1 ? `The certificate for ${failedCerts[0].domains[0]} failed` : `${failedCerts.length} certificates failed`, detail: failedCerts[0].lastError, to: '/certificates', action: 'Certificates' }] : []),
     ...(needsAccount ? [{ tone: 'warn' as const, text: "A website waits for a Let's Encrypt certificate", detail: 'Wabby needs a contact email and your agreement to the terms before it can ask for one.', to: '/certificates?setup=1', action: 'Finish setup' }] : []),

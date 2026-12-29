@@ -10,7 +10,7 @@ import {
   PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, DoorOpen, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { del, get, post, put, setCsrf } from './api'
+import { ApiError, del, get, post, put, setCsrf } from './api'
 import { Avatar, displayName } from './avatar'
 import type { DiffEntry, GeoInfo, Site } from './api'
 import { applyTheme, invalidateConfig, useAuth, useConfigStatus, useEngine, useList, useLiveUpdates } from './data'
@@ -485,7 +485,8 @@ function EngineBar({ online }: { online?: boolean }) {
   const again = useMutation({
     mutationFn: () => post('/engine/start-websites'),
     onSuccess: () => toast('The engine runs the websites again.'),
-    onError: (e) => toast(errText(e), 'bad'),
+    // An answer that is not from the console: the engine carries this connection, and stopped.
+    onError: (e) => toast(e instanceof ApiError && ['network', 'error'].includes(e.code) ? 'The connection ended, so the engine probably stopped again with this configuration. Go back to an earlier revision.' : errText(e), 'bad'),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['engine'] })
       qc.invalidateQueries({ queryKey: ['config'] })
@@ -509,7 +510,7 @@ function EngineBar({ online }: { online?: boolean }) {
           The console cannot reach the engine.{' '}
           {engine.data?.startsWithoutWebsites
             ? 'It starts without the websites at its next try, usually within 30 seconds.'
-            : 'Websites may still be served, but changes cannot be published and live figures are missing.'}
+            : 'While it is stopped, your websites are off and nothing can be published. Wabby starts it again by itself.'}
         </p>
         {!isAdmin ? null : engine.data?.startsWithoutWebsites ? undo : <Button small onClick={() => (without.reset(), setAsking(true))}>Start without the websites</Button>}
         <ConfirmDialog open={asking} onClose={() => setAsking(false)} danger={false} title="Start without the websites?" confirmLabel="Start without the websites" busy={without.isPending} error={without.error} onConfirm={() => without.mutate()}>

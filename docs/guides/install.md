@@ -179,6 +179,9 @@ Your connection may drop for a moment at each new try.
 - While the engine is away, IP rules with a typed range for all websites hold for the console on port 80. IP lists and bans do not.
 - An engine that hangs without stopping, or a port 80 that cannot be opened at all, is not covered by this. Restart the
   container, or use [port 8090](#port-8090).
+- **With host networking** (`network_mode: host`) Wabby may not open ports below 1024, so nothing answers on ports 80 and 443. Set
+  `WABBY_HTTP_ADDR=:8080` and `WABBY_HTTPS_ADDR=:8443` in `.env`, or other free ports, and `WABBY_PUBLIC_HTTP_PORT` and `WABBY_PUBLIC_HTTPS_PORT` to the ports visitors use.
+  The first setup is then at `http://YOUR_SERVER_IP:8080`. The console is also at `http://YOUR_SERVER_IP:8090`, open to your network.
 
 ## Installations from before 1.6
 
@@ -186,16 +189,22 @@ The ways to the console stay the same with the update as long as you keep your c
 Wabby never opens it by itself on such an installation, only with the command or the switch "Keep the IP address open". Everybody signs in to
 the console once more.
 
-**If a website of Wabby leads to the console** through the server's own address, such as `http://host.docker.internal:8090`, an administrator must be the first to
-sign in there after the update. Wabby then knows the address. Before that it refuses other people there and says why. The website needs a
-pool with the console as its only server. For this first sign-in it must also have no other routes, no changed headers, no rules that redirect and no access policy that
-asks another server: before 1.6 operators could set these up, and use the console with them in your name. Wabby says what is in the way. You can add
-it again afterwards, and from then on only administrators can change it.
+Make a backup before the update: Wabby 1.5 cannot open the data afterwards. Going back needs new volumes and that backup.
+
+**If a website of Wabby leads to the console** through the server's own address, such as `http://host.docker.internal:8090`, change the server in its pool
+to `http://127.0.0.1:8090` and publish. You can do this before the update or after it, and everything else on the website can stay. The port is always 8090,
+whatever port your compose file opens.
+
+**If another proxy of yours stands between that website and the console**, or you leave the address as it is, an administrator must be the first to sign in
+there after the update, once at each name that you use. Wabby then knows the address. Until then it refuses other people there. The pool must have the console as its only
+server, and for this first sign-in the website must have no other routes, no changed headers, no rules that redirect and no access policy that asks another
+server. Wabby says what is in the way. You can add it again afterwards.
 
 When the same server also leads to other apps, for example an nginx that chooses them by the name, only the website at whose name an administrator signed in
 counts as the console. Operators can go on to change the others, but not the pool. Give the console a pool of its own if they need to.
 
-If other people have the role Operator, look at the routes and access policies of **every** website that leads to the console once, also of one to `http://127.0.0.1:8090`.
+If other people have the role Operator, look at the routes and access policies of **every** website that leads to the console once, also of one to `http://127.0.0.1:8090`: before 1.6 they
+could change these, and use the console with them in your name. From 1.6 on only administrators can.
 
 Simpler than all this is a [secure address](#a-secure-address-for-the-console), which needs no pool.
 

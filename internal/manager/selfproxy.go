@@ -71,16 +71,20 @@ func (m *Manager) exemptConsole(s *config.Snapshot, d *Dump) {
 	}
 }
 
-// isOwnPort says whether the address of a server is the console's own port on this machine.
-func (m *Manager) isOwnPort(raw string) bool {
+// ownPort is the console's own port on this machine.
+func (m *Manager) ownPort() string {
 	_, port, err := net.SplitHostPort(m.Addr())
 	if err != nil {
-		if _, port, err = net.SplitHostPort(m.opt.Addr); err != nil {
-			return false
-		}
+		_, port, _ = net.SplitHostPort(m.opt.Addr)
 	}
+	return port
+}
+
+// isOwnPort says whether the address of a server is the console's own port on this machine.
+func (m *Manager) isOwnPort(raw string) bool {
+	port := m.ownPort()
 	u, err := url.Parse(tidyServer(raw))
-	if err != nil || u.Scheme != "http" || u.Port() != port {
+	if err != nil || port == "" || u.Scheme != "http" || u.Port() != port {
 		return false
 	}
 	yes, known := isThisMachine(u.Hostname())
@@ -206,17 +210,18 @@ func (m *Manager) cookiesArrive(ctx context.Context, r *http.Request, u *User) e
 	}
 	slices.Sort(servers)
 	servers = slices.Compact(servers)
+	own := "http://127.0.0.1:" + m.ownPort() // known without a sign-in, whatever else the website does
 	const other = " Until then, open the console on its own port, or with the command \"" + door.OpenCommand + "\" on the server."
 	switch {
 	case len(fresh) == 0:
 		return nil
 	case len(servers) > 1:
-		return errForbidden("This website leads to the console and to other servers too, so nobody can stay signed in here. An administrator must give it a pool with the console as its only server." + other)
+		return errForbidden("This website leads to the console and to other servers too, so nobody can stay signed in here. An administrator must give it a pool with %s as its only server, and publish."+other, own)
 	case u.Role != roleAdmin:
-		return errForbidden("This website leads to the console at %s, which Wabby does not know as its own yet. An administrator must sign in here once first."+other, fresh[0])
+		return errForbidden("This website leads to the console at %s, which Wabby does not know as its own yet. An administrator must change the server in its pool to %s and publish, or sign in here first."+other, fresh[0], own)
 	}
 	if why := m.notPlain(d, &site, w, fresh[0]); why != "" {
-		return errForbidden("This website leads to the console, but %s. Until now operators could set that up, and it could use the console in your name. Look at the website %s, take that away, publish, and sign in here again. Afterwards you can add it again, and only administrators can change it."+other, why, site.Name)
+		return errForbidden("This website leads to the console at %s, but %s. Change the server in the pool of the website %s to %s and publish. If other people have the role Operator, look at the whole website first: before 1.6 they could change it, and what it does can use the console in your name."+other, fresh[0], why, site.Name, own)
 	}
 	old := *m.consolePlaces.Load()
 	if err := m.setConsolePlaces(ctx, append(slices.Clone(old), consolePlace{name, fresh[0]})); err != nil {
@@ -233,7 +238,8 @@ func (m *Manager) cookiesArrive(ctx context.Context, r *http.Request, u *User) e
 }
 
 // notPlain says what a website does besides leading to one server. Before an administrator signs in at it,
-// nobody knows who set that up.
+// nobody knows who set that up. Its security profiles do not matter: from this sign-in on they hold without
+// what forConsole takes out, and the engine has that before the session is made.
 func (m *Manager) notPlain(d *Dump, site *SiteRes, w *ways, server string) string {
 	policies := []string{site.AccessPolicyID}
 	if len(site.ResponseHeaders) > 0 {

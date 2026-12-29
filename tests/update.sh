@@ -61,12 +61,12 @@ api() { # api <method> <path> [json]
     curl -fsS -b "$WORK/jar" -X "$1" -H 'Content-Type: application/json' -H "Origin: $BASE" \
         -H "X-CSRF-Token: ${CSRF:-}" ${3:+-d "$3"} "$BASE/api/v1$2"
 }
-# The console behind a website that leads to the port on the host.
-BEHIND="http://behind.localhost:$HTTP"
+# The console behind a website: behind.localhost leads to the port on the host, inside.localhost to 127.0.0.1:8090.
+AT=behind.localhost
 behind() { # behind <status> <path> [curl options...]
     local want="$1" path="$2" got; shift 2
-    got="$(curl -s -m 20 -o "$WORK/behind.out" -w '%{http_code}' --resolve "behind.localhost:$HTTP:127.0.0.1" -b "$WORK/behind" -c "$WORK/behind" \
-        -H 'Content-Type: application/json' -H "Origin: $BEHIND" "$@" "$BEHIND/api/v1$path")"
+    got="$(curl -s -m 20 -o "$WORK/behind.out" -w '%{http_code}' --resolve "$AT:$HTTP:127.0.0.1" -b "$WORK/$AT" -c "$WORK/$AT" \
+        -H 'Content-Type: application/json' -H "Origin: http://$AT:$HTTP" "$@" "http://$AT:$HTTP/api/v1$path")"
     [ "$got" = "$want" ] || { cat "$WORK/behind.out"; fail "$path behind a website: $got, want $want"; }
 }
 page() { curl -fsSk --resolve "update.localhost:$HTTPS:127.0.0.1" "https://update.localhost:$HTTPS/"; }
@@ -105,6 +105,8 @@ api POST /users "{\"username\":\"olivia\",\"role\":\"operator\",\"email\":\"oliv
 api POST /sites '{"data":{"name":"Update","enabled":true,"type":"static","domains":["update.localhost"],"tls":{"enabled":true,"redirectHttp":false,"hsts":null},"certMode":"internal","acmeChallenge":"http-01","dnsProviderId":"","profileId":"balanced","accessPolicyId":"","accessLog":true,"allowEncodedSlashes":false,"notes":"","responseHeaders":{},"routes":[{"match":{"path":"/","pathType":"prefix"},"action":{"type":"static","static":{"root":"@managed","index":["index.html"],"compress":true}}}]}}' >/dev/null
 pool="$(api POST /pools "{\"data\":{\"name\":\"host\",\"strategy\":\"round_robin\",\"upstreams\":[{\"url\":\"http://host.docker.internal:$CONSOLE\",\"weight\":1}]}}" | sed -E 's/^\{[^{]*"id":"([^"]+)".*/\1/')"
 api POST /sites "{\"data\":{\"name\":\"Behind\",\"enabled\":true,\"type\":\"proxy\",\"domains\":[\"behind.localhost\"],\"certMode\":\"none\",\"accessLog\":true,\"routes\":[{\"match\":{\"path\":\"/\",\"pathType\":\"prefix\"},\"action\":{\"type\":\"proxy\",\"proxy\":{\"poolId\":\"$pool\"}}}]}}" >/dev/null
+inside="$(api POST /pools '{"data":{"name":"inside","strategy":"round_robin","upstreams":[{"url":"http://127.0.0.1:8090","weight":1}]}}' | sed -E 's/^\{[^{]*"id":"([^"]+)".*/\1/')"
+api POST /sites "{\"data\":{\"name\":\"Inside\",\"enabled\":true,\"type\":\"proxy\",\"domains\":[\"inside.localhost\"],\"certMode\":\"none\",\"accessLog\":true,\"responseHeaders\":{\"X-Robots-Tag\":\"noindex\"},\"routes\":[{\"match\":{\"path\":\"/\",\"pathType\":\"prefix\"},\"action\":{\"type\":\"proxy\",\"proxy\":{\"poolId\":\"$inside\"}}}]}}" >/dev/null
 grep -q '"status":"applied"' <<<"$(api POST /config/publish '{"comment":"before the update"}')" || fail "publish in the old version was not applied"
 wait_for 40 page
 wait_for 40 certificate
@@ -156,6 +158,10 @@ CSRF="$(sign_in admin "$PASSWORD")"
 [ -n "$CSRF" ] || fail "the administrator cannot sign in after the update"
 grep -q 'olivia@example.com' <<<"$(api GET /users)" || fail "the user is gone"
 grep -q 'before the update' <<<"$(api GET /config/revisions)" || fail "the configuration history is gone"
+
+step "The console behind a website that leads to 127.0.0.1:8090 needs nothing"
+AT=inside.localhost behind 200 /auth/login -d "{\"username\":\"olivia\",\"password\":\"$USERPASS\"}"
+AT=inside.localhost behind 200 /auth/me
 
 step "The console behind a website that leads to the port on the host, once an administrator signed in there"
 if [ "$before16" = yes ]; then behind 403 /auth/login -d "{\"username\":\"olivia\",\"password\":\"$USERPASS\"}"; fi

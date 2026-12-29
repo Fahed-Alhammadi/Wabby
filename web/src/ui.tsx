@@ -362,14 +362,23 @@ export function useFieldError(name?: string): string | undefined {
 /** "networks[1]" as people read it: "networks 2". The server's own names for objects stay as they are. */
 const fieldWords = (field: string) => (/[\s"]/.test(field) ? field : field.replace(/\[(\d+)\]/g, (_, n) => ` ${Number(n) + 1} `).replace(/\./g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().toLowerCase())
 
-/** Error summary for a failed save: the message and any field that has no visible input. */
+/** Error summary for a failed save: the message and any field that has no visible input. It comes up out of
+ *  sight on a long page or under the save bar, so the first wrong field, or else this summary, is brought into view. */
 export function SaveError({ error }: { error: unknown }) {
   const { shown } = useContext(ErrCtx)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const at = ref.current
+    if (!error || !at) return
+    const wrong = [...(at.closest('dialog, main') ?? document).querySelectorAll<HTMLElement>('[aria-invalid="true"]')].find((f) => f.getClientRects().length > 0)
+    wrong?.focus({ preventScroll: true })
+    ;(wrong ?? at).scrollIntoView({ block: 'center' })
+  }, [error])
   if (!error) return null
   const e = error as ApiError
   const rest = e.fields?.filter((f) => f.message !== e.message)
   return (
-    <Notice tone="bad" title={e.message ?? 'This could not be saved'}>
+    <div ref={ref}><Notice tone="bad" title={e.message ?? 'This could not be saved'}>
       {rest?.length ? (
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
           {rest.slice(0, 8).map((f, i) => (
@@ -377,7 +386,7 @@ export function SaveError({ error }: { error: unknown }) {
           ))}
         </ul>
       ) : null}
-    </Notice>
+    </Notice></div>
   )
 }
 

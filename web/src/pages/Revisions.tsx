@@ -83,7 +83,7 @@ export default function Revisions() {
               {day.rows.map((r) => (
                 <Moment key={r.id} time={r.createdAt} strong={r.active} icon={r.active ? Radio : r.status === 'failed' ? CircleX : GitCommitVertical} tone={r.active ? 'green' : r.status === 'failed' ? 'red' : r.warnings?.length ? 'amber' : 'indigo'} onClick={prev(r) ? () => changes(r) : undefined} side={
                   <>
-                    {r.status === 'applied' ? (r.warnings?.length ? <Status of="warning">{`Applied, ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}`}</Status> : <span className="sr-only">Applied</span>) : r.status === 'failed' ? <Status of="failed">Refused by the engine</Status> : <Status of="running">Waiting for the engine</Status>}
+                    {r.status === 'applied' ? (r.warnings?.length ? <Status of="warning">{`Applied, ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}`}</Status> : <span className="sr-only">Applied</span>) : r.status === 'failed' ? <Status of="failed">Not published</Status> : <Status of="running">Waiting for the engine</Status>}
                     {prev(r) ? <Button small variant="ghost" icon={GitCompare} aria-label={`Changes in ${r.name}`} onClick={() => changes(r)}><span className="hidden sm:inline">Changes</span></Button> : null}
                     <span className="flex w-8 justify-end"><RowMenu label={`Actions for ${r.name}`} items={[
                       { label: 'Compare with what is live', icon: GitCompare, onClick: () => setCompare({ title: `From ${r.name} to what is live`, from: String(r.id), to: 'active' }), hidden: r.active },

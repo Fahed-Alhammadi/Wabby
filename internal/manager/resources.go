@@ -879,6 +879,7 @@ func (m *Manager) keepsConsole(ctx context.Context, def *kindDef, id string, dat
 		return w.keeps(def.kind, id)
 	}
 	no := kept()
+	already := no
 	if !no && data != nil {
 		draft.put(def.kind, DumpRes{ID: id, Data: data})
 		no = kept()
@@ -892,6 +893,8 @@ func (m *Manager) keepsConsole(ctx context.Context, def *kindDef, id string, dat
 		return errForbidden("This access policy belongs to a website that leads to the console, or to the sign-in page. Only an administrator can change or delete it.")
 	case data == nil:
 		return errForbidden("Only an administrator can remove the sign-in page or the address of the console.")
+	case already:
+		return errForbidden("This website leads to the console or is its sign-in page. Only an administrator can change it.")
 	}
 	return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
 }

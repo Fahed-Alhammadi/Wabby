@@ -54,7 +54,7 @@ func TestTheConsoleThroughThePortOfTheHost(t *testing.T) {
 	r.publish()
 
 	other := r.visit("http://old.test")
-	if msg := other.fail(403, "POST", "/auth/login", map[string]string{"username": "op", "password": "operator password 123"}); !contains(msg, at, "administrator must sign in here once", door.OpenCommand) {
+	if msg := other.fail(403, "POST", "/auth/login", map[string]string{"username": "op", "password": "operator password 123"}); !contains(msg, at, "pool to "+r.base+" and publish, or sign in here first", door.OpenCommand) {
 		t.Errorf("an operator comes first: %s", msg)
 	}
 	admin := r.visit("http://old.test")
@@ -93,6 +93,35 @@ func TestTheConsoleThroughThePortOfTheHost(t *testing.T) {
 	}
 }
 
+// The short way for a website from before 1.6: the console's own address in the pool. Nobody has to sign in first,
+// and what else the website does can stay.
+func TestTheConsolesOwnAddressInThePool(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	r.operator()
+	app := httptest.NewServer(http.NotFoundHandler())
+	defer app.Close()
+	pool := r.create("pools", poolFor("host", r.published()))
+	site := withRoute(proxySite("Console", "old.test", pool), "/x", r.create("pools", poolFor("app", app.URL)))
+	site["responseHeaders"] = map[string]string{"X-Robots-Tag": "noindex"}
+	r.create("sites", site)
+	r.publish()
+	v := r.visit("http://old.test")
+	if msg := v.fail(403, "POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword}); !contains(msg, "adds headers", "pool of the website Console to "+r.base+" and publish") {
+		t.Errorf("the reason: %s", msg)
+	}
+	r.call("PUT", "/pools/"+pool, map[string]any{"data": poolFor("host", r.base)}, nil)
+	r.publish()
+	for range 2 {
+		v.loginAs("op", "operator password 123")
+		v.call("GET", "/auth/me", nil, nil)
+		v = r.visit("http://old.test")
+	}
+	if n := len(*r.m.consolePlaces.Load()); n != 0 {
+		t.Errorf("%d addresses are remembered", n)
+	}
+}
+
 // Another server in the pool would get the session of whoever signs in.
 func TestNoSessionThroughAMixedPool(t *testing.T) {
 	r := newRig(t)
@@ -105,7 +134,7 @@ func TestNoSessionThroughAMixedPool(t *testing.T) {
 	r.create("sites", proxySite("Mixed", "mixed.test", r.create("pools", mixed)))
 	r.publish()
 	v := r.visit("http://mixed.test")
-	if msg := v.fail(403, "POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword}); !strings.Contains(msg, "only server") {
+	if msg := v.fail(403, "POST", "/auth/login", map[string]string{"username": testAdmin, "password": testPassword}); !contains(msg, r.base+" as its only server") {
 		t.Errorf("the reason: %s", msg)
 	}
 	if r.m.isConsoleAddress(at) || r.m.isConsoleAddress(other.URL) {
@@ -147,7 +176,9 @@ func TestOperatorsAndAProxyToTheConsole(t *testing.T) {
 	extra := proxySite("Console", "old.test", pool)
 	extra["routes"] = append(extra["routes"].([]map[string]any), proxySite("", "", evil)["routes"].([]map[string]any)[0])
 	extra["routes"].([]map[string]any)[1]["match"] = map[string]any{"path": "/x", "pathType": "prefix"}
-	op.fail(403, "PUT", "/sites/"+id, map[string]any{"data": extra})
+	if msg := op.fail(403, "PUT", "/sites/"+id, map[string]any{"data": extra}); !strings.Contains(msg, "Only an administrator can change it") {
+		t.Errorf("a change of the website: %s", msg)
+	}
 	op.fail(403, "PUT", "/sites/"+id, map[string]any{"data": proxySite("Console", "old.test", evil)})
 	op.fail(403, "DELETE", "/sites/"+id, nil)
 	op.fail(403, "PUT", "/pools/"+pool, map[string]any{"data": poolFor("console", app.URL)})

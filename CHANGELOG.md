@@ -16,19 +16,20 @@ Sections marked **Before you update** need an action from you. Each version also
 
 **Secure Wabby: set up on port 80, a name and HTTPS for the console in one window, and a way back in when you are locked out.**
 
-**Before you update:** keep your `docker-compose.yaml` as it is, and the ways to the console stay the same. It stays on port 8090, and
-port 80 at the server's IP address stays closed. Everybody signs in to the console once more after the update.
+**Before you update:** make a backup. Wabby 1.5 cannot open the data after the update, so going back needs new volumes and that backup. Keep your
+`docker-compose.yaml` as it is: the console stays on port 8090, and port 80 at the server's IP address stays closed. Everybody
+signs in to the console once more.
 
-If you open the console through a website of Wabby that leads to the server's own address, such as `http://host.docker.internal:8090` or
-`http://SERVER-IP:8090`, an administrator must be the first to sign in there. Such a website needs a pool with the console as its only server, and
-for that first sign-in no other routes, no changed headers and no access policy that asks another server. Wabby says what is in the way.
-
-If other people have the role Operator, look at the routes and access policies of every website that leads to the console before you sign in
-there. Until now operators could change those that lead to its port. From 1.6 on only administrators can.
-
-If you also take the new `docker-compose.yaml`: it no longer has the line for port 8090. Put `- "8090:8090"` back under `ports:`
-to keep that way in, or first give the console a name of its own with **Secure Wabby** (Settings, Secure address). Without the line,
-this command on the server opens the console at `http://SERVER-IP` for 30 minutes: `docker exec wabby wabby console open`.
+Most installations need nothing else. Look here only if one of these is true for you:
+- **A website of Wabby leads to the console through the server's own address,** such as `http://host.docker.internal:8090` or `http://SERVER-IP:8090`:
+  change the server in its pool to `http://127.0.0.1:8090` and publish, best before the update. The port is 8090 there, whatever
+  port your compose file opens. Otherwise signing in there may be refused after the update, and the message says what to do.
+- **Other people have the role Operator:** look at the routes and access policies of every website that leads to the console before you sign
+  in there. Until now operators could change those that lead to its port. From 1.6 on only administrators can.
+- **You wrote an error page of your own with scripts or fonts:** it now runs without the rights of the website, see Changed.
+- **You take the new `docker-compose.yaml` too:** it no longer has the line for port 8090. Put `- "8090:8090"` back under `ports:` to keep that
+  way in, or first give the console a name of its own with **Secure Wabby** (Settings, Secure address). Without the line, this command on
+  the server opens the console at `http://SERVER-IP` for 30 minutes: `docker exec wabby wabby console open`.
 
 **New**
 - A new installation needs only ports 80 and 443. The first setup is at `http://SERVER-IP`, by IP address and not by name. This
@@ -102,6 +103,11 @@ this command on the server opens the console at `http://SERVER-IP` for 30 minute
 - A Settings page that was left open no longer puts an older two-factor rule back.
 - IP rules of a deleted website hold until the deletion is published. They ended at once, while the website still ran, and were lost when
   you discarded the draft.
+- When something cannot be saved, the page moves to the field that is wrong, or to the reason. Both could be hidden under the save bar
+  or below the visible part of a window.
+- A revision no longer shows "Waiting for the engine" for ever when its publishing was cut off. It then counts as not published.
+- When publishing or going back to an earlier revision fails, the audit log says so, also when the browser lost its connection meanwhile.
+- When the engine is stopped, the console says that your websites are off. Before, it said that they may still be served.
 - After a window is closed, the keyboard goes on where it was. Errors no longer show the internal names of fields.
 - The audit log, Notifications and Insights in the console no longer scroll on into empty space below the content.
 

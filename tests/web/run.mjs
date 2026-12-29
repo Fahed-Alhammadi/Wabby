@@ -199,6 +199,7 @@ step('an engine that keeps stopping can be started without the websites', async 
   try {
     await open('/')
     const bar = page.getByRole('alert').filter({ hasText: 'The console cannot reach the engine.' })
+    await bar.getByText(/your websites are off/).waitFor()
     await bar.getByRole('button', { name: 'Start without the websites' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByText(/^All websites stay off until/).waitFor()
@@ -222,6 +223,11 @@ step('an engine that keeps stopping can be started without the websites', async 
     const off = page.getByRole('alert').filter({ hasText: 'All websites are off.' })
     await off.getByRole('link', { name: 'Earlier revisions' }).click()
     await page.getByRole('heading', { name: 'Configuration history' }).waitFor()
+    // The engine carries this connection too, so it breaks when the configuration stops the engine again.
+    await page.route('**/api/v1/engine/start-websites', (route) => route.abort())
+    await off.getByRole('button', { name: 'Try again' }).click()
+    await page.getByText('the engine probably stopped again with this configuration').waitFor()
+    await page.unroute('**/api/v1/engine/start-websites')
     state = real
     await off.getByRole('button', { name: 'Try again' }).click()
     await page.getByText('The engine runs the websites again.').waitFor()
@@ -355,6 +361,29 @@ step('a dropdown in an editor drawer closes when you click elsewhere', async () 
   check((await kind.innerText()).includes('302'), 'the choice was lost')
   await drawer.getByRole('button', { name: 'Cancel' }).click()
   await drawer.waitFor({ state: 'hidden' })
+})
+
+step('a refusal in a window comes into view on a phone', async () => {
+  const why = 'Only an administrator can create, change or delete it.'
+  await open('/pools')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/v1/pools', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: why } } }) : route.fallback()))
+  try {
+    await page.getByRole('button', { name: 'New pool' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New upstream pool' })
+    await dialog.getByLabel('Name', { exact: true }).fill('mine')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    const text = dialog.getByText(why)
+    await text.waitFor()
+    if (shots) await page.screenshot({ path: `${shots}/refused-pool.png` })
+    check(await readable(text), 'the refusal is out of sight')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click({ timeout: 1000 }).catch(() => {})
+    await dialog.waitFor({ state: 'hidden' })
+  } finally {
+    await page.unroute('**/api/v1/pools')
+    await page.setViewportSize({ width: 1280, height: 900 })
+  }
 })
 
 step('a click on the dark area closes a panel, and asks first if something changed', async () => {
@@ -904,6 +933,13 @@ async function signInAt(url) {
   return p
 }
 // No page may scroll on past its content, or sideways.
+// Whether a text can be read now: on the screen, and under nothing else such as the save bar.
+const readable = (locator) => locator.evaluate((el) => {
+  const r = el.getBoundingClientRect()
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return !!top && (el.contains(top) || top.contains(el))
+})
+
 async function fits(p, what) {
   for (const width of [1280, 390]) {
     await p.setViewportSize({ width, height: 900 })
@@ -1122,13 +1158,26 @@ step('who can open the console: a list that shuts out its author is refused', as
     await plain.reload({ waitUntil: 'domcontentloaded' })
     await plain.getByText('Only trusted networks', { exact: true }).click()
     const save = plain.getByRole('button', { name: 'Save', exact: true })
-    await save.click()
-    await plain.getByText('Add at least your own network. Wabby sees you at 192.168.1.20.').waitFor()
+    const list = plain.getByLabel('Trusted networks', { exact: true })
+    const empty = plain.getByText('Add at least your own network. Wabby sees you at 192.168.1.20.').first()
+    for (const [width, height] of [[1280, 900], [390, 844]]) {
+      await plain.setViewportSize({ width, height })
+      await plain.evaluate(() => document.getElementById('main').scrollTo(0, 0))
+      await save.click()
+      await empty.waitFor()
+      check(await readable(empty), `at ${width} px the reason for an empty list cannot be seen`)
+      check(await list.evaluate((el) => el === document.activeElement), `at ${width} px the list is not chosen`)
+    }
     check(sent.length === 0, 'an empty list was sent, which means everyone')
     await plain.getByText(/if your devices use both IPv4 and IPv6/).waitFor()
-    await plain.getByLabel('Trusted networks', { exact: true }).fill('203.0.113.0/24')
+    await list.fill('203.0.113.0/24')
+    await list.press('Enter')
+    await plain.evaluate(() => document.getElementById('main').scrollTo(0, 0))
     await save.click()
-    await plain.getByText('Without it you would lock yourself out.').first().waitFor()
+    const refused = plain.getByText('Without it you would lock yourself out.').first()
+    await refused.waitFor()
+    check(await readable(refused), 'the reason for a refused list cannot be seen')
+    await plain.setViewportSize({ width: 1280, height: 900 })
     check((await plain.getByText('networks:').count()) === 0, 'the error has the name of the field in the API')
     await plain.getByRole('button', { name: 'Add my network' }).click()
     await fits(plain, 'the list of trusted networks')
@@ -1158,6 +1207,10 @@ step('who can open the console: a list that shuts out its author is refused', as
   await plain.getByRole('switch', { name: 'Require a passkey or two-factor code' }).click()
   await save.click()
   await plain.getByText('Set up two-factor sign-in on your own account first.').first().waitFor()
+  await plain.setViewportSize({ width: 390, height: 844 })
+  const icons = await plain.locator('p:has-text("Set up two-factor sign-in on your own account first.") > svg').evaluateAll((l) => l.map((el) => el.getBoundingClientRect().width))
+  check(icons.length === 1 && icons[0] > 12, `the sign beside the two-factor error is ${icons} px wide`)
+  await plain.setViewportSize({ width: 1280, height: 900 })
   await plain.getByRole('button', { name: 'Undo changes' }).click()
   const keep = plain.getByRole('switch', { name: 'Keep the IP address open' })
   for (const on of [true, false]) {

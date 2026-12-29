@@ -89,9 +89,6 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
     document.getElementById('main')?.scrollTo(0, 0)
   }
   useEffect(() => {
-    if (error) document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
-  }, [error])
-  useEffect(() => {
     if (!found.length) return
     const first = document.querySelector<HTMLElement>('#main [aria-invalid="true"]')
     if (!first) return document.getElementById('wizard-problem')?.scrollIntoView({ block: 'center' })
@@ -264,7 +261,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
         ) : null}
         {/* Without a provider there is no list to show the message at, only the button that adds one. */}
         {look.dns.length === 0 && problems.some((p) => p.field === 'dnsProviderId') ? <div id="wizard-problem" role="alert" className="mt-6"><Notice tone="warn">{problems[0].message}</Notice></div> : null}
-        {!!error && <div id="wizard-problem" role="alert" className="mt-6"><SaveError error={error} /></div>}
+        {!!error && <div role="alert" className="mt-6"><SaveError error={error} /></div>}
         <div className="w-savebar-wrap"><div className="w-savebar !pl-2.5">
           <Button variant="ghost" icon={ArrowLeft} disabled={step === 0 || busy} onClick={() => go(step - 1)}>Back</Button>
           <div className="flex-1" />

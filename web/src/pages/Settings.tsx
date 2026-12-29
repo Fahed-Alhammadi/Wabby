@@ -218,7 +218,7 @@ function NumberRow({ icon, tone, label, hint, name, value, onChange, suffix, min
 /** The server's message for a setting that is chosen with tiles. */
 function ChoiceError({ name }: { name: string }) {
   const err = useFieldError(name)
-  return err ? <p className="flex items-center gap-1.5 !border-t-0 !pt-0 text-[13px] text-bad"><AlertTriangle size={13} aria-hidden />{err}</p> : null
+  return err ? <p className="flex items-center gap-1.5 !border-t-0 !pt-0 text-[13px] text-bad"><AlertTriangle size={13} className="shrink-0" aria-hidden />{err}</p> : null
 }
 
 // ---- console settings (stored in the database, applied at once) ----
@@ -305,7 +305,7 @@ function Address() {
   const address = useConsoleAddress()
   const [open, setOpen] = useState(false)
   const [v, setV] = useState<Who | null>(null)
-  const [missing, setMissing] = useState(false)
+  const [missing, setMissing] = useState<ApiError | null>(null) // no network in the list, which is not sent
   const [ask, setAsk] = useState<{ body: AccessChange; why: string } | null>(null) // about a proxy on this server
   const was = q.data ? JSON.stringify(whoOf(q.data)) : ''
   // Only a real change replaces what is being typed: the state is read again from time to time.
@@ -326,7 +326,7 @@ function Address() {
     },
   })
   if (!isAdmin) return <SettingsFrame page="address"><ErrorState error={new ApiError(403, 'forbidden', `Your role (${role}) does not allow this. It needs the admin role.`)} /></SettingsFrame>
-  const change = (p: Partial<Who>) => (setMissing(false), setV((o) => (o ? { ...o, ...p } : o)))
+  const change = (p: Partial<Who>) => (setMissing(null), setV((o) => (o ? { ...o, ...p } : o)))
   return (
     <SettingsFrame page="address" description="The name and HTTPS that Wabby uses for itself, and who can open it.">
       <Load q={q}>
@@ -346,7 +346,7 @@ function Address() {
           const mine = networkOf(a.yourAddress)
           const closes = a.windowUntil && !a.open ? `Open until ${new Date(a.windowUntil).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}, because somebody used the command “wabby console open” on the server.` : a.keepOpen ? 'Open, because the switch below says so.' : a.mode === 'setup' ? 'Open now. It closes when an administrator signs in at the secure address.' : a.mode === 'closed' ? `Closed since an administrator signed in at ${a.confirmedHost}.` : 'Closed. This installation opens the console at its own name, or on port 8090 if the compose file has the line for it.'
           return (
-            <FormErrors error={save.error}>
+            <FormErrors error={missing ?? save.error}>
               <FormSection title="Secure address" icon={Lock} tone="green" description="How the console is reached now." actions={<Button variant={address.site ? 'secondary' : 'primary'} onClick={() => setOpen(true)}>{address.site ? 'Show' : 'Set up'}</Button>}>
                 <ul className="w-rows !p-0 [&>li]:!px-6"><AddressRows settings /></ul>
                 {user.hasPassword ? null : <Notice tone="warn" title="Your account cannot sign in at the IP address">It has no password. Passkeys work only at a name, and so does single sign-on, usually. Someone with access to the server can set one with the command “wabby-console reset-password”.</Notice>}
@@ -363,7 +363,7 @@ function Address() {
                   </Notice>
                 ) : null}
                 {v.who === 'nets' ? (
-                  <ListField label="Trusted networks" name="networks" placeholder="192.168.1.0/24" value={v.networks} onChange={(networks) => change({ networks })} error={missing ? `Add at least your own network. Wabby sees you at ${a.yourAddress}.` : undefined} />
+                  <ListField label="Trusted networks" name="networks" placeholder="192.168.1.0/24" value={v.networks} onChange={(networks) => change({ networks })} />
                 ) : null}
                 {v.who === 'nets' ? (
                   <div className="!border-t-0 !pt-0">
@@ -381,8 +381,13 @@ function Address() {
               <FormSection title="The IP address of this server" icon={Server} tone="slate" description={closes}>
                 <Toggle label="Keep the IP address open" hint="Not encrypted, and if your router sends port 80 here, the internet can reach it too. The console then opens at http://SERVER-IP as well." checked={v.keepOpen} onChange={(keepOpen) => change({ keepOpen })} />
               </FormSection>
-              <Save dirty={Object.keys(body).length > 0 || (v.who === 'nets' && !nets.length)} busy={save.isPending} error={save.error} label="Save" onUndo={() => (save.reset(), setMissing(false), setV(old))}
-                onSave={() => (v.who === 'nets' && !nets.length ? setMissing(true) : save.mutate(body))} />
+              <Save dirty={Object.keys(body).length > 0 || (v.who === 'nets' && !nets.length)} busy={save.isPending} error={missing ?? save.error} label="Save" onUndo={() => (save.reset(), setMissing(null), setV(old))}
+                onSave={() => {
+                  if (v.who !== 'nets' || nets.length) return save.mutate(body)
+                  const message = `Add at least your own network. Wabby sees you at ${a.yourAddress}.`
+                  save.reset()
+                  setMissing(new ApiError(0, 'validation', message, [{ field: 'networks', message }]))
+                }} />
             </FormErrors>
           )
         }}

@@ -24,6 +24,7 @@ type shieldRT struct {
 	access    map[string]*accessRT
 	aiBots    []string
 	scanners  []string
+	consoleID string // names the cookies of the console
 }
 
 type profileRT struct {
@@ -60,7 +61,8 @@ func lowerAll(in []string) []string {
 
 func (e *Engine) buildShield(snap *config.Snapshot) (*shieldRT, error) {
 	s := &shieldRT{e: e, profiles: map[string]*profileRT{}, siteRules: map[string]*rules.Set{}, access: map[string]*accessRT{},
-		aiBots: lowerAll(snap.Global.BotLists.AICrawlers), scanners: lowerAll(snap.Global.BotLists.Scanners)}
+		aiBots: lowerAll(snap.Global.BotLists.AICrawlers), scanners: lowerAll(snap.Global.BotLists.Scanners),
+		consoleID: snap.Global.ConsoleID}
 	for i := range snap.Profiles {
 		pc := &snap.Profiles[i]
 		p := &profileRT{cfg: pc, botDeny: lowerAll(pc.Bots.Deny), botAllow: lowerAll(pc.Bots.Allow)}
@@ -372,6 +374,23 @@ const (
 	ruleAnswered
 )
 
+// ruleHeaders are the headers that custom rules may see. Operators write the rules and see how often each one
+// matched, so a rule on a secret could find it out piece by piece: the sessions of the console and of the
+// sign-in page, and what else signs somebody in to the console.
+func (p *policyRT) ruleHeaders(h http.Header, toConsole bool) http.Header {
+	if h["Cookie"] == nil && !toConsole {
+		return h
+	}
+	h = h.Clone()
+	dropConsoleCookies(h, p.s.consoleID)
+	dropCookies(h, signInCookies)
+	if toConsole {
+		h.Del("Authorization")
+		h.Del("X-Csrf-Token")
+	}
+	return h
+}
+
 // customRules runs the website's custom rules, then the profile's. The first allow, block or
 // redirect that matches ends them; a log rule records the match and goes on.
 func (p *policyRT) customRules(w http.ResponseWriter, r *http.Request, info *reqInfo) ruleOutcome {
@@ -385,6 +404,7 @@ func (p *policyRT) customRules(w http.ResponseWriter, r *http.Request, info *req
 	}
 	e := p.s.e
 	req := rules.FromHTTP(r, info.Host, info.ClientIP, info.Country)
+	req.Header = p.ruleHeaders(r.Header, info.toConsole)
 	out := ruleNone
 	run := func(set *rules.Set, scope, owner string) {
 		set.Each(req, e.lists, func(cr *config.CustomRule) bool {

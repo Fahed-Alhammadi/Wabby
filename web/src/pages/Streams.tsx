@@ -10,6 +10,8 @@ import { Status } from '../status'
 
 const blank: Stream = { name: '', enabled: true, protocol: 'tcp', listen: ':', upstreams: [], sniRoutes: [], proxyProtocol: '', idleTimeoutSec: 0, maxConnections: 0, allowCidrs: [] }
 
+const blankUDP: Stream = { ...blank, protocol: 'udp' }
+
 const some = (list: string[] | undefined, none: string) => (!list?.length ? none : list.length === 1 ? list[0] : `${list[0]} +${list.length - 1}`)
 const port = (s: Stream) => (s.listen.replace(/^:$/, '') ? `${s.protocol.toUpperCase()} ${s.listen}` : '')
 
@@ -41,7 +43,9 @@ function StreamPath({ stream: s }: { stream: Stream }) {
 }
 
 export default function Streams() {
-  const { canWrite } = useAuth()
+  const { canWrite, isAdmin } = useAuth()
+  // The server refuses TCP to everybody else: such a connection can carry the console's cookies.
+  const mayChange = (s: Stream) => canWrite && (isAdmin || s.protocol === 'udp')
   const list = useList<Stream>('streams')
   const engine = useEngine()
   const [edit, setEdit] = useState<Res<Stream> | 'new' | null>(null)
@@ -50,7 +54,7 @@ export default function Streams() {
   return (
     <>
       <PageHeader title="TCP / UDP" description="Pass raw connections on to another server. For databases, game servers, mail, or TLS traffic that must stay encrypted end to end." actions={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New stream</Button> : undefined} />
-      <div className="mb-5"><Notice tone="info" title="Streams skip the web firewall">Only the list of allowed addresses protects them. Each port must also be opened in docker-compose.yaml: add a line such as <code className="font-mono text-ink">"5432:5432"</code> under ports and start Wabby again.</Notice></div>
+      <div className="mb-5"><Notice tone="info" title="Streams skip the web firewall">Only the list of allowed addresses protects them. Each port must also be opened in docker-compose.yaml: add a line such as <code className="font-mono text-ink">"5432:5432"</code> under ports and start Wabby again.{canWrite && !isAdmin ? ' Only an administrator can create, change or delete a TCP stream.' : ''}</Notice></div>
       <Card pad={false}>
         <Load q={list}>
           {(rows) => (
@@ -60,20 +64,20 @@ export default function Streams() {
               search={r => [r.name,r.data.listen,r.data.protocol,...r.data.upstreams].join(' ')}
               filters={{ 'All protocols': r => r.data.protocol.toUpperCase(), 'All states': r => !r.data.enabled ? 'Disabled' : listener(r.id)?.error ? 'Cannot listen' : listener(r.id) ? 'Listening' : 'Not published' }}
               rowKey={(r) => r.id}
-              onRowClick={canWrite ? setEdit : undefined}
+              onRowClick={canWrite ? (r) => { if (mayChange(r.data)) setEdit(r) } : undefined}
               empty={<EmptyState icon={ArrowLeftRight} title="No streams" action={canWrite ? <Button variant="primary" icon={Plus} onClick={() => setEdit('new')}>New stream</Button> : undefined}>Most installations never need one. Websites and reverse proxies are set up under Websites.</EmptyState>}
               columns={[
                 { key: 'name', header: 'Stream', sort: r => r.name, cell: (r) => <span className="flex items-center gap-3"><span className="w-tile-icon" style={{ color: 'var(--tone-purple-ink)', background: 'color-mix(in srgb, var(--tone-purple-ink) 13%, transparent)' }}><Cable size={17} aria-hidden /></span><span className="min-w-0"><span className="block font-semibold">{r.name}</span><span className="w-hint font-data block">{r.data.protocol.toUpperCase()} {r.data.listen}</span><span className="w-hint font-data block md:hidden">to {some(r.data.upstreams, '—')}</span></span></span> },
                 { key: 'to', header: 'Passes to', cell: (r) => <span className="flex items-center gap-4"><ArrowRight size={16} className="shrink-0 text-muted" aria-hidden /><span className="min-w-0"><span className="font-data block font-medium" title={r.data.upstreams.join(', ')}>{some(r.data.upstreams, '—')}</span>{r.data.sniRoutes?.length ? <span className="w-hint block">+{r.data.sniRoutes.length} by server name</span> : null}</span></span>, hideBelow: 'md' },
                 { key: 'from', header: 'Open to', cell: (r) => <span className="font-data" title={r.data.allowCidrs?.join(', ')}>{some(r.data.allowCidrs, 'Everyone')}</span>, hideBelow: 'md' },
                 { key: 'state', header: 'State', cell: (r) => { const l = listener(r.id); return <Status of={!r.data.enabled ? 'disabled' : l?.error ? 'failed' : l ? 'listening' : 'notPublished'} title={l?.error}>{!r.data.enabled ? undefined : l?.error ? 'Cannot listen' : undefined}</Status> } },
-                { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => canWrite ? <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
+                { key: 'menu', header: '', align: 'right', width: '56px', cell: (r) => mayChange(r.data) ? <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Edit', icon: Pencil, onClick: () => setEdit(r) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => setRemove(r) }]} /> : null },
               ]}
             />
           )}
         </Load>
       </Card>
-      <EditDialog kind="streams" item={edit} blank={blank} noun="stream" icon={ArrowLeftRight} tone="purple" onClose={() => setEdit(null)} width={680}>
+      <EditDialog kind="streams" item={edit} blank={isAdmin ? blank : blankUDP} noun="stream" icon={ArrowLeftRight} tone="purple" onClose={() => setEdit(null)} width={680}>
         {(v, set) => {
           const limits = [v.proxyProtocol && v.protocol === 'tcp' ? `PROXY protocol ${v.proxyProtocol}` : '', v.idleTimeoutSec ? `${v.idleTimeoutSec} s idle` : '', v.maxConnections ? `${v.maxConnections} connections` : ''].filter(Boolean).join(' · ')
           return (
@@ -82,7 +86,7 @@ export default function Streams() {
             <TextField label="Name" name="name" value={v.name} onChange={(x) => set({ name: x })} placeholder="Database" autoFocus />
             <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:gap-6">
               <div><div className="field-label mb-[7px] text-[13.5px] leading-5 font-medium">Protocol</div>
-                <Segmented label="Protocol" value={v.protocol} onChange={protocol => set({protocol})} options={[{value:'tcp',label:'TCP'}, {value:'udp',label:'UDP'}]}/>
+                <Segmented label="Protocol" value={v.protocol} onChange={protocol => set({protocol})} options={[...(isAdmin ? [{value:'tcp' as const,label:'TCP'}] : []), {value:'udp' as const,label:'UDP'}]}/>
               </div>
               <TextField label="Listen on" name="listen" hint="A port as :5432, or address and port." value={v.listen} onChange={(x) => set({ listen: x })} mono />
             </div>

@@ -204,7 +204,8 @@ When the same server also leads to other apps, for example an nginx that chooses
 counts as the console. Operators can go on to change the others, but not the pool. Give the console a pool of its own if they need to.
 
 If other people have the role Operator, look at the routes and access policies of **every** website that leads to the console once, also of one to `http://127.0.0.1:8090`: before 1.6 they
-could change these, and use the console with them in your name. From 1.6 on only administrators can.
+could change these, and use the console with them in your name. Look at the streams under **TCP / UDP** too: an app behind a TCP stream can get the console's cookies
+over plain HTTP. From 1.6 on only administrators can change all of these, except for UDP streams.
 
 Simpler than all this is a [secure address](#a-secure-address-for-the-console), which needs no pool.
 

@@ -1435,6 +1435,35 @@ step('the page Secure address: a file that cannot be read, and people who may no
   await page.unroute('**/api/v1/auth/me')
 })
 
+step('only administrators can forward TCP', async () => {
+  const me = await (await page.request.get(base + '/api/v1/auth/me')).json()
+  const headers = { 'X-CSRF-Token': me.csrf }
+  const ids = []
+  for (const protocol of ['tcp', 'udp']) {
+    const made = await page.request.post(base + '/api/v1/streams', { headers, data: { data: { name: `Forward ${protocol}`, enabled: false, protocol, listen: ':19432', upstreams: ['127.0.0.1:9'] } } })
+    check(made.status() === 201, `the ${protocol} stream answered ${made.status()}`)
+    ids.push((await made.json()).id)
+  }
+  try {
+    await open('/streams')
+    await page.getByRole('button', { name: 'Actions for Forward tcp' }).waitFor()
+    await page.route('**/api/v1/auth/me', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), role: 'operator' } }))
+    await open('/streams')
+    await page.getByText('Only an administrator can create, change or delete a TCP stream').waitFor()
+    await page.getByRole('button', { name: 'Actions for Forward udp' }).waitFor()
+    check((await page.getByRole('button', { name: 'Actions for Forward tcp' }).count()) === 0, 'an operator can change the TCP stream')
+    await page.getByRole('button', { name: 'New stream' }).click()
+    await page.getByRole('dialog').getByText('UDP', { exact: true }).first().waitFor()
+    check((await page.getByRole('dialog').getByText('TCP', { exact: true }).count()) === 0, 'an operator is offered TCP')
+    if (shots) await page.screenshot({ path: `${shots}/streams-operator.png` })
+    await page.keyboard.press('Escape')
+  } finally {
+    await page.unroute('**/api/v1/auth/me')
+    for (const id of ids) await page.request.delete(base + `/api/v1/streams/${id}`, { headers })
+  }
+  await open('/')
+})
+
 step('a page whose address was closed says why', async () => {
   let told = { open: false, host: '', window: true }
   await page.route('**/api/healthz', (route) => route.fulfill({ status: 404 }))

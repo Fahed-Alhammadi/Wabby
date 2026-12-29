@@ -171,7 +171,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(rec, r, http.StatusNotFound, "")
 		return
 	}
-	info.RouteID = route.cfg.ID
+	info.RouteID, info.toConsole = route.cfg.ID, route.toConsole
 	also, ok := site.others(route, r)
 	if !ok {
 		info.Shield = "auth"

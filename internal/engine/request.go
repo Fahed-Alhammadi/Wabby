@@ -30,6 +30,7 @@ type reqInfo struct {
 	ClientIP       netip.Addr
 	PeerTrusted    bool
 	removed        http.Header // what the visitor claimed in headers that are not passed on; for the console only
+	toConsole      bool        // the route leads to the console
 	atAddress      bool        // it came in at the server's IP address (address.go)
 	ipAllowed      bool        // a manual allow rule matched: no rate limits for this client
 	HTTPS          bool

@@ -216,6 +216,47 @@ func TestOperatorsAndAProxyToTheConsole(t *testing.T) {
 	op.fail(403, "POST", "/sites", map[string]any{"data": proxySite("Mine", "old.test", evil)})
 }
 
+// A TCP stream gets what browsers send to its port, with the console's cookies over plain HTTP.
+func TestOnlyAdministratorsForwardTCP(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	op := r.operator()
+	stream := func(protocol, listen string) map[string]any {
+		return map[string]any{"name": protocol + listen, "enabled": false, "protocol": protocol, "listen": listen, "upstreams": []string{"127.0.0.1:9"}}
+	}
+	r.publish() // r1: without a stream
+	own := r.create("streams", stream("tcp", ":15432"))
+	r.publish()
+
+	op.fail(403, "POST", "/streams", map[string]any{"data": stream("tcp", ":15433")})
+	op.fail(403, "PUT", "/streams/"+own, map[string]any{"data": stream("tcp", ":15434")})
+	op.fail(403, "PUT", "/streams/"+own, map[string]any{"data": stream("udp", ":15432")})
+	op.fail(403, "DELETE", "/streams/"+own, nil)
+	udp := op.create("streams", stream("udp", ":15435"))
+	op.fail(403, "PUT", "/streams/"+udp, map[string]any{"data": stream("tcp", ":15435")})
+	op.call("DELETE", "/streams/"+udp, nil, nil)
+
+	// The whole draft at once.
+	var export map[string]any
+	op.call("GET", "/config/export", nil, &export)
+	streams := export["config"].(map[string]any)["resources"].(map[string]any)["stream"].([]any)
+	streams[0].(map[string]any)["data"] = stream("tcp", ":15436")
+	if msg := op.fail(403, "POST", "/config/import", export); !strings.Contains(msg, "TCP stream") {
+		t.Errorf("an import: %s", msg)
+	}
+	var revs []struct{ ID int }
+	r.call("GET", "/config/revisions", nil, &revs)
+	op.fail(403, "POST", fmt.Sprintf("/config/revisions/%d/rollback", revs[1].ID), nil)
+
+	// Other work goes on, with the stream of the administrator in place.
+	op.create("sites", staticSite("One", "one.test"))
+	op.call("POST", "/config/discard", nil, nil)
+	op.create("sites", staticSite("One", "one.test"))
+	op.publish()
+	r.call("DELETE", "/streams/"+own, nil, nil)
+	op.fail(403, "POST", "/config/discard", nil)
+}
+
 // Names of the console count from the moment they stop leading here, also when nobody signed in there.
 func TestFormerNamesWithoutASignIn(t *testing.T) {
 	r := newRig(t)

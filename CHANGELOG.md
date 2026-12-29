@@ -25,7 +25,8 @@ Most installations need nothing else. Look here only if one of these is true for
   change the server in its pool to `http://127.0.0.1:8090` and publish, best before the update. The port is 8090 there, whatever
   port your compose file opens. Otherwise signing in there may be refused after the update, and the message says what to do.
 - **Other people have the role Operator:** look at the routes and access policies of every website that leads to the console before you sign
-  in there. Until now operators could change those that lead to its port. From 1.6 on only administrators can.
+  in there, and at the streams under TCP / UDP. Until now operators could change these. From 1.6 on only administrators can,
+  except for UDP streams.
 - **You wrote an error page of your own with scripts or fonts:** it now runs without the rights of the website, see Changed.
 - **You take the new `docker-compose.yaml` too:** it no longer has the line for port 8090. Put `- "8090:8090"` back under `ports:` to keep that
   way in, or first give the console a name of its own with **Secure Wabby** (Settings, Secure address). Without the line, this command on
@@ -73,6 +74,9 @@ Most installations need nothing else. Look here only if one of these is true for
     of them. Wabby asks the servers of a website whether they lead to the console before an operator may change it.
   - The default error page never shows at an address of the console or its sign-in page. There you see Wabby's own page.
   - Redirects and browser headers of a security profile do not hold for websites that lead to the console.
+  - Only administrators can create, change and delete TCP streams. An app behind one could get the console's cookies over plain HTTP.
+  - Custom rules no longer see the sessions of the console and of the sign-in page, nor the API tokens of the console. How often a rule
+    matched could give them away.
 
 **Changed**
 - An error page of your own is shown without the rights of the website: its scripts run, but cannot read cookies or stored data, or

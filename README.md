@@ -182,6 +182,7 @@ newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new
 
 | | |
 | --- | --- |
+| ![Secure Wabby: a name and HTTPS for the console](screenshots/web/39-secure-wabby.png) | ![Who can open the console](screenshots/web/40-secure-address.png) |
 | ![The sign-in page in front of an app](screenshots/web/35-visitor-sign-in.png) | ![New website wizard](screenshots/web/03-new-website.png) |
 | ![Shield overview](screenshots/web/09-shield.png) | ![Custom rules, with how often each matched](screenshots/web/31-custom-rules.png) |
 | ![IP lists, typed in or downloaded](screenshots/web/30-ip-lists.png) | ![Security profiles](screenshots/web/10-security-profiles.png) |
@@ -191,7 +192,7 @@ newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new
 
 </details>
 
-The pictures come from Wabby 1.5.3 with sample websites. More are in [`screenshots/web`](screenshots/web).
+The pictures come from Wabby 1.6.0 with sample websites. More are in [`screenshots/web`](screenshots/web).
 
 ## Development
 

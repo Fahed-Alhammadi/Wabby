@@ -865,6 +865,9 @@ var errNoConfig = &apiError{Status: 500, Code: "internal", Message: "The configu
 // keepsConsole refuses somebody who is no administrator to create, change or delete a website that leads
 // to the console, or would, and the pools and access policies of one. data is nil for a deletion.
 func (m *Manager) keepsConsole(ctx context.Context, def *kindDef, id string, data json.RawMessage) *apiError {
+	if def.kind == kindStream {
+		return m.keepsForwards(ctx, id, data)
+	}
 	if def.kind != kindSite && def.kind != kindPool && def.kind != kindPolicy {
 		return nil
 	}
@@ -897,6 +900,37 @@ func (m *Manager) keepsConsole(ctx context.Context, def *kindDef, id string, dat
 		return errForbidden("This website leads to the console or is its sign-in page. Only an administrator can change it.")
 	}
 	return errForbidden("Only an administrator can open the console through a website or set up the sign-in page.")
+}
+
+// tcpForwards are the streams that a browser can reach. Browsers send the cookies of a name to every port, so
+// over plain HTTP whoever gets such a connection also gets the console's cookies: Wabby cannot take them out.
+func tcpForwards(list []DumpRes) map[string]StreamRes {
+	out := map[string]StreamRes{}
+	for _, r := range list {
+		var s StreamRes
+		if json.Unmarshal(r.Data, &s) != nil || s.Protocol != "udp" {
+			out[r.ID] = s
+		}
+	}
+	return out
+}
+
+// sameForwards says whether two configurations have the same TCP streams.
+func sameForwards(a, b *Dump) bool {
+	return reflect.DeepEqual(tcpForwards(a.Resources[kindStream]), tcpForwards(b.Resources[kindStream]))
+}
+
+// keepsForwards refuses somebody who is no administrator to create, change or delete a TCP stream.
+func (m *Manager) keepsForwards(ctx context.Context, id string, data json.RawMessage) *apiError {
+	draft, err := m.loadDraft(ctx, m.db)
+	if err != nil {
+		return errNoConfig
+	}
+	_, no := tcpForwards(draft.Resources[kindStream])[id]
+	if no || data != nil && len(tcpForwards([]DumpRes{{ID: id, Data: data}})) > 0 {
+		return errForbidden("Only an administrator can create, change or delete a TCP stream. Whoever gets its connections could get the console's cookies.")
+	}
+	return nil
 }
 
 // keepsFiles refuses somebody who is no administrator a change of the files of a website that leads to
@@ -932,7 +966,12 @@ func (m *Manager) resourceRoutes() {
 			if c.role() == roleAdmin {
 				return nil
 			}
-			return func(id string, data json.RawMessage) *apiError { return m.mayChange(c.r.Context(), def, id, data) }
+			return func(id string, data json.RawMessage) *apiError {
+				if data == nil { // a deletion
+					return m.keepsConsole(c.r.Context(), def, id, nil)
+				}
+				return m.mayChange(c.r.Context(), def, id, data)
+			}
 		}
 		if def.kind == kindDNS || def.kind == kindChannel {
 			write = roleAdmin
@@ -982,12 +1021,7 @@ func (m *Manager) resourceRoutes() {
 			return c.ok(r)
 		})
 		m.route("DELETE", "/"+def.path+"/{id}", write, def.label, "Delete", func(c *ctx) error {
-			if c.role() != roleAdmin {
-				if ae := m.keepsConsole(c.r.Context(), def, c.param("id"), nil); ae != nil {
-					return ae
-				}
-			}
-			r, ae := m.deleteResource(c.r.Context(), def, c.param("id"), c.query("deleteFiles") == "1")
+			r, ae := m.deleteResource(c.r.Context(), def, c.param("id"), c.query("deleteFiles") == "1", check(c))
 			if ae != nil {
 				return ae
 			}
@@ -1079,9 +1113,14 @@ func (m *Manager) saveResource(ctx context.Context, def *kindDef, id string, in 
 	return r, nil
 }
 
-func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, deleteFiles bool) (*Resource, *apiError) {
+func (m *Manager) deleteResource(ctx context.Context, def *kindDef, id string, deleteFiles bool, check func(id string, data json.RawMessage) *apiError) (*Resource, *apiError) {
 	m.editMu.Lock()
 	defer m.editMu.Unlock()
+	if check != nil {
+		if ae := check(id, nil); ae != nil {
+			return nil, ae
+		}
+	}
 	old, err := m.getResource(ctx, m.db, def.kind, id)
 	if err != nil {
 		return nil, errMissing
@@ -1283,12 +1322,21 @@ func (m *Manager) keepsConsoleSites(c *ctx, d *Dump) *apiError {
 	}
 	here := map[question]bool{}
 	no := errForbidden("This changes the sign-in page or the address of the console. Only an administrator can do that.")
-	if cur, err := m.loadDraft(c.r.Context(), m.db); err != nil || !m.sameConsoleSites(c.r.Context(), here, cur, d) {
+	noForward := errForbidden("This changes a TCP stream. Only an administrator can do that.")
+	cur, err := m.loadDraft(c.r.Context(), m.db)
+	switch {
+	case err != nil || !m.sameConsoleSites(c.r.Context(), here, cur, d):
 		return no
+	case !sameForwards(cur, d):
+		return noForward
 	}
 	if rev, err := m.activeRevision(c.r.Context()); err == nil && rev != nil {
-		if run, err := rev.load(); err != nil || !m.sameConsoleSites(c.r.Context(), here, run, d) {
+		run, err := rev.load()
+		switch {
+		case err != nil || !m.sameConsoleSites(c.r.Context(), here, run, d):
 			return no
+		case !sameForwards(run, d):
+			return noForward
 		}
 	}
 	return m.keepsConsoleNames(c.r.Context(), d)

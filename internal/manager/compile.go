@@ -901,6 +901,9 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin 
 	if !admin && !m.sameConsoleSites(ctx, map[question]bool{}, cur, out) {
 		return 0, errForbidden("This import changes the sign-in page or the address of the console. Only an administrator can do that.")
 	}
+	if !admin && !sameForwards(cur, out) {
+		return 0, errForbidden("This import changes a TCP stream. Only an administrator can do that.")
+	}
 	if !admin {
 		if ae := m.keepsConsoleNames(ctx, out); ae != nil {
 			return 0, ae

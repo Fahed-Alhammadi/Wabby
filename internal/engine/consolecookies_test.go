@@ -65,6 +65,51 @@ func TestConsoleCookiesAreForTheConsole(t *testing.T) {
 	}
 }
 
+// Operators write custom rules and see their hits. No rule may tell them anything about what signs somebody in.
+func TestCustomRulesDoNotSeeSessions(t *testing.T) {
+	te := newTestEngine(t)
+	echoConsole(t, te)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Header["Cookie"]) }))
+	defer app.Close()
+	toConsole := config.Route{ID: "r", Match: config.Match{Path: "/", PathType: config.PathPrefix}, Action: config.Action{Type: config.ActionConsole, Console: &config.ConsoleAction{}}}
+	var list []config.CustomRule
+	for _, name := range []string{"cookie", "Authorization", "X-CSRF-Token"} {
+		list = append(list, config.CustomRule{ID: name, Name: name, Enabled: true, Action: "block", Status: 410,
+			Groups: []config.RuleGroup{{Conditions: []config.RuleCondition{{Field: "header", Name: name, Op: "contains", Value: "secret"}}}}})
+	}
+	console, own := site("console", []string{"console.test"}, toConsole), site("own", []string{"own.test"}, proxyRoute("r", "/", "own"))
+	apps := site("app", []string{"app.test"}, proxyRoute("r", "/", "app"))
+	console.CustomRules, own.ProfileID, apps.ProfileID = list, "rules", "rules"
+	snap := snapshot("r1", []config.Site{console, own, apps}, pool("own", app.URL), pool("app", app.URL))
+	snap.Profiles = append(snap.Profiles, config.SecurityProfile{ID: "rules", Name: "Rules", CustomRules: list,
+		WAF: config.WAF{Mode: "off"}, Bots: config.BotPolicy{Mode: "off"}, Geo: config.GeoPolicy{Mode: "off"}})
+	snap.Global.ConsoleID, snap.Global.ConsolePools, snap.Global.ConsoleSites = "0a1b", []string{"own"}, []string{"own"}
+	te.apply(snap)
+	for _, c := range []struct {
+		host, header, value string
+		seen                bool
+	}{
+		{"console.test", "Cookie", "wabby_session_0a1b=secret; a=1", false},
+		{"console.test", "Cookie", "__Host-wabby-in=secret", false},
+		{"console.test", "Cookie", "a=secret", true},
+		{"console.test", "Authorization", "Bearer secret", false},
+		{"console.test", "X-CSRF-Token", "secret", false},
+		{"own.test", "Cookie", "wabby_session_0a1b=secret; wabby_browser_0a1b=secret", false},
+		{"own.test", "Authorization", "Bearer secret", false},
+		{"app.test", "Cookie", "wabby_session_0a1b=secret; __Host-wabby-in=secret", false},
+		{"app.test", "Cookie", "a=secret", true},
+		{"app.test", "Authorization", "Bearer secret", true},
+	} {
+		resp, body := te.get("http://"+c.host+"/", c.header, c.value)
+		if (resp.StatusCode == 410) != c.seen {
+			t.Errorf("%s, %s: %s: %d, want the rule to see it: %v", c.host, c.header, c.value, resp.StatusCode, c.seen)
+		}
+		if c.host == "own.test" && c.header == "Cookie" && body != "["+c.value+"]" {
+			t.Errorf("the console itself gets %q", body)
+		}
+	}
+}
+
 // A pool that led to the console's own port when it was published must not lead elsewhere later.
 func TestPoolOfTheConsoleStaysHere(t *testing.T) {
 	for addr, here := range map[string]bool{"127.0.0.1:8090": true, "[::1]:8090": true, "0.0.0.0:8090": true, "[::]:8090": true, "192.0.2.9:8090": false, "[2001:db8::9]:8090": false, "x": false} {

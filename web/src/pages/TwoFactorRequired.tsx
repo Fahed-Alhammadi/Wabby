@@ -26,7 +26,7 @@ export default function TwoFactorRequired({ username, onDone }: { username: stri
   const enable = useMutation({ mutationFn: () => post<{ recoveryCodes: string[] }>('/auth/totp/enable', { code }), onSuccess: (r) => setCodes(r.recoveryCodes) })
   const logout = useMutation({ mutationFn: () => post('/auth/logout'), onSuccess: () => (qc.clear(), window.location.assign('/login')) })
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-[600px] flex-col justify-center px-5 py-10">
+    <main className="mx-auto flex min-h-dvh w-full max-w-[600px] flex-col justify-center px-5 py-10">
       <div className="mb-6 flex items-center gap-3"><Logo size={34} /><span className="display text-[22px] font-bold">Wabby</span></div>
       <div className="rounded-window border border-line bg-surface p-6 shadow-card sm:p-8">
       <div className="flex items-center gap-4"><CategoryIcon icon={codes ? ShieldCheck : Smartphone} tone={codes ? 'green' : 'blue'} variant="page" /><h1 className="display text-[24px] leading-8 font-semibold">{codes ? 'Save your recovery codes' : 'Set up two-factor sign-in'}</h1></div>

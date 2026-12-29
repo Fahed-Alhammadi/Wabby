@@ -137,6 +137,8 @@ Most installations need nothing else. Look here only if one of these is true for
 - When the engine is stopped, the console says that your websites are off. Before, it said that they may still be served.
 - After a window is closed, the keyboard goes on where it was. Errors no longer show the internal names of fields.
 - The audit log, Notifications and Insights in the console no longer scroll on into empty space below the content.
+- On an iPhone or iPad the console no longer zooms in when you tap a field, which pushed the page off the side of the screen.
+  Its top bar no longer slides under the clock, and the end of a page is no longer behind Safari's own bar.
 
 **API**
 - `GET` and `PUT /console-access` show and change how the console can be opened, and by whom. `POST /console-access/test` tests its

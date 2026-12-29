@@ -718,12 +718,12 @@ export function Dialog({ open, onClose, title, description, icon, tone, children
         if (pressedOutside.current && outside(e)) dismiss()
         pressedOutside.current = false
       }}
-      className="m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
+      className="m-auto max-h-[calc(100dvh-48px)] w-[calc(100vw-32px)] rounded-window border border-line bg-surface p-0 shadow-pop"
       data-drawer={drawer || undefined}
       aria-labelledby={titleId}
       style={{ maxWidth: width }}
     >
-      <div className="flex max-h-[calc(100vh-48px)] flex-col">
+      <div className="flex max-h-[calc(100dvh-48px)] flex-col">
         <header className="flex items-center gap-3.5 px-6 pt-5 pb-3">
           {icon ? <CategoryIcon icon={icon} tone={tone} variant="metric" /> : null}
           <div className="min-w-0 flex-1">

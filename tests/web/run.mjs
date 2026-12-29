@@ -57,6 +57,17 @@ step('a wrong password is refused', async () => {
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('alert').first().waitFor()
   check(page.url().includes('/login'), 'left the sign-in page with a wrong password')
+  // Safari on an iPhone zooms in on smaller text in a field, and the page then sticks out at the side.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  try {
+    const other = await phone.newPage()
+    await other.goto(base + '/login', { waitUntil: 'domcontentloaded' })
+    await other.getByLabel('Username').waitFor()
+    const size = await other.getByLabel('Username').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    check(size >= 16, `text in a field is ${size} px on a phone`)
+  } finally {
+    await phone.close()
+  }
 })
 
 step('sign in', async () => {

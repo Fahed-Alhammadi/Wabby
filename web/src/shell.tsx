@@ -574,7 +574,7 @@ export function Shell() {
   const icon = useMemo(() => pageIcon(loc.pathname), [loc.pathname])
   if (closed !== null) return <Centered><AddressClosed {...closed} /></Centered>
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-dvh overflow-hidden">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
       <aside className={cls('hidden shrink-0 border-r border-line md:block', collapsed ? 'w-14' : 'w-[248px]')}>
         <Sidebar collapsed={collapsed} version={about.data?.version} />
@@ -669,6 +669,6 @@ function pageIcon(path: string) {
 }
 
 export function Centered({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-screen items-center justify-center p-4">{children}</div>
+  return <div className="flex min-h-dvh items-center justify-center p-4">{children}</div>
 }
 

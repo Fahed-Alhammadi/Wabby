@@ -19,7 +19,8 @@ Sections marked **Before you update** need an action from you. Each version also
   still in the same place and works as before.
 - The dashboard says what needs your attention in one line, and shows as small rings how many certificates are valid and how many upstream servers are up.
 - The search window finds the best match first, and can look in pages or websites only.
-- The sign-in page has a button that shows the password you type.
+- The sign-in page of the console has a button that shows the password you type.
+- The page where people sign in to your websites has the same new look. People sign in the same way as before.
 - The Access logs page loads faster, because it no longer loads the chart library.
 - Devices that ask for less transparency get solid panels.
 

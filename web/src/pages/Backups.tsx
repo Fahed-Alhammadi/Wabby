@@ -117,7 +117,7 @@ export default function Backups() {
                 { key: 'when', header: 'Made', sort: b => b.createdAt, cell: (b) => (
                   <span className="flex items-center gap-3">
                     <CategoryIcon icon={kindIcon[b.kind] ?? Archive} tone={b.missing ? 'slate' : 'indigo'} variant="metric" />
-                    <span className="min-w-0"><span className="block font-semibold whitespace-nowrap" title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span><span className="w-hint block">{[kindLabel[b.kind] ?? b.kind, b.note].filter(Boolean).join(' · ')}<span className="md:hidden"> · {fmtBytes(b.size)}</span></span><span className="mt-1.5 block md:hidden">{checked(b, 'Not checked')}</span></span>
+                    <span className="min-w-0"><span className="block font-semibold whitespace-nowrap" title={utc(b.createdAt)}>{fmtDate(b.createdAt)}</span><span className="w-hint block">{[kindLabel[b.kind] ?? b.kind, b.note].filter(Boolean).join(' · ')}<span className="@min-[620px]/list:hidden"> · {fmtBytes(b.size)}</span></span><span className="mt-1.5 block @min-[620px]/list:hidden">{checked(b, 'Not checked')}</span></span>
                   </span>
                 ) },
                 { key: 'inc', header: 'Contains', cell: (b) => <span className="inline-block first-letter:uppercase">{b.includes}</span>, hideBelow: 'md' },

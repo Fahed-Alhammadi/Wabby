@@ -77,12 +77,12 @@ export default function Sites() {
               initialSort={{ key: 'name', dir: 1 }}
               empty={type || status ? <p className="p-8 text-center text-muted">No websites match these filters.</p> : <EmptyState icon={Globe} title="No websites yet" action={canWrite ? <LinkButton to="/sites/new" icon={Plus} variant="primary">New website</LinkButton> : undefined}>Create one to serve a folder of files or to put an app behind Wabby.</EmptyState>}
               columns={[
-                { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <div className="flex items-center gap-3"><SiteTile type={r.data.type} /><Link to={`/sites/${r.id}`} className="font-semibold hover:underline">{r.name}<span className="block text-[13px] font-normal text-muted md:hidden"><Domains of={r.data.domains} /></span></Link>{drafts.has(r.id) && <Badge tone="warn" icon={false}>Draft</Badge>}</div> },
-                { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 'md' },
-                { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 'md' },
-                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Status of={({ auto: 'letsEncrypt', internal: 'internalCA', manual: 'ownCert' } as const)[r.data.certMode as 'auto'] ?? 'https'} /> : <Status of="httpOnly" />), hideBelow: 'md' },
+                { key: 'name', header: 'Website', sort: (r) => r.name.toLowerCase(), cell: (r) => <div className="flex items-center gap-3"><span className="@max-[420px]/list:hidden"><SiteTile type={r.data.type} /></span><span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"><Link to={`/sites/${r.id}`} className="font-semibold hover:underline">{r.name}<span className="block text-[13px] font-normal text-muted [overflow-wrap:anywhere] @min-[840px]/list:hidden"><Domains of={r.data.domains} /></span></Link>{drafts.has(r.id) && <Badge tone="warn" icon={false}>Draft</Badge>}</span></div> },
+                { key: 'domains', header: 'Domains', sort: (r) => r.data.domains[0] ?? '', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 'lg' },
+                { key: 'type', header: 'Kind', cell: (r) => siteTypes[r.data.type] ?? r.data.type, hideBelow: 1210 },
+                { key: 'tls', header: 'HTTPS', cell: (r) => (r.data.tls.enabled ? <Status of={({ auto: 'letsEncrypt', internal: 'internalCA', manual: 'ownCert' } as const)[r.data.certMode as 'auto'] ?? 'https'} /> : <Status of="httpOnly" />), hideBelow: 1000 },
                 {
-                  key: 'profile', header: 'Security profile', sort: (r) => profileName(r.data.profileId).toLowerCase(), hideBelow: 'md',
+                  key: 'profile', header: 'Security profile', sort: (r) => profileName(r.data.profileId).toLowerCase(), hideBelow: 'lg',
                   cell: (r) => canWrite ? (
                     // Changed right here, so several websites can be set in a row and published together.
                     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -91,7 +91,7 @@ export default function Sites() {
                     </span>
                   ) : (r.data.profileId ? profileName(r.data.profileId) : <Status of="noProfile" title="No firewall, rate limits or bot rules apply to this website" />),
                 },
-                { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 'lg' },
+                { key: 'req', header: 'Requests (24 h)', align: 'right', sort: (r) => req.get(r.id) ?? 0, cell: (r) => fmtNum(req.get(r.id) ?? 0), hideBelow: 1120 },
                 { key: 'state', header: 'State', sort: (r) => stateOf(r.data), cell: (r) => <Status of={stateOf(r.data) === 'Maintenance' ? 'maintenance' : r.data.enabled ? 'enabled' : 'disabled'} /> },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',

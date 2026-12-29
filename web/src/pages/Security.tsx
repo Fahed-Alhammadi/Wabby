@@ -66,10 +66,10 @@ export default function Security() {
               rowKey={(s) => s.id}
               empty={<p className="p-8 text-center text-muted">No websites yet.</p>}
               columns={[
-                { key: 'site', header: 'Website', cell: (s) => <span className="flex items-center gap-3"><SiteTile type={s.data.type} /><span className="min-w-0"><Link to={`/sites/${s.id}#security`} className="block font-semibold hover:underline">{s.name}</Link><span className="block text-[13px] text-muted"><Domains of={s.data.domains} /></span></span></span> },
+                { key: 'site', header: 'Website', cell: (s) => <span className="flex items-center gap-3"><SiteTile type={s.data.type} /><span className="min-w-0"><Link to={`/sites/${s.id}#security`} className="block font-semibold hover:underline">{s.name}</Link><span className="block text-[13px] text-muted [overflow-wrap:anywhere]"><Domains of={s.data.domains} /></span></span></span> },
                 { key: 'profile', header: 'Profile', cell: (s) => (s.data.profileId ? (profile(s.data.profileId)?.name ?? s.data.profileId) : <Status of="noProfile" />) },
                 { key: 'waf', header: 'Firewall', cell: (s) => <Status of={modes[profile(s.data.profileId)?.data.waf.mode as 'block'] ?? 'unprotected'} />, hideBelow: 'md' },
-                { key: 'rates', header: 'Rate limits', cell: (s) => profile(s.data.profileId)?.data.rateLimits?.length || <span className="text-muted">None</span>, hideBelow: 'md' },
+                { key: 'rates', header: 'Rate limits', cell: (s) => profile(s.data.profileId)?.data.rateLimits?.length || <span className="text-muted">None</span>, hideBelow: 700 },
                 { key: 'bots', header: 'Bots', cell: (s) => <Status of={modes[profile(s.data.profileId)?.data.bots.mode as 'block'] ?? 'unprotected'} />, hideBelow: 'md' },
                 { key: 'signin', header: 'Sign-in protection', cell: (s) => <Status of={s.data.accessPolicyId ? 'on' : 'off'}>{s.data.accessPolicyId ? 'On' : 'None'}</Status>, hideBelow: 'lg' },
               ]}

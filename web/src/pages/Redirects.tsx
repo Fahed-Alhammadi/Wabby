@@ -55,8 +55,8 @@ export default function Redirects() {
                     <Tile icon={CornerUpRight} tone={r.data.enabled ? 'amber' : 'slate'} />
                     <span className="min-w-0">
                       <span className="font-data block font-semibold" title={r.data.domains.join(', ')}>{r.data.domains[0]}{r.data.domains.length > 1 ? <span className="font-normal text-muted"> +{r.data.domains.length - 1}</span> : null}</span>
-                      <span className="w-hint block">{r.name}{r.data.enabled ? null : <span className="md:hidden"> (disabled)</span>}</span>
-                      <span className="font-data mt-1 flex items-center gap-1.5 text-[13px] break-all md:hidden"><ArrowRight size={14} className="shrink-0 text-muted" aria-hidden />{r.data.to}</span>
+                      <span className="w-hint block">{r.name}{r.data.enabled ? null : <span className="@min-[620px]/list:hidden"> (disabled)</span>}</span>
+                      <span className="font-data mt-1 flex items-center gap-1.5 text-[13px] break-all @min-[620px]/list:hidden"><ArrowRight size={14} className="shrink-0 text-muted" aria-hidden />{r.data.to}</span>
                     </span>
                   </span>
                 ) },

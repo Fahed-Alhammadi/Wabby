@@ -40,7 +40,7 @@ export default function Proxies() {
                         <span className="min-w-0">
                           <span className="font-data block font-semibold break-all">{x.s.data.domains[0]}{x.r.match.path === '/' ? '' : x.r.match.path}{more > 0 ? <span className="font-normal text-muted" title={x.s.data.domains.slice(1).join(', ')}> +{more}</span> : null}</span>
                           <span className="w-hint block">{https ? 'HTTPS' : 'HTTP'} · <Link to={`/sites/${x.s.id}`} className="hover:text-ink hover:underline">{x.s.name}</Link></span>
-                          <span className="w-hint block md:hidden">to {poolById.get(x.r.action.proxy?.poolId ?? '')?.name ?? x.r.action.proxy?.poolId}</span>
+                          <span className="w-hint block @min-[620px]/list:hidden">to {poolById.get(x.r.action.proxy?.poolId ?? '')?.name ?? x.r.action.proxy?.poolId}</span>
                         </span>
                       </span>
                     )

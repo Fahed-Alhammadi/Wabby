@@ -1978,6 +1978,26 @@ step('the sign-in page: an administrator sets it up, a visitor joins and opens a
   await go('/')
 })
 
+step('the list of websites fits beside the menu, also with long names', async () => {
+  // Made up in the answer, so nothing is saved.
+  const list = ['Homeassistant', 'Music Assistant', 'Transmission'].map((name, i) => ({
+    id: 'long' + i, name, version: 1, data: { name, type: 'proxy', enabled: true, domains: ['homeassistant.long-example.com'], certMode: 'manual', tls: { enabled: true, redirectHttp: true }, accessLog: true, profileId: 'balanced', routes: [] },
+  }))
+  await page.route('**/api/v1/sites', (route) => route.fulfill({ json: list }))
+  const wide = []
+  for (const width of [360, 768, 1024, 1280, 1366, 1440, 1536, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(base + '/sites', { waitUntil: 'domcontentloaded' })
+    await page.locator('#main table').getByRole('link', { name: /^Homeassistant/ }).first().waitFor()
+    const over = await page.locator('#main table').evaluate((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth)
+    if (over > 0) wide.push(`${width} px: ${over} px too wide`)
+  }
+  await page.unroute('**/api/v1/sites')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(base + '/', { waitUntil: 'domcontentloaded' })
+  check(!wide.length, 'the list is cut off at ' + wide.join(', '))
+})
+
 step('sign out', async () => {
   await page.getByRole('button', { name: /Sign out|Log out/ }).click()
   await page.getByLabel('Password').waitFor()

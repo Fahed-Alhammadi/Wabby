@@ -138,8 +138,8 @@ export default function SecurityEvents() {
                       <EventTile type={e.type} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold" title={e.message}>{e.message}</div>
-                        <div className="font-data truncate text-[13px] text-muted"><span className={cls('font-medium md:hidden', e.action === 'block' && 'text-bad')}>{e.action === 'block' ? 'Blocked' : e.action === 'info' ? 'Info' : 'Detected'} · </span>{eventTypeLabel[e.type] ?? e.type}{e.path ? <> · {e.method} {e.host}<span className="text-ink">{e.path}</span></> : null}</div>
-                        <div className="mt-1 flex items-center gap-2 text-[13px] text-muted md:hidden">{e.clientIp ? <><Flag code={e.country} size={16} /><span className="font-data truncate">{e.clientIp}</span></> : null}<span className="ml-auto shrink-0 tnum">{when(e)}</span></div>
+                        <div className="font-data truncate text-[13px] text-muted"><span className={cls('font-medium @min-[620px]/list:hidden', e.action === 'block' && 'text-bad')}>{e.action === 'block' ? 'Blocked' : e.action === 'info' ? 'Info' : 'Detected'} · </span>{eventTypeLabel[e.type] ?? e.type}{e.path ? <> · {e.method} {e.host}<span className="text-ink">{e.path}</span></> : null}</div>
+                        <div className="mt-1 flex items-center gap-2 text-[13px] text-muted @min-[620px]/list:hidden">{e.clientIp ? <><Flag code={e.country} size={16} /><span className="font-data truncate">{e.clientIp}</span></> : null}<span className="ml-auto shrink-0 tnum">{when(e)}</span></div>
                       </div>
                     </div>
                   ) },

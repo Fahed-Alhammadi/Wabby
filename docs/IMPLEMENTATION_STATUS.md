@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.7.0. Last checked: 29 December 2026.
+Version 1.7.1. Last checked: 29 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -10,8 +10,8 @@ This file says what is built, how each part was checked, and what was **not** ch
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
 | Go tests, race detector | `go test -race -count=1 ./...` | pass: 451 tests, and one skipped because it needs real servers (29 December 2026, 1.6.0) |
-| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 26, 29 December 2026, 1.7.0) |
-| Browser tests | `make web-test` | pass (58 tests, Chrome on macOS, 29 December 2026, 1.7.0) |
+| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 26, 29 December 2026, 1.7.1) |
+| Browser tests | `make web-test` | pass (59 tests, Chrome on macOS, 29 December 2026, 1.7.1) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/restore.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
@@ -19,7 +19,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | A backup of 1.5.3 restored on a new installation with only ports 80 and 443 | `tests/restore.sh` | pass (tiny backups, linux/amd64, 29 December 2026) |
 | Container, set up on port 80 alone | `make image`, `tests/smoke.sh` | pass (linux/amd64, Docker 29 on the Linux test machine, 29 December 2026) |
 
-These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, for 1.5.3 the Go tests, the web build, the browser tests and shellcheck, for 1.6.0 the checks with a date of 29 December, and for 1.7.0 the web build, the browser tests and shellcheck; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, for 1.5.3 the Go tests, the web build, the browser tests and shellcheck, for 1.6.0 the checks with a date of 29 December, and for 1.7.0 and 1.7.1 the web build and the browser tests; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -158,6 +158,8 @@ The look of 1.7.0, checked by hand on 29 December 2026 with sample data:
 - Safari on an iPhone simulator (iOS 27): sign-in, dashboard and menu of the console; invitation, password and list of apps on the page where people sign in to websites. **Not on a real phone.**
 - Text and controls were measured on the rendered pages: text at least 4.5:1, and edges of fields and switches at least 3:1, on the pages measured (not on all).
 - Scrolling 300 log lines on a processor slowed down four times is as fast with the blur as without it (Chrome).
+
+1.7.1: eleven lists were measured at 13 widths from 360 to 1920 px with long names, and none is wider than its panel (Chrome). A browser test checks the list of websites.
 
 **Browser tests** (`tests/web`, run in CI with Chrome): sign-in and a refused password, the new-website wizard, publishing, maintenance mode, the one-window certificate request (up to sending), the audit log filter, the phone layout, sign-out. Most other forms are exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reach) but not audited with a tool.
 

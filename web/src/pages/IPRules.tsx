@@ -74,7 +74,7 @@ export default function IPRules() {
                 rowKey={(b) => b.ip + (b.siteId ?? '')}
                 empty={<EmptyState icon={CircleCheck} title="No address is banned right now">Security profiles decide after how many blocked requests an address is banned.</EmptyState>}
                 columns={[
-                  { key: 'ip', header: 'Address', cell: (b) => <span className="inline-flex items-center gap-3"><Flag code={b.country} size={24} /><span className="min-w-0"><span className="block font-semibold tnum">{b.ip}</span><span className="w-hint block md:hidden">{b.country ? countryName(b.country) : 'Unknown country'}, ends {until(b.expiresAt)}</span></span></span> },
+                  { key: 'ip', header: 'Address', cell: (b) => <span className="inline-flex items-center gap-3"><Flag code={b.country} size={24} /><span className="min-w-0"><span className="block font-semibold tnum">{b.ip}</span><span className="w-hint block @min-[620px]/list:hidden">{b.country ? countryName(b.country) : 'Unknown country'}, ends {until(b.expiresAt)}</span></span></span> },
                   { key: 'country', header: 'Country', sort: (b) => (b.country ? countryName(b.country) : ''), cell: (b) => (b.country ? countryName(b.country) : <span className="text-muted">Unknown</span>), hideBelow: 'md' },
                   { key: 'why', header: 'Reason', cell: (b) => b.reason, hideBelow: 'lg' },
                   { key: 'site', header: 'Website', cell: (b) => (b.siteId ? siteName(b.siteId) : 'All'), hideBelow: 'md' },

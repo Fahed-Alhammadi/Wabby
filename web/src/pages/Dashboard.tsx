@@ -206,7 +206,7 @@ export default function Dashboard() {
                 empty={<p className="p-6 text-center text-muted">No websites yet.</p>}
                 columns={[
                   { key: 'name', header: 'Website', sort: r => r.name, cell: (r) => <span className="flex items-center gap-3"><span className="max-sm:hidden"><SiteTile type={r.data.type} small /></span><Link to={`/sites/${r.id}`} className="font-semibold hover:underline">{r.name}</Link></span> },
-                  { key: 'domain', header: 'Domain', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 'md' },
+                  { key: 'domain', header: 'Domain', cell: (r) => <Domains of={r.data.domains} />, hideBelow: 700 },
                   { key: 'req', header: 'Requests (24 h)', align: 'right', sort: r => perSite.get(r.id)?.requests ?? 0, cell: r => <Link className="text-primary-ink hover:underline" to={'/analytics?site=' + encodeURIComponent(r.id)}>{fmtNum(perSite.get(r.id)?.requests ?? 0)}</Link> },
                   { key: 'status', header: 'State', cell: (r) => <Status of={r.data.enabled && r.data.maintenance?.enabled ? 'maintenance' : r.data.enabled ? 'enabled' : 'disabled'} /> },
                 ]}

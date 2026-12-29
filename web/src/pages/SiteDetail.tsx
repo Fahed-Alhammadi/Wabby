@@ -312,7 +312,7 @@ function SiteLogs({ siteId }: { siteId: string }) {
             columns={[
               { key: 't', header: 'Time', cell: (e) => <span className="whitespace-nowrap text-muted tnum">{fmtTime(e.time)}</span>, hideBelow: 'md' },
               { key: 's', header: 'Status', cell: (e) => <StatusCell e={e} />, width: '120px' },
-              { key: 'm', header: 'Request', cell: (e) => <div className="max-w-[46vw] min-w-0 xl:max-w-[34vw]"><RequestText method={e.method} host="" path={e.path} /><div className="mt-1 flex items-center gap-2 text-[12.5px] text-muted md:hidden"><Flag code={e.country} size={16} />{e.clientIp}</div></div> },
+              { key: 'm', header: 'Request', cell: (e) => <div className="max-w-[46vw] min-w-0 xl:max-w-[34vw]"><RequestText method={e.method} host="" path={e.path} /><div className="mt-1 flex items-center gap-2 text-[12.5px] text-muted @min-[620px]/list:hidden"><Flag code={e.country} size={16} />{e.clientIp}</div></div> },
               { key: 'ip', header: 'Client', cell: (e) => <span className="font-data inline-flex items-center gap-2.5" title={e.country ? `${countryName(e.country)} (by IP address)` : undefined}><Flag code={e.country} size={20} />{e.clientIp}</span>, hideBelow: 'md' },
               { key: 'd', header: 'Took', align: 'right', cell: (e) => fmtMs(e.durationMs), hideBelow: 'md' },
             ]}

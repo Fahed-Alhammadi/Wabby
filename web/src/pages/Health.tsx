@@ -69,13 +69,13 @@ export default function Health() {
                     <span className="w-tile-icon"><Server size={17} aria-hidden /></span>
                     <span className="min-w-0">
                       <span className="block font-semibold">{poolName(u.poolId)}</span>
-                      <span className="w-hint block">{u.url}{u.backup ? ' (backup)' : ''}</span>
+                      <span className="w-hint block [overflow-wrap:anywhere]">{u.url}{u.backup ? ' (backup)' : ''}</span>
                     </span>
                   </span>
                 ) },
-                { key: 'state', header: 'State', sort: (u) => (u.healthy ? 1 : 0), cell: (u) => <>{state(u)}<span className="mt-0.5 hidden text-[13px] text-muted md:block" title={utc(u.lastChange)}>since {ago(u.lastChange)}</span></> },
+                { key: 'state', header: 'State', sort: (u) => (u.healthy ? 1 : 0), cell: (u) => <>{state(u)}<span className="mt-0.5 hidden text-[13px] text-muted @min-[620px]/list:block" title={utc(u.lastChange)}>since {ago(u.lastChange)}</span></> },
                 { key: 'hist', header: 'Recent checks', cell: (u) => (u.checked ? <HealthDots history={u.history} /> : <span className="text-[13px] text-muted">Checks are off</span>), hideBelow: 'md' },
-                { key: 'last', header: 'Last check', cell: (u) => (u.checked ? <span title={utc(u.lastCheck)}><span className="block font-medium tnum">{fmtMs(u.latencyMs)}</span><span className="block text-[13px] text-muted">{ago(u.lastCheck)}</span></span> : '—'), hideBelow: 'md' },
+                { key: 'last', header: 'Last check', cell: (u) => (u.checked ? <span title={utc(u.lastCheck)}><span className="block font-medium tnum">{fmtMs(u.latencyMs)}</span><span className="block text-[13px] text-muted">{ago(u.lastCheck)}</span></span> : '—'), hideBelow: 'lg' },
                 { key: 'req', header: 'Requests', align: 'right', sort: u => u.requests, cell: (u) => <span><span className="block font-medium">{fmtNum(u.requests)}</span>{u.failures ? <span className="block text-[13px] text-bad">{fmtNum(u.failures)} failed</span> : null}</span>, hideBelow: 'lg' },
                 { key: 'more', header: '', align: 'right', cell: u => <Button small onClick={() => setSelected(u)}>Details</Button> },
               ]}

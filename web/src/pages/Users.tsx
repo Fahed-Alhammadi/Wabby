@@ -54,18 +54,18 @@ export default function Users() {
                   <span className={cls('flex items-center gap-3.5', u.disabled && 'opacity-60')}>
                     <Avatar user={u} size="md" className="!size-11 !text-[15px]" />
                     <span className="min-w-0">
-                      <span className="flex items-center gap-2 text-[15px] font-semibold">{displayName(u)}{u.id === me.id ? <Badge icon={false} tone="info">You</Badge> : null}</span>
-                      <span className="w-hint block [overflow-wrap:anywhere]">{u.username}{u.email ? ` · ${u.email}` : ''}</span>
+                      <span className="flex items-center gap-2 text-[15px] font-semibold [overflow-wrap:anywhere]">{displayName(u)}{u.id === me.id ? <Badge icon={false} tone="info">You</Badge> : null}</span>
+                      <span className="w-hint block [overflow-wrap:anywhere]">{u.username}{u.email ? ` · ${u.email}` : ''}{u.disabled ? <span className="@min-[620px]/list:hidden"> · disabled</span> : null}</span>
                     </span>
                   </span>
                 ) },
                 { key: 'role', header: 'Role', sort: u => u.role, cell: (u) => {
                   const r = roles.find((x) => x.value === u.role)
-                  return r ? <span className="flex items-center gap-2.5"><r.icon size={17} aria-hidden style={{ color: `var(--tone-${r.tone}-ink)` }} /><span><span className="block font-medium">{r.title}</span><span className="w-hint hidden xl:block">{r.text}</span></span></span> : u.role
+                  return r ? <span className="flex items-center gap-2.5"><r.icon size={17} aria-hidden style={{ color: `var(--tone-${r.tone}-ink)` }} /><span><span className="block font-medium">{r.title}</span><span className="w-hint hidden @min-[1000px]/list:block">{r.text}</span></span></span> : u.role
                 } },
-                { key: '2fa', header: 'Sign-in', cell: (u) => <span><span className="block font-medium">{u.sso ? 'Single sign-on' : 'Password'}</span><span className={cls('block text-[13px]', u.totpEnabled ? 'text-ok' : 'text-muted')}>{u.totpEnabled ? 'Two-factor on' : 'Two-factor off'}</span></span>, hideBelow: 'md' },
-                { key: 'last', header: 'Last sign-in', sort: u => u.lastLoginAt ?? '', cell: (u) => (u.lastLoginAt ? <span title={utc(u.lastLoginAt)}>{ago(u.lastLoginAt)}</span> : 'Never'), hideBelow: 'md' },
-                { key: 'state', header: 'State', cell: (u) => <Status of={u.disabled ? 'userDisabled' : 'userActive'} /> },
+                { key: '2fa', header: 'Sign-in', cell: (u) => <span><span className="block font-medium">{u.sso ? 'Single sign-on' : 'Password'}</span><span className={cls('block text-[13px]', u.totpEnabled ? 'text-ok' : 'text-muted')}>{u.totpEnabled ? 'Two-factor on' : 'Two-factor off'}</span></span>, hideBelow: 'lg' },
+                { key: 'last', header: 'Last sign-in', sort: u => u.lastLoginAt ?? '', cell: (u) => (u.lastLoginAt ? <span title={utc(u.lastLoginAt)}>{ago(u.lastLoginAt)}</span> : 'Never'), hideBelow: 'lg' },
+                { key: 'state', header: 'State', cell: (u) => <Status of={u.disabled ? 'userDisabled' : 'userActive'} />, hideBelow: 'md' },
                 { key: 'menu', header: '', align: 'right', width: '56px', cell: (u) => <RowMenu items={[{ label: 'Edit', icon: Pencil, onClick: () => (save.reset(), edit(u)) }, { label: 'Delete', icon: Trash2, danger: true, onClick: () => (doRemove.reset(), setRemove(u)), hidden: u.id === me.id }]} /> },
               ]}
             />

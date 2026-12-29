@@ -489,7 +489,7 @@ function ProfileName({ r }: { r: Res<Profile> }) {
       <span className="grid size-10 shrink-0 place-items-center rounded-[11px] w-gloss" style={gloss(tone)} aria-hidden><Icon size={18} /></span>
       <span className="min-w-0">
         <span className="block text-[15px] font-semibold">{r.name}</span>
-        <span className="w-hint block"><span className="md:hidden">{modeMeta[r.data.waf.mode]}. </span>{first ? limitText(first) : 'No rate limit'}</span>
+        <span className="w-hint block"><span className="@min-[620px]/list:hidden">{modeMeta[r.data.waf.mode]}. </span>{first ? limitText(first) : 'No rate limit'}</span>
       </span>
     </span>
   )
@@ -556,8 +556,8 @@ export default function Profiles({ section }: { section: 'all' | 'rules' | 'bots
               columns={[
                 { key: 'name', header: 'Profile', sort: r => r.name, cell: (r) => <ProfileName r={r} /> },
                 { key: 'waf', header: 'Firewall', cell: (r) => <Status of={r.data.waf.mode === 'block' ? 'protected' : r.data.waf.mode === 'detect' ? 'watching' : 'unprotected'} />, hideBelow: 'md' },
-                { key: 'level', header: 'Strictness', cell: (r) => <Level p={r.data} />, hideBelow: 'lg' },
-                { key: 'parts', header: 'Also protects with', cell: (r) => <PartStrip p={r.data} />, hideBelow: 'md' },
+                { key: 'level', header: 'Strictness', cell: (r) => <Level p={r.data} />, hideBelow: 1000 },
+                { key: 'parts', header: 'Also protects with', cell: (r) => <PartStrip p={r.data} />, hideBelow: 'lg' },
                 { key: 'used', header: 'Used by', sort: r => usedBy(r.id), cell: (r) => { const n = usedBy(r.id); return n ? <span className="whitespace-nowrap">{plural(n, 'website')}</span> : <span className="text-muted">Not used</span> } },
                 {
                   key: 'menu', header: '', align: 'right', width: '56px',

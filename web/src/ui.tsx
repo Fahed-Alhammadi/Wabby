@@ -872,7 +872,18 @@ export type Column<T> = {
   sort?: (row: T) => string | number
   align?: 'right'
   width?: string
-  hideBelow?: 'md' | 'lg'
+  hideBelow?: keyof typeof roomy
+}
+
+// A column shows when the list itself is wide enough. The window says little about that: the menu beside it is open or folded.
+// Text in a cell that stands in for a hidden column asks the same: @min-[620px]/list:hidden is the partner of 'md'.
+const roomy = {
+  md: 'hidden @min-[620px]/list:table-cell',
+  700: 'hidden @min-[700px]/list:table-cell',
+  lg: 'hidden @min-[840px]/list:table-cell',
+  1000: 'hidden @min-[1000px]/list:table-cell',
+  1120: 'hidden @min-[1120px]/list:table-cell',
+  1210: 'hidden @min-[1210px]/list:table-cell',
 }
 
 export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filters, empty, pageSize = 25, onRowClick, initialSort, toolbar }: {
@@ -914,9 +925,9 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
   const pages = Math.max(1, Math.ceil(filtered.length / size))
   const current = Math.min(page, pages - 1)
   const shown = filtered.slice(current * size, current * size + size)
-  const hide = (c: Column<T>) => (c.hideBelow === 'md' ? 'hidden md:table-cell' : c.hideBelow === 'lg' ? 'hidden lg:table-cell' : '')
+  const hide = (c: Column<T>) => (c.hideBelow ? roomy[c.hideBelow] : '')
   return (
-    <div>
+    <div className="@container/list">
       {(toolbar || ((search || choices.length) && (rows.length > 0 || q || hasSelection))) ? (
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
           {search && <SearchBox value={q} placeholder={searchHint} onChange={(v) => { setQ(v); setPage(0) }} className="w-full max-w-xs" />}
@@ -944,7 +955,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
             <thead>
               <tr className="border-b border-line text-[12.5px] text-muted">
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-3 py-2.5 font-medium whitespace-nowrap first:pl-4 last:pr-3 sm:px-5 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+                  <th key={c.key} scope="col" style={{ width: c.width }} className={cls('px-3 @max-[400px]/list:px-2 py-2.5 font-medium whitespace-nowrap @max-[520px]/list:whitespace-normal first:pl-4 last:pr-3 sm:px-4 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right', hide(c))} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     {c.sort ? (
                       <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => { setPage(0); setSort(sort?.key === c.key ? { key: c.key, dir: sort.dir === 1 ? -1 : 1 } : { key: c.key, dir: 1 }) }}>
                         {c.header}
@@ -963,7 +974,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
                   onKeyDown={onRowClick ? e => { if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(r) } : undefined}
                   className={cls('border-b border-line/60 transition-colors duration-100 last:border-0 hover:bg-raised/40', onRowClick && 'cursor-pointer')} onClick={onRowClick ? (e) => !(e.target as HTMLElement).closest('button,a,input,[role=menu]') && onRowClick(r) : undefined}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cls('px-3 py-3 align-middle first:pl-4 last:pr-3 sm:px-5 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right tnum', hide(c))}>
+                    <td key={c.key} className={cls('px-3 @max-[400px]/list:px-2 py-3 align-middle first:pl-4 last:pr-3 sm:px-4 sm:first:pl-5 sm:last:pr-5', c.align === 'right' && 'text-right tnum', hide(c))}>
                       {c.cell(r)}
                     </td>
                   ))}

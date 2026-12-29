@@ -83,7 +83,7 @@ export default function Certificates() {
                     <span className="min-w-0">
                       <span className="font-data block font-semibold" title={c.domains.join(', ')}>{c.domains[0]}{c.domains.length > 1 ? <span className="font-normal text-muted"> +{c.domains.length - 1}</span> : null}</span>
                       <span className="w-hint block">{sourceName[c.source]}{c.source === 'acme' && c.challenge ? `, ${checkedHow[c.challenge] ?? c.challenge}` : ''}</span>
-                      {c.notAfter ? <span className={cls('block text-[13px] font-medium tnum md:hidden', certTone(c) === 'warn' && 'text-warn', certTone(c) === 'bad' && 'text-bad')}>{daysText(c.daysLeft)}{(c.daysLeft ?? 0) > 0 ? ' left' : ''}</span> : null}
+                      {c.notAfter ? <span className={cls('block text-[13px] font-medium tnum @min-[620px]/list:hidden', certTone(c) === 'warn' && 'text-warn', certTone(c) === 'bad' && 'text-bad')}>{daysText(c.daysLeft)}{(c.daysLeft ?? 0) > 0 ? ' left' : ''}</span> : null}
                       {c.lastError && c.status !== 'valid' ? <span className="mt-0.5 flex max-w-[46ch] items-start gap-1 text-[13px] text-bad"><AlertTriangle size={13} className="mt-[3px] shrink-0" aria-hidden /><span className="line-clamp-2">{c.lastError}</span></span> : null}
                     </span>
                   </span>

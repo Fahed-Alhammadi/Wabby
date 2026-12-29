@@ -12,6 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.7.1 (2026-12-29)
+
+**Lists fit beside the menu, also with long names.**
+
+Nothing changes in your websites, settings or data.
+
+**Fixed**
+
+- In the list of websites, the button with the actions of a website was cut off on many screens when names and domains were long. Every list now
+  shows as many columns as fit beside the menu. The page of a website still says everything that a narrow list leaves out.
+- On a phone, long domains and names go to the next line instead of pushing the list out of its panel.
+
 ## 1.7.0 (2026-12-29)
 
 **A new look for the console: glass panels on a coloured ground, in light and dark.**

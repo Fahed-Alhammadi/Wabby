@@ -930,7 +930,7 @@ export function DataTable<T>({ rows, columns, rowKey, search, searchHint, filter
               onChange={v => { setSelected(old => ({...old, [label]: v})); setPage(0) }} />
           })}
           {(q || hasSelection) && <button type="button" onClick={reset} className="px-2 text-[13px] font-medium text-primary-ink hover:underline">Reset</button>}
-          <div className="ml-auto flex flex-wrap items-center gap-3">
+          <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-3">
             {toolbar}
             {(search || choices.length > 0) && <span className="text-[12px] text-muted tnum" role="status">{filtered.length === rows.length ? filtered.length + (rows.length === 1 ? ' result' : ' results') : filtered.length + ' of ' + rows.length}</span>}
           </div>
@@ -1025,7 +1025,7 @@ export function Code({ children, block }: { children: ReactNode; block?: boolean
 
 export function DefList({ items }: { items: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(110px,max-content)_1fr] gap-x-6 gap-y-2">
+    <dl className="grid grid-cols-[minmax(110px,max-content)_1fr] gap-x-6 gap-y-2 max-[359px]:grid-cols-[minmax(0,1fr)] max-[359px]:gap-y-1">
       {items.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted">{k}</dt>

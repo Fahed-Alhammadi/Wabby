@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 1.6.0. Last checked: 29 December 2026.
+Version 1.7.0. Last checked: 29 December 2026.
 
 This file says what is built, how each part was checked, and what was **not** checked. "Tested" means an automated test or a recorded manual run exists. Nothing is marked working on the strength of the code alone.
 
@@ -10,8 +10,8 @@ This file says what is built, how each part was checked, and what was **not** ch
 | --- | --- | --- |
 | Go formatting and vet | `gofmt -l cmd internal`, `go vet ./...` | clean |
 | Go tests, race detector | `go test -race -count=1 ./...` | pass: 451 tests, and one skipped because it needs real servers (29 December 2026, 1.6.0) |
-| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 26, 29 December 2026, 1.6.0) |
-| Browser tests | `make web-test` | pass (58 tests, Chromium on Linux, 29 December 2026, 1.6.0) |
+| Web interface | `cd web && pnpm build` (TypeScript check, then build) | pass (Node 26, 29 December 2026, 1.7.0) |
+| Browser tests | `make web-test` | pass (58 tests, Chrome on macOS, 29 December 2026, 1.7.0) |
 | Shell scripts | `shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/restore.sh tests/web/run.sh scripts/run-local.sh` | clean |
 | Compose files | `cp .env.example .env && docker compose config -q` | valid |
 | Dockerfile | `docker build --check -f docker/Dockerfile .` | no warnings |
@@ -19,7 +19,7 @@ This file says what is built, how each part was checked, and what was **not** ch
 | A backup of 1.5.3 restored on a new installation with only ports 80 and 443 | `tests/restore.sh` | pass (tiny backups, linux/amd64, 29 December 2026) |
 | Container, set up on port 80 alone | `make image`, `tests/smoke.sh` | pass (linux/amd64, Docker 29 on the Linux test machine, 29 December 2026) |
 
-These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, for 1.5.3 the Go tests, the web build, the browser tests and shellcheck, and for 1.6.0 the checks with a date of 29 December; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
+These were run by hand for 1.5.0. For 1.5.1 the Go checks and the TypeScript check were run by hand, for 1.5.2 the Go tests of the console and the web build, for 1.5.3 the Go tests, the web build, the browser tests and shellcheck, for 1.6.0 the checks with a date of 29 December, and for 1.7.0 the web build, the browser tests and shellcheck; the rest by CI, which runs all of them before a release. Published images are built for linux/amd64 and linux/arm64.
 
 The engine and manager tests start real listeners and a real engine in the test process. They are not mocks of the engine.
 
@@ -151,6 +151,14 @@ Checked by hand in a browser against a running engine and console with sample da
 
 Console redesign of 14 December 2026 (not released yet), checked by hand in a browser with sample data: every page in the dark theme, the main pages in the light theme, and the dashboard, certificates, logs and the request window at phone size, without JavaScript errors. The one-window certificate request was run to the end with the internal CA. With Let's Encrypt it was only run up to the point of sending (the account fields, the DNS provider added in place, the refusal without an email address): no request was sent to Let's Encrypt from the new window. `TestCertificateAccount` covers the two new API routes.
 
+The look of 1.7.0, checked by hand on 29 December 2026 with sample data:
+
+- Chrome: 45 pages in the dark and the light theme at 1440 and 390 px, and in one theme at 1024, 360 and 320 px, without JavaScript errors and with nothing cut off or sticking out.
+- Firefox 162 and WebKit 27.2 on Linux: 26 pages in both themes at 1440 and 390 px and at 320 px, with sign-in, search, a change that was reviewed and published, menus, and signing in to a website with a password.
+- Safari on an iPhone simulator (iOS 27): sign-in, dashboard and menu of the console; invitation, password and list of apps on the page where people sign in to websites. **Not on a real phone.**
+- Text and controls were measured on the rendered pages: text at least 4.5:1, and edges of fields and switches at least 3:1, on the pages measured (not on all).
+- Scrolling 300 log lines on a processor slowed down four times is as fast with the blur as without it (Chrome).
+
 **Browser tests** (`tests/web`, run in CI with Chrome): sign-in and a refused password, the new-website wizard, publishing, maintenance mode, the one-window certificate request (up to sending), the audit log filter, the phone layout, sign-out. Most other forms are exercised through the API tests, not by clicking through each one. Accessibility was built in (labels, focus rings, keyboard reach) but not audited with a tool.
 
 ## `wabby-cli`
@@ -175,7 +183,7 @@ Run by hand against a running console on 13 December 2026: `status`, `validate`,
 - a list of trusted networks holds for another container and for the gateway
 - `wabby-console reset-password` through `docker exec`
 
-1.6.0 was run by hand on linux/amd64 only. The release runs it on both processors.
+1.6.0 was run by hand on linux/amd64 only. The release runs it on both processors. 1.7.0 changes the look of the web pages and nothing in the engine, the data or the API.
 
 ## Not built
 

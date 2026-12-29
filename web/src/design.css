@@ -211,6 +211,9 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: 
 #main { --fade: transparent calc(var(--w-head) - 50px), #000 calc(var(--w-head) - 30px); padding-top: var(--w-head); scroll-padding-top: calc(var(--w-head) + 12px); -webkit-mask-image: linear-gradient(var(--fade)); mask-image: linear-gradient(var(--fade)); }
 #main:has(.w-savebar-wrap) { --fade: transparent calc(var(--w-head) - 50px), #000 calc(var(--w-head) - 30px), #000 calc(100% - var(--w-gap)), transparent calc(100% - var(--w-gap)); }
 
+/* The open item changes at once: a fill that comes later than its frame looks like two open items on a slow device. */
+aside a, .w-secnav > button, .w-tab { transition: none !important; }
+
 .w-ring circle { fill: none; stroke-width: 5.5; stroke: var(--w-raised); }
 .w-ring circle + circle { stroke-linecap: round; }
 

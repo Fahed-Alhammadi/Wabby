@@ -12,9 +12,14 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.7.0 (2026-12-29)
+
 **A new look for the console: glass panels on a coloured ground, in light and dark.**
 
-### Changed
+Nothing changes in your websites, settings or data. You can go back to 1.6.0 with the same volumes.
+
+**Changed**
+
 - The menu and the top bar float over the page, icons are glossy tiles in the colour of their subject, and buttons are round. Everything is
   still in the same place and works as before.
 - The dashboard says what needs your attention in one line, and shows as small rings how many certificates are valid and how many upstream servers are up.
@@ -24,9 +29,10 @@ Sections marked **Before you update** need an action from you. Each version also
 - The Access logs page loads faster, because it no longer loads the chart library.
 - Devices that ask for less transparency get solid panels.
 
-### Fixed
-- On an iPhone the sort arrows in the heads of tables were drawn as emoji.
+**Fixed**
 
+- On an iPhone the sort arrows in the heads of tables were drawn as emoji.
+- On very narrow screens (320 px) a few filters and values stuck out of their panel.
 
 ## 1.6.0 (2026-12-29)
 

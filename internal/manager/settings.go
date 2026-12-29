@@ -462,12 +462,9 @@ func (m *Manager) settingsRoutes() {
 		if in.PHPUploadSpaceMB == defaultPHPUploadSpaceMB {
 			in.PHPUploadSpaceMB = 0
 		}
-		if in.CrowdSec.APIKey != "" {
-			in.CrowdSec.APIKey = m.seal(in.CrowdSec.APIKey)
-		} else {
-			in.CrowdSec.APIKey = old.CrowdSec.APIKey
+		if ae := m.mergeCrowdSecKey(&in, &old); ae != nil {
+			return ae
 		}
-		in.CrowdSec.APIKeySet = false
 		if in.TrustedProxies == nil {
 			in.TrustedProxies = []string{}
 		}
@@ -532,6 +529,23 @@ func (m *Manager) settingsRoutes() {
 			"license": "MIT", "website": version.Website, "help": version.Help, "feedback": version.Feedback, "privacy": version.Privacy,
 			"publicHttpPort": portOr(c.m.opt.PublicHTTPPort, 80), "publicHttpsPort": portOr(c.m.opt.PublicHTTPSPort, 443)})
 	})
+}
+
+// mergeCrowdSecKey seals a new key, or fills in the stored one for a key left empty. The stored key belongs to
+// the server it was entered for: an operator could otherwise have it sent to a server of their own.
+func (m *Manager) mergeCrowdSecKey(in, old *EngineSettings) *apiError {
+	n, o := &in.CrowdSec, &old.CrowdSec
+	n.APIKeySet = false
+	switch {
+	case n.APIKey != "":
+		n.APIKey = m.seal(n.APIKey)
+	case o.APIKey == "" || n.URL == "":
+	case sameServer(o.URL, n.URL):
+		n.APIKey = o.APIKey
+	default:
+		return errInvalid([]fieldError{{"crowdsec.apiKey", "Enter the key for the new server. The stored one is only for the server it was entered for."}}, "Check the CrowdSec key.")
+	}
+	return nil
 }
 
 // aboutTexts are the pages of About that are read inside the console, also without a connection.

@@ -1362,9 +1362,11 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 			"GIT_ASKPASS=/bin/false", "LC_ALL=C"}
 		if token != "" {
 			// The token travels in the environment, not on the command line, so it does not
-			// show up in the process list or in the job log.
-			cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader",
-				"GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
+			// show up in the process list or in the job log. Git would send it to wherever the server
+			// redirects, so with a token it follows no redirect.
+			cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=http.extraHeader",
+				"GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)),
+				"GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false")
 		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -1373,6 +1375,9 @@ func (m *Manager) startDeploy(ctx context.Context, siteID, author string) (*Job,
 				msg = strings.ReplaceAll(msg, token, "***")
 			}
 			j.logf("%s", truncate(strings.TrimSpace(msg), 2000))
+			if token != "" && strings.Contains(msg, "The requested URL returned error: 3") {
+				j.logf("The server redirects to another address. With a token Wabby does not follow. Enter the address it leads to.")
+			}
 			return errors.New("the repository could not be fetched; the job log has git's answer")
 		}
 		rev, _ := exec.CommandContext(ctx, gitPath, "-C", filepath.Join(work, "repo"), "rev-parse", "--short", "HEAD").Output()

@@ -217,6 +217,37 @@ func TestGitDeploy(t *testing.T) {
 	r.fail(409, "POST", "/sites/"+plain+"/deploy", nil)
 }
 
+// The token is for the server in the address. A redirect there must not take it to another one.
+func TestGitTokenDoesNotFollowARedirect(t *testing.T) {
+	other := newGitServer(t, map[string]string{"index.html": "<h1>From Git</h1>"})
+	first := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer first.Close()
+	r := newRig(t, func(o *Options) { o.GitTestCA = other.caFile }) // both servers have the certificate of httptest
+	r.login()
+	deploy := func(name, token string) *Job {
+		t.Helper()
+		site := staticSite(name, name+".test")
+		site["deploy"] = map[string]any{"repo": first.URL + "/site.git", "branch": "main", "token": token}
+		var job Job
+		r.call("POST", "/sites/"+r.create("sites", site)+"/deploy", nil, &job)
+		return r.waitJob(job.ID)
+	}
+	j := deploy("private", "tok-3f9a1c7e5b2d")
+	if j.Status != "failed" || !strings.Contains(j.Log, "Enter the address it leads to") {
+		t.Errorf("with a token: %s\n%s", j.Status, j.Log)
+	}
+	other.mu.Lock()
+	if len(other.auth) != 0 {
+		t.Errorf("the other server was asked: %q", other.auth)
+	}
+	other.mu.Unlock()
+	if j := deploy("public", ""); j.Status != "done" {
+		t.Errorf("without a token: %s\n%s", j.Status, j.Log)
+	}
+}
+
 // TestReleaseUploadWithToken: a script or CI job sends a ZIP file with an API token, without a
 // session or a CSRF token, and makes it live in the same request.
 func TestReleaseUploadWithToken(t *testing.T) {

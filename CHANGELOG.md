@@ -27,6 +27,17 @@ Most installations need nothing else. Look here only if one of these is true for
 - **Other people have the role Operator:** look at the routes and access policies of every website that leads to the console before you sign
   in there, and at the streams under TCP / UDP. Until now operators could change these. From 1.6 on only administrators can,
   except for UDP streams.
+- **Other people have the role Operator or Viewer, and you use one of these:** make a new key or token at the service, if you do not trust
+  everybody who had such an account. Until now these secrets could reach them.
+  - An access token for Git deploy, or a CrowdSec key: an operator could change the address and have the stored one sent there.
+  - ClouDNS, Duck DNS, Namecheap, or an own script with a secret in its address, as the DNS provider of a certificate: when a request
+    failed, the error in the job log, on the certificate and in the notification could show the password or key. Old entries stay.
+    Messages that were sent to your channels have it too.
+  - A webhook, or a topic on a public ntfy server: its full address was shown to them.
+- **You use Git deploy with an access token, or CrowdSec, and the address you entered redirects to another one:** enter the address it leads
+  to, for CrowdSec best before the update. A renamed repository or a missing `.git` at its end can be such a case. Redirects are no longer
+  followed there. A deploy then fails and its job log says why. CrowdSec then blocks nobody until you change the address, and a message
+  under Security events says so.
 - **You wrote an error page of your own with scripts or fonts:** it now runs without the rights of the website, see Changed.
 - **You take the new `docker-compose.yaml` too:** it no longer has the line for port 8090. Put `- "8090:8090"` back under `ports:` to keep that
   way in, or first give the console a name of its own with **Secure Wabby** (Settings, Secure address). Without the line, this command on
@@ -72,11 +83,22 @@ Most installations need nothing else. Look here only if one of these is true for
   - A website that leads to the console through its port, for example `http://127.0.0.1:8090`, can only be made, changed and deleted
     by administrators, like the other websites of the console. The same holds for the pools, access policies and files of all
     of them. Wabby asks the servers of a website whether they lead to the console before an operator may change it.
-  - The default error page never shows at an address of the console or its sign-in page. There you see Wabby's own page.
+  - The default error page never shows at an address of the console or its sign-in page, nor at a bare IP address or `localhost`.
+    There you see Wabby's own page.
   - Redirects and browser headers of a security profile do not hold for websites that lead to the console.
   - Only administrators can create, change and delete TCP streams. An app behind one could get the console's cookies over plain HTTP.
   - Custom rules no longer see the sessions of the console and of the sign-in page, nor the API tokens of the console. How often a rule
-    matched could give them away.
+    matched could give them away. The code of single sign-on is hidden too. At the console and its sign-in page, rules therefore see
+    the path but nothing after the `?`, and no `Authorization` header. Rules for your other websites work as before.
+- A stored Git token or CrowdSec key is only sent to the server it was entered for. When you change the scheme, name or port of the
+  address, enter it again. This also holds for an import. A new path on the same server needs nothing,
+  except when the address has a `@` or `#` in it. An address that stays as it is never asks for its secret again.
+- Git with a token, and CrowdSec, no longer follow a redirect. It could take the token or key to another server.
+- Errors of a DNS service no longer show its credentials: not in job logs, on certificates, in notifications or in the container log.
+- Only administrators see the full address of a webhook, an ntfy server or an own DNS script, and the ntfy topic. Others see the server.
+- An error page of your own never shows at the address that takes a sign-in ticket. Its scripts could have read the ticket.
+- A sign-in service that is asked about one route no longer gets the cookies of Wabby's sign-in page for another route. In front of the
+  console it no longer gets the cookie of single sign-on or an API token of the console.
 
 **Changed**
 - An error page of your own is shown without the rights of the website: its scripts run, but cannot read cookies or stored data, or
@@ -111,6 +133,7 @@ Most installations need nothing else. Look here only if one of these is true for
   or below the visible part of a window.
 - A revision no longer shows "Waiting for the engine" for ever when its publishing was cut off. It then counts as not published.
 - When publishing or going back to an earlier revision fails, the audit log says so, also when the browser lost its connection meanwhile.
+- The top lists under Insights left out slow requests that ended after newer ones. They count now.
 - When the engine is stopped, the console says that your websites are off. Before, it said that they may still be served.
 - After a window is closed, the keyboard goes on where it was. Errors no longer show the internal names of fields.
 - The audit log, Notifications and Insights in the console no longer scroll on into empty space below the content.
@@ -124,6 +147,11 @@ Most installations need nothing else. Look here only if one of these is true for
 - `POST` and `PUT /sites` take `copyRulesFrom`, the ID of a website whose IP rules the saved one gets too.
 - Requests from outside the trusted networks get 403 with the code `network`.
 - `GET` and `PUT /settings/engine` have `phpUploadSpaceMB`.
+- `PUT /settings/engine`, `PUT /sites/{id}` and `POST /config/import` answer 422 for `crowdsec.apiKey` or `deploy.token` when the address moves to
+  another server and the secret is left empty.
+- The name of a secret, such as `token`, must be written exactly. `Token` was taken before and is refused with 400 now: such a value was
+  stored without encryption.
+- `GET /channels` and `GET /dns-providers` give shortened addresses, and no ntfy topic, to operators and viewers.
 
 ## 1.5.3 (2026-12-28)
 

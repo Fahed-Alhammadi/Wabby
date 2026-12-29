@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1352,6 +1353,40 @@ func TestTopListsAndLiveLogSurviveAnEngineRestart(t *testing.T) {
 	if len(tp.Paths) == 0 || tp.Paths[0]["key"] != "kept.test/" || len(tp.Statuses) == 0 || tp.Statuses[0]["key"] != "200" {
 		t.Errorf("top lists: %+v", tp)
 	}
+}
+
+// A request is logged when it ends, with the time it began. A slow one must count like the others.
+func TestTopListsCountSlowRequests(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	begun, end := make(chan bool), make(chan bool)
+	app := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/slow" {
+			begun <- true
+			<-end
+		}
+	}))
+	defer app.Close()
+	r.create("sites", proxySite("App", "app.test", r.create("pools", poolFor("App", app.URL))))
+	r.publish()
+	waitFor(t, "the engine connection", func() bool { return r.m.engineOnline.Load() })
+	paths := func() (out []string) {
+		r.m.collect(context.Background())
+		var tp struct{ Paths []struct{ Key string } }
+		r.call("GET", "/insights/top?range=1h", nil, &tp)
+		for _, p := range tp.Paths {
+			out = append(out, p.Key)
+		}
+		return out
+	}
+	done := make(chan bool)
+	go func() { r.edge("GET", "http://app.test/slow"); done <- true }()
+	<-begun
+	r.edge("GET", "http://app.test/fast")
+	waitFor(t, "the fast request", func() bool { return slices.Contains(paths(), "app.test/fast") })
+	end <- true
+	<-done
+	waitFor(t, "the slow request", func() bool { return slices.Contains(paths(), "app.test/slow") })
 }
 
 func TestCacheSettingsAndClear(t *testing.T) {

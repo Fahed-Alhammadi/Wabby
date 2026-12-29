@@ -296,11 +296,11 @@ func (e *Engine) serveSignIn(rec *recorder, r *http.Request, info *reqInfo, site
 			h.Set("Strict-Transport-Security", site.hsts)
 		}
 	})
+	// Somebody looks at this in a browser, so always a page and never a line. Not one that somebody wrote:
+	// its scripts could read the ticket from the address.
+	info.errPage = &config.ErrorPage{}
 	if !site.ticket.check(rec, r, info) {
 		return
-	}
-	if info.errPage == nil { // somebody looks at this in a browser: always a page, never a line
-		info.errPage = &config.ErrorPage{}
 	}
 	info.Shield = "auth"
 	if r.Method != http.MethodGet || !info.HTTPS {

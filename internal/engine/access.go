@@ -6,12 +6,15 @@ import (
 	"crypto/subtle"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // accessRT protects routes with a sign-in: HTTP Basic accounts kept in the configuration, or a
@@ -172,6 +175,13 @@ func (a *accessRT) password(ctx context.Context, user, pass, client string) pass
 	return passwordWrong
 }
 
+// isAPIToken says whether an Authorization header has an API token of the console. Other tokens may have the
+// same letters further on.
+func isAPIToken(v string) bool {
+	_, token, _ := strings.Cut(strings.TrimSpace(v), " ")
+	return strings.HasPrefix(strings.TrimSpace(token), apiTokenPrefix)
+}
+
 // forward asks the authentication service. Any failure to get an answer denies the request.
 func (a *accessRT) forward(w http.ResponseWriter, r *http.Request, info *reqInfo, p *policyRT) bool {
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.cfg.Forward.URL, nil)
@@ -184,7 +194,13 @@ func (a *accessRT) forward(w http.ResponseWriter, r *http.Request, info *reqInfo
 			req.Header[h] = v
 		}
 	}
-	dropConsoleCookies(req.Header, a.consoleID) // the service is another app, also when the website leads to the console
+	// The service is another app, also when the website leads to the console or has a sign-in of Wabby.
+	dropConsoleCookies(req.Header, a.consoleID)
+	// Without its cookie, the code of single sign-on in the address is of no use.
+	dropCookies(req.Header, signInCookies, door.SignInCookie)
+	if slices.ContainsFunc(req.Header["Authorization"], isAPIToken) {
+		req.Header.Del("Authorization")
+	}
 	proto := "http"
 	if info.HTTPS {
 		proto = "https"

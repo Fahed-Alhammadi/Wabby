@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
 	"github.com/fahed-alhammadi/wabby/internal/control"
+	"github.com/fahed-alhammadi/wabby/internal/door"
 	"github.com/fahed-alhammadi/wabby/internal/rules"
 )
 
@@ -374,22 +377,38 @@ const (
 	ruleAnswered
 )
 
-// ruleHeaders are the headers that custom rules may see. Operators write the rules and see how often each one
+// apiTokenPrefix begins every API token of the console.
+const apiTokenPrefix = "wby_"
+
+// ruleRequest is what custom rules may see of a request. Operators write the rules and see how often each one
 // matched, so a rule on a secret could find it out piece by piece: the sessions of the console and of the
-// sign-in page, and what else signs somebody in to the console.
-func (p *policyRT) ruleHeaders(h http.Header, toConsole bool) http.Header {
-	if h["Cookie"] == nil && !toConsole {
-		return h
-	}
-	h = h.Clone()
+// sign-in page, and what else signs somebody in there.
+func (p *policyRT) ruleRequest(r *http.Request, info *reqInfo) *rules.Request {
+	req := rules.FromHTTP(r, info.Host, info.ClientIP, info.Country)
+	h := r.Header.Clone()
+	req.Header = h
 	dropConsoleCookies(h, p.s.consoleID)
-	dropCookies(h, signInCookies)
-	if toConsole {
+	dropCookies(h, signInCookies, door.SignInCookie)
+	// A website can lead to the console by a way that Wabby does not know.
+	if info.toConsole || slices.ContainsFunc(h["Authorization"], func(v string) bool { return strings.Contains(v, apiTokenPrefix) }) {
 		h.Del("Authorization")
+	}
+	if info.toConsole {
 		h.Del("X-Csrf-Token")
 	}
-	return h
+	if info.toConsole || signInReturn(r.URL.Path) {
+		req.Query, req.URI = "", stripQuery(req.URI)
+	}
+	for i, ref := range h["Referer"] {
+		if u, err := url.Parse(ref); info.toConsole || err != nil || signInReturn(u.Path) {
+			h["Referer"][i] = stripQuery(ref)
+		}
+	}
+	return req
 }
+
+// signInReturn says whether a path is where single sign-on of the console ends, however it is written.
+func signInReturn(p string) bool { return strings.HasSuffix(path.Clean(p), door.SignInReturn) }
 
 // customRules runs the website's custom rules, then the profile's. The first allow, block or
 // redirect that matches ends them; a log rule records the match and goes on.
@@ -403,8 +422,7 @@ func (p *policyRT) customRules(w http.ResponseWriter, r *http.Request, info *req
 		return ruleNone
 	}
 	e := p.s.e
-	req := rules.FromHTTP(r, info.Host, info.ClientIP, info.Country)
-	req.Header = p.ruleHeaders(r.Header, info.toConsole)
+	req := p.ruleRequest(r, info)
 	out := ruleNone
 	run := func(set *rules.Set, scope, owner string) {
 		set.Each(req, e.lists, func(cr *config.CustomRule) bool {

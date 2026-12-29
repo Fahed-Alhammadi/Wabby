@@ -24,16 +24,18 @@ type topKey struct {
 }
 
 // collectTop reads the requests the engine logged since the last call and adds them up per
-// hour. The cursor holds the engine run, the sequence number and the time of the last request
-// counted: entries the engine read back from its file after a restart are older than that time
-// and are not counted twice.
+// hour. The cursor holds the engine run, the sequence number and the latest time of a request
+// counted. Within a run the sequence number is enough. The time is when a request began, and a slow one
+// is logged after newer ones, so it only tells which entries a restarted engine read back from its file.
 func (m *Manager) collectTop(ctx, cctx context.Context, run string) {
 	var seq uint64
-	var last int64
+	var last, before int64
 	if parts := strings.SplitN(m.cursor(ctx, "top"), "|", 3); len(parts) == 3 {
 		last, _ = strconv.ParseInt(parts[2], 10, 64)
 		if parts[0] == run {
 			seq, _ = strconv.ParseUint(parts[1], 10, 64)
+		} else {
+			before = last
 		}
 	}
 	// The engine answers with the newest entries when there are more than the limit, so ask for
@@ -49,10 +51,10 @@ func (m *Manager) collectTop(ctx, cctx context.Context, run string) {
 				seq = e.Seq
 			}
 			t := e.Time.UnixNano()
-			if t <= last {
+			if t <= before {
 				continue
 			}
-			last = t
+			last = max(last, t)
 			hour := e.Time.Unix() - e.Time.Unix()%3600
 			add := func(kind, key string) {
 				if key != "" {

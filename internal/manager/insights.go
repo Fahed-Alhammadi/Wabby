@@ -142,6 +142,8 @@ func (m *Manager) setCursor(ctx context.Context, q querier, name, value string) 
 
 // collect pulls finished statistics and new events from the engine.
 func (m *Manager) collect(ctx context.Context) {
+	m.collectMu.Lock()
+	defer m.collectMu.Unlock()
 	if !m.engineOnline.Load() {
 		return
 	}

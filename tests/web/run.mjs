@@ -452,6 +452,19 @@ step('a website has file tabs, a reverse proxy does not', async () => {
   await page.getByText('Git settings saved.').waitFor()
   await page.getByRole('button', { name: 'Deploy now' }).waitFor()
   await page.getByText(/\/api\/v1\/hooks\/deploy\//).first().waitFor()
+  // A stored token stays with the server it was entered for.
+  const token = page.getByLabel('Access token (private repositories)')
+  const saved = () => page.waitForResponse((r) => /\/api\/v1\/sites\/\w+$/.test(r.url()) && r.request().method() === 'PUT')
+  const save = async () => { const answer = saved(); await page.getByRole('button', { name: 'Save', exact: true }).click(); return (await answer).status() }
+  await token.fill('not-a-real-token')
+  check(await save() === 200, 'the token was refused')
+  await page.locator('input[placeholder*="stored"]').first().waitFor()
+  await page.getByLabel('Repository address').fill('https://git.example.net/shop.git')
+  check(await save() === 422, 'the stored token went along to another server')
+  await page.getByText(/^Enter a token for the new server/).first().waitFor()
+  check(await token.getAttribute('aria-invalid') === 'true', 'the token field is not marked')
+  await token.fill('not-a-real-token-2')
+  check(await save() === 200, 'a new token for the new server was refused')
   await page.goto(page.url().replace(/#.*$/, '') + '#deploy')
   await page.getByRole('heading', { name: 'Versions' }).waitFor()
 
@@ -668,6 +681,30 @@ step('the space for uploads to PHP websites is changed', async () => {
   }
   await save('8192')
   await save('4096') // so that later steps publish what they expect
+})
+
+step('the CrowdSec key stays with its server', async () => {
+  await page.evaluate(() => { history.pushState({}, '', '/settings/engine#lookups'); dispatchEvent(new PopStateEvent('popstate')) })
+  const save = async () => {
+    const answer = page.waitForResponse((r) => r.url().endsWith('/api/v1/settings/engine') && r.request().method() === 'PUT')
+    await page.getByRole('button', { name: 'Save to draft' }).click()
+    return (await answer).status()
+  }
+  const use = page.getByRole('switch', { name: 'Use CrowdSec decisions' })
+  const address = page.getByLabel('Address of the CrowdSec API')
+  const key = page.getByLabel('Bouncer key')
+  await use.click()
+  await address.fill('http://crowdsec.test:8080')
+  await key.fill('not-a-real-key')
+  check(await save() === 204, 'the address and the key were refused')
+  await address.fill('http://other.test:8080')
+  await key.fill('')
+  check(await save() === 422, 'the stored key went along to another server')
+  await page.getByText(/^Enter the key for the new server/).first().waitFor()
+  check(await key.getAttribute('aria-invalid') === 'true', 'the key field is not marked')
+  await address.fill('') // later steps publish what they expect
+  await use.click()
+  check(await save() === 204, 'CrowdSec could not be turned off')
 })
 
 step('Data retention: access log files are kept for a number of days', async () => {

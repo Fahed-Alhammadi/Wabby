@@ -24,6 +24,13 @@ const (
 	browserCookie = "wabby_browser"
 )
 
+// Single sign-on ends at SignInReturn, with a code in the address and what belongs to it in SignInCookie.
+// Together they sign somebody in.
+const (
+	SignInCookie = "wabby_oidc"
+	SignInReturn = "/api/v1/auth/oidc/callback"
+)
+
 // SessionCookie and BrowserCookie name them for one installation. Another Wabby may stand behind this
 // one, or beside it at the same address on another port, and its cookies must not be taken for these.
 func SessionCookie(instance string) string { return sessionCookie + "_" + instance }

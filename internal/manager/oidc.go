@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/fahed-alhammadi/wabby/internal/door"
 )
 
 // Single sign-on with OpenID Connect: authorization code flow with PKCE. The ID token's
@@ -183,10 +185,8 @@ func (m *Manager) oidcRedirectURL(r *http.Request, st Settings) string {
 		}
 		base = scheme + "://" + r.Host
 	}
-	return base + "/api/v1/auth/oidc/callback"
+	return base + door.SignInReturn
 }
-
-const oidcCookie = "wabby_oidc"
 
 // unlinkedByEmail finds the accounts with an email address that no single sign-on user has yet.
 // An address that somebody without administrator rights gave to their own account does not count:
@@ -224,7 +224,7 @@ func (m *Manager) oidcRoutes() {
 		}
 		state, nonce, verifier := randomToken(16), randomToken(16), randomToken(32)
 		// The values travel in a sealed, short-lived cookie, so no server-side state is needed.
-		http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: url.QueryEscape(m.seal(state + "|" + nonce + "|" + verifier)), Path: "/api/v1/auth/oidc",
+		http.SetCookie(c.w, &http.Cookie{Name: door.SignInCookie, Value: url.QueryEscape(m.seal(state + "|" + nonce + "|" + verifier)), Path: "/api/v1/auth/oidc",
 			HttpOnly: true, Secure: m.isHTTPS(c.r), SameSite: http.SameSiteLaxMode, MaxAge: 600})
 		ch := sha256.Sum256([]byte(verifier))
 		q := url.Values{"response_type": {"code"}, "client_id": {st.OIDC.ClientID}, "redirect_uri": {m.oidcRedirectURL(c.r, st)},
@@ -239,7 +239,7 @@ func (m *Manager) oidcRoutes() {
 	})
 	m.route("GET", "/auth/oidc/callback", rolePublic, "Sign-in", "Finish single sign-on", func(c *ctx) error {
 		fail := func(msg string) error {
-			http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
+			http.SetCookie(c.w, &http.Cookie{Name: door.SignInCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
 			http.Redirect(c.w, c.r, "/login?error="+url.QueryEscape(msg), http.StatusFound)
 			return nil
 		}
@@ -248,7 +248,7 @@ func (m *Manager) oidcRoutes() {
 		if !st.OIDC.Enabled {
 			return errMissing
 		}
-		ck, err := c.r.Cookie(oidcCookie)
+		ck, err := c.r.Cookie(door.SignInCookie)
 		if err != nil {
 			return fail("The sign-in attempt expired. Try again.")
 		}
@@ -367,7 +367,7 @@ func (m *Manager) oidcRoutes() {
 			return fail("The session could not be created.")
 		}
 		m.loginDone(rctx, c.r, s, u, c.ip, "single sign-on")
-		http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
+		http.SetCookie(c.w, &http.Cookie{Name: door.SignInCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1})
 		http.Redirect(c.w, c.r, "/", http.StatusFound)
 		return nil
 	})

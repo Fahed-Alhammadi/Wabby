@@ -65,7 +65,7 @@ export function GitDeploy({ site }: { site: Res<Site> }) {
           <TextField label="Repository address" name="deploy.repo" value={d.repo} onChange={(v) => setD({ ...d, repo: v })} placeholder="https://github.com/you/site.git" mono />
           <TextField label="Branch" name="deploy.branch" value={d.branch} onChange={(v) => setD({ ...d, branch: v })} mono />
           <TextField label="Folder in the repository" hint="For example dist or public. Empty means the top." value={d.subdir} onChange={(v) => setD({ ...d, subdir: v })} mono />
-          <SecretField label="Access token (private repositories)" isSet={site.data.deploy?.tokenSet} value={d.token} onChange={(v) => setD({ ...d, token: v })} />
+          <SecretField label="Access token (private repositories)" name="deploy.token" isSet={site.data.deploy?.tokenSet} value={d.token} onChange={(v) => setD({ ...d, token: v })} />
           <Toggle label="Make each new version live at once" hint="Off: new versions wait under Versions until you make them live." checked={d.autoActivate} onChange={(v) => setD({ ...d, autoActivate: v })} />
         </FormSection>
         {info.data?.configured ? (

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -208,18 +209,21 @@ type kindDef struct {
 	label     string
 	published bool     // part of the published configuration (and of revisions)
 	secrets   []string // JSON paths that hold secrets
+	// private are JSON paths that only administrators see in full, because the address of a service often
+	// is the key to it. Others see the server of an address, and nothing of the rest.
+	private []string
 }
 
 var kinds = []kindDef{
-	{kindSite, "sites", "Site", true, []string{"deploy.token", "deploy.webhookSecret"}},
-	{kindRedirect, "redirects", "Redirect", true, nil},
-	{kindPool, "pools", "Upstream pool", true, []string{"tls.clientKeyPem"}},
-	{kindStream, "streams", "Stream", true, nil},
-	{kindProfile, "profiles", "Security profile", true, nil},
-	{kindPolicy, "access-policies", "Access policy", true, nil},
-	{kindIPRule, "ip-rules", "IP rule", false, nil},
-	{kindDNS, "dns-providers", "DNS provider", false, dnsSecretPaths()},
-	{kindChannel, "channels", "Notification channel", false, []string{"smtp.password", "ntfy.token", "webhook.secret"}},
+	{kindSite, "sites", "Site", true, []string{"deploy.token", "deploy.webhookSecret"}, nil},
+	{kindRedirect, "redirects", "Redirect", true, nil, nil},
+	{kindPool, "pools", "Upstream pool", true, []string{"tls.clientKeyPem"}, nil},
+	{kindStream, "streams", "Stream", true, nil, nil},
+	{kindProfile, "profiles", "Security profile", true, nil, nil},
+	{kindPolicy, "access-policies", "Access policy", true, nil, nil},
+	{kindIPRule, "ip-rules", "IP rule", false, nil, nil},
+	{kindDNS, "dns-providers", "DNS provider", false, dnsSecretPaths(), []string{"credentials.endpoint"}},
+	{kindChannel, "channels", "Notification channel", false, []string{"smtp.password", "ntfy.token", "webhook.secret"}, []string{"webhook.url", "ntfy.url", "ntfy.topic"}},
 }
 
 func kindByName(k string) *kindDef {
@@ -383,6 +387,48 @@ func redact(def *kindDef, data json.RawMessage) json.RawMessage {
 	return out
 }
 
+// redactFor is redact for somebody with this role.
+func redactFor(role string, def *kindDef, data json.RawMessage) json.RawMessage {
+	data = redact(def, data)
+	if role == roleAdmin || len(def.private) == 0 {
+		return data
+	}
+	var doc map[string]any
+	if json.Unmarshal(data, &doc) != nil {
+		return data
+	}
+	for _, p := range def.private {
+		if v, ok := getPath(doc, p); ok {
+			setPath(doc, p, bareAddress(v), nil)
+		}
+	}
+	out, _ := json.Marshal(doc)
+	return out
+}
+
+// bareAddress is an address without everything that could be a secret, or "" for anything else.
+func bareAddress(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// misspelt finds a name in doc that is a part of path in another spelling. Go reads JSON names without regard
+// to upper and lower case, so a secret under such a name would be stored as it came.
+func misspelt(doc map[string]any, path string) string {
+	for _, p := range strings.Split(path, ".") {
+		for k := range doc {
+			if k != p && strings.EqualFold(k, p) {
+				return k
+			}
+		}
+		doc, _ = doc[p].(map[string]any)
+	}
+	return ""
+}
+
 // ---- preparing a document for storage ----
 
 func fe(field, format string, a ...any) fieldError {
@@ -454,6 +500,9 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 	}
 	// Secrets: an empty value keeps what is stored, a new value is sealed.
 	for _, p := range def.secrets {
+		if k := misspelt(doc, p); k != "" {
+			return "", nil, errBad("The name \"%s\" is not known. Names in the data are case-sensitive: %s.", k, p)
+		}
 		dropSetKeys(doc, p)
 		v, ok := getPath(doc, p)
 		if !ok {
@@ -525,6 +574,14 @@ func (m *Manager) prepare(ctx context.Context, def *kindDef, id string, raw json
 					f = append(f, fe("deploy.branch", "This branch name is not allowed."))
 				}
 				d.Subdir = strings.Trim(filepath.ToSlash(filepath.Clean("/"+d.Subdir)), "/")
+				// Whoever may change the address must not have the stored token sent to a server of their own.
+				var prev SiteRes
+				if old != nil {
+					json.Unmarshal(old.Data, &prev)
+				}
+				if p := prev.Deploy; p != nil && d.Token != "" && d.Token == p.Token && !sameServer(p.Repo, d.Repo) {
+					f = append(f, fe("deploy.token", "Enter a token for the new server. The stored one is only for the server it was entered for. To go on without one, empty the repository address, save, and enter the new address."))
+				}
 				if d.WebhookSecret == "" {
 					d.WebhookSecret = m.seal(randomToken(24))
 				}
@@ -773,6 +830,28 @@ func httpURL(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
+// sameServer says whether two addresses lead to the same server: scheme, name and port are the same. A stored
+// secret goes along only then. Addresses that other programs may read in another way are the same only when
+// nothing in them changed.
+func sameServer(a, b string) bool {
+	if a == b {
+		return a != ""
+	}
+	server := func(s string) string {
+		u, err := url.Parse(s)
+		if err != nil || u.Hostname() == "" || strings.ContainsAny(s, "\\@#") {
+			return ""
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		}
+		return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	}
+	s := server(a)
+	return s != "" && s == server(b)
+}
+
 func safeRef(s string) bool {
 	if s == "" || len(s) > 200 || strings.HasPrefix(s, "-") || strings.Contains(s, "..") {
 		return false
@@ -982,7 +1061,7 @@ func (m *Manager) resourceRoutes() {
 				return err
 			}
 			for i := range rs {
-				rs[i].Data = redact(def, rs[i].Data)
+				rs[i].Data = redactFor(c.role(), def, rs[i].Data)
 			}
 			return c.ok(rs)
 		})
@@ -991,7 +1070,7 @@ func (m *Manager) resourceRoutes() {
 			if err != nil {
 				return err
 			}
-			r.Data = redact(def, r.Data)
+			r.Data = redactFor(c.role(), def, r.Data)
 			return c.ok(r)
 		})
 		m.route("POST", "/"+def.path, write, def.label, "Create", func(c *ctx) error {
@@ -1004,7 +1083,7 @@ func (m *Manager) resourceRoutes() {
 				return ae
 			}
 			c.audit(def.kind+".create", def.kind, r.ID, r.Name, def.label+" created")
-			r.Data = redact(def, r.Data)
+			r.Data = redactFor(c.role(), def, r.Data)
 			return c.json(201, r)
 		})
 		m.route("PUT", "/"+def.path+"/{id}", write, def.label, "Change", func(c *ctx) error {
@@ -1017,7 +1096,7 @@ func (m *Manager) resourceRoutes() {
 				return ae
 			}
 			c.audit(def.kind+".update", def.kind, r.ID, r.Name, def.label+" changed")
-			r.Data = redact(def, r.Data)
+			r.Data = redactFor(c.role(), def, r.Data)
 			return c.ok(r)
 		})
 		m.route("DELETE", "/"+def.path+"/{id}", write, def.label, "Delete", func(c *ctx) error {

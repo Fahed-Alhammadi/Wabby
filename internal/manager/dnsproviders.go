@@ -3,10 +3,13 @@ package manager
 import (
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-acme/lego/v4/challenge"
+	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/go-acme/lego/v4/providers/dns/azuredns"
 	"github.com/go-acme/lego/v4/providers/dns/bunny"
 	"github.com/go-acme/lego/v4/providers/dns/cloudflare"
@@ -448,7 +451,7 @@ func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
-// dnsSolver builds the lego provider for a stored DNS provider, with its secrets opened.
+// dnsSolver builds the lego provider for a stored DNS provider, with its secrets opened. No error of it tells them.
 func (m *Manager) dnsSolver(p *DNSProviderRes) (challenge.Provider, error) {
 	t := dnsTypeByID(p.Type)
 	if t == nil {
@@ -469,5 +472,80 @@ func (m *Manager) dnsSolver(p *DNSProviderRes) (challenge.Provider, error) {
 		}
 		v[fd.Key] = val
 	}
-	return t.solver(v)
+	hide := t.hider(v)
+	provider, err := t.solver(v)
+	if err != nil {
+		return nil, errors.New(hide.Replace(err.Error()))
+	}
+	quiet := quietDNS{provider, hide}
+	if s, ok := provider.(sequentialDNS); ok {
+		return quietSequentialDNS{quiet, s}, nil
+	}
+	return quiet, nil
+}
+
+// hider takes the secrets of a DNS provider out of a text, as they are and as they stand in an address.
+func (t *dnsProviderType) hider(v map[string]string) *strings.Replacer {
+	var pairs []string
+	if u, err := parseHookURL(v["endpoint"]); err == nil { // the address of an own script may hold a secret
+		if name := u.User.Username(); u.User != nil {
+			pairs = append(pairs, u.User.String()+"@", "", name+":***@", "") // the second is how Go shows it
+		}
+		if p := strings.TrimRight(u.JoinPath().EscapedPath(), "/"); p != "" {
+			pairs = append(pairs, u.Host+p, u.Host+"/***")
+		}
+		if u.RawQuery != "" {
+			pairs = append(pairs, "?"+u.RawQuery, "")
+		}
+	}
+	var forms []string
+	for _, fd := range t.Fields {
+		if s := v[fd.Key]; fd.Secret && s != "" {
+			forms = append(forms, s, url.QueryEscape(s), url.PathEscape(s))
+		}
+	}
+	// The longest first, or a short one could leave a part of a long one behind.
+	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	for _, s := range forms {
+		pairs = append(pairs, s, "***")
+	}
+	return strings.NewReplacer(pairs...)
+}
+
+// quietDNS is a DNS provider whose errors tell no secrets. Some services want them in the address, and an
+// error names the address. Errors go to job logs, notifications and lego's own log.
+type quietDNS struct {
+	challenge.Provider
+	hide *strings.Replacer
+}
+
+func (p quietDNS) quiet(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(p.hide.Replace(err.Error()))
+}
+
+func (p quietDNS) Present(domain, token, keyAuth string) error {
+	return p.quiet(p.Provider.Present(domain, token, keyAuth))
+}
+
+func (p quietDNS) CleanUp(domain, token, keyAuth string) error {
+	return p.quiet(p.Provider.CleanUp(domain, token, keyAuth))
+}
+
+// Timeout is what lego takes when a provider does not say it.
+func (p quietDNS) Timeout() (timeout, interval time.Duration) {
+	if t, ok := p.Provider.(challenge.ProviderTimeout); ok {
+		return t.Timeout()
+	}
+	return dns01.DefaultPropagationTimeout, dns01.DefaultPollingInterval
+}
+
+// sequentialDNS is a provider that can prove only one name at a time. lego looks for this method.
+type sequentialDNS interface{ Sequential() time.Duration }
+
+type quietSequentialDNS struct {
+	quietDNS
+	sequentialDNS
 }

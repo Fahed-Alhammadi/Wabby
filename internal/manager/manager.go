@@ -107,6 +107,7 @@ type Manager struct {
 	// engine synchronisation state
 	syncMu        sync.Mutex
 	engineOnline  atomic.Bool
+	collectMu     sync.Mutex // two collections at once would count the same requests twice
 	engineStatus  atomic.Pointer[control.Status]
 	engineStarted time.Time
 	resend        bool // a backup was put back (resendMarker); guarded by syncMu

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"github.com/quic-go/quic-go/http3"
 
 	"github.com/fahed-alhammadi/wabby/internal/config"
+	"github.com/fahed-alhammadi/wabby/internal/control"
 )
 
 func TestHTTP3(t *testing.T) {
@@ -514,6 +516,31 @@ func TestCrowdSecDecisions(t *testing.T) {
 	waitFor(t, "the decision to be lifted", func() bool {
 		resp, _ := te.get("http://s.test/")
 		return resp.StatusCode == 200
+	})
+}
+
+// The key is for the server in the address. A redirect there must not take it to another one.
+func TestCrowdSecKeyDoesNotFollowARedirect(t *testing.T) {
+	te := newTestEngine(t)
+	up := echoUpstream(t)
+	keys := make(chan string, 8)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys <- r.Header.Get("X-Api-Key")
+		io.WriteString(w, "{}")
+	}))
+	defer other.Close()
+	lapi := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer lapi.Close()
+	te.apply(shieldSnapshot(te, up.URL, profile("std", "off"), func(s *config.Snapshot) {
+		s.Global.CrowdSec = &config.CrowdSec{URL: lapi.URL, APIKey: "bouncer-key", IntervalSec: 5}
+	}))
+	waitFor(t, "the message about the redirect", func() bool {
+		if len(keys) > 0 {
+			t.Fatalf("the other server was asked with the key %q", <-keys)
+		}
+		return slices.ContainsFunc(te.events.after(0, 100), func(e control.Event) bool {
+			return e.Type == "crowdsec" && strings.Contains(e.Message, "Enter the address it leads to")
+		})
 	})
 }
 

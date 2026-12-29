@@ -853,7 +853,7 @@ func (m *Manager) configRoutes() {
 }
 
 // importDump replaces the draft by an exported document. Secrets that the export left blank
-// are kept from the objects that already exist under the same id.
+// are kept from the objects that already exist under the same id, as when these are saved.
 func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin bool) (int, *apiError) {
 	m.editMu.Lock()
 	defer m.editMu.Unlock()
@@ -862,12 +862,9 @@ func (m *Manager) importDump(ctx context.Context, in *Dump, actor string, admin 
 		return 0, &apiError{Status: 500, Code: "internal", Message: "The configuration could not be read."}
 	}
 	out := &Dump{Engine: in.Engine, Resources: map[string][]DumpRes{}}
-	if out.Engine.CrowdSec.APIKey != "" {
-		out.Engine.CrowdSec.APIKey = m.seal(out.Engine.CrowdSec.APIKey)
-	} else {
-		out.Engine.CrowdSec.APIKey = cur.Engine.CrowdSec.APIKey
+	if ae := m.mergeCrowdSecKey(&out.Engine, &cur.Engine); ae != nil {
+		return 0, ae
 	}
-	out.Engine.CrowdSec.APIKeySet = false
 	if out.Engine.TrustedProxies == nil {
 		out.Engine.TrustedProxies = []string{}
 	}

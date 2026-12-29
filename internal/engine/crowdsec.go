@@ -78,7 +78,8 @@ func (c *crowdsecClient) run(ctx context.Context, events *eventLog) {
 	if interval < 5*time.Second {
 		interval = 30 * time.Second
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	// The key is for this server: Go would send it along to wherever a redirect leads.
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	startup, failing := true, false
 	for {
 		url := strings.TrimSuffix(c.cfg.URL, "/") + "/v1/decisions/stream"
@@ -97,6 +98,9 @@ func (c *crowdsecClient) run(ctx context.Context, events *eventLog) {
 				return err
 			}
 			defer resp.Body.Close()
+			if resp.StatusCode/100 == 3 {
+				return &statusError{resp.Status + ", a redirect. Enter the address it leads to"}
+			}
 			if resp.StatusCode != http.StatusOK {
 				io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 				return &statusError{resp.Status}

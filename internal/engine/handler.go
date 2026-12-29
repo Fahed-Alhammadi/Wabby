@@ -64,6 +64,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	unusual := r.Method == http.MethodConnect || r.URL.Path == "" || r.RequestURI == "*"
 	host, err := parseHost(r.Host)
 	info.errPage = strangerPage(rt.snap.Global.ErrorPage, host) // until the request is known to belong to a site
+	if r.URL.Path == signin.Path {
+		info.errPage = &config.ErrorPage{} // as in serveSignIn
+	}
 	if c := dropped(r); c != nil {
 		info.Host = host
 		if unusual || !e.windowOpen() || !e.atAddress(rt, r, info) {
@@ -171,7 +174,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		plainError(rec, r, http.StatusNotFound, "")
 		return
 	}
-	info.RouteID, info.toConsole = route.cfg.ID, route.toConsole
+	info.RouteID, info.toConsole = route.cfg.ID, route.toConsole || route.cfg.Action.Type == config.ActionSignIn
 	also, ok := site.others(route, r)
 	if !ok {
 		info.Shield = "auth"

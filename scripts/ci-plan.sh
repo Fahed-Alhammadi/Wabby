@@ -26,6 +26,8 @@ classify() {
       README.md | CONTRIBUTING.md | CODE_OF_CONDUCT.md | SECURITY.md | SUPPORT.md | docs/* | Website/* | screenshots/* | \
         tests/screenshots/*.mjs | tests/screenshots/run.sh | .github/ISSUE_TEMPLATE/* | \
         .github/PULL_REQUEST_TEMPLATE.md | .github/dependabot.yml) ;;
+      # The weekly CodeQL scan is a workflow of its own: no job here uses it.
+      .github/workflows/codeql.yaml) ;;
       # Only tests: they run, and nothing else.
       cmd/*_test.go | internal/*_test.go | tests/screenshots/mkgeo/*) go=true ;;
       tests/web/*) browser=true containers=true ;; # containers: shellcheck of run.sh

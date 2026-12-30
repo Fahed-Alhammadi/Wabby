@@ -1,0 +1,47 @@
+# CodeQL reads Wabby's own code for security mistakes; the audit in ci.yaml only knows the libraries. Once a week and by
+# hand, not with every change. It holds up nothing: what it finds is under Security, Code scanning.
+# GitHub's own "default setup" must stay off: the two cannot run together.
+name: CodeQL
+on:
+  schedule:
+    - cron: "11 4 * * 4" # Thursdays: Dependabot and the audit run on Mondays
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write # hands in the results
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: go, build-mode: manual } # CodeQL has to watch the Go compiler, it has no mode without a build
+          - { language: javascript-typescript, build-mode: none }
+          - { language: actions, build-mode: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: go.mod
+          cache: false # everything is compiled under CodeQL's eyes
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Build the Go programs
+        if: matrix.language == 'go'
+        run: go build ./...
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

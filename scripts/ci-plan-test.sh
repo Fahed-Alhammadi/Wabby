@@ -27,6 +27,7 @@ paths() { # WANT PATH...
 }
 paths "$NOTHING" README.md docs/adr/README.md Website/index.html screenshots/web/01.png .github/dependabot.yml \
   .github/ISSUE_TEMPLATE/config.yml tests/screenshots/shoot.mjs tests/screenshots/run.sh
+paths "$NOTHING" .github/workflows/codeql.yaml
 paths "true false false false false" internal/engine/engine_test.go README.md
 paths "true false false false false" tests/screenshots/mkgeo/main.go
 paths "false false true true false" tests/web/run.mjs

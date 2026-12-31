@@ -10,6 +10,7 @@
 # - Manual run: everything. On main also candidate: the image is built as the one to release.
 # - Pull request, push to main: what changed since the newest commit of main whose run passed, so
 #   a run that failed or was cancelled is made up for by the next one.
+# - Push to main of files that a pull request already passed with: nothing (see passed_in_pull_request).
 # - Push to main of code whose version (Makefile) has no release tag yet: everything, and candidate.
 # Tested by scripts/ci-plan-test.sh.
 set -euo pipefail
@@ -66,6 +67,55 @@ passed_commit() {
   return 1
 }
 
+# harmless: no job needs the paths on stdin. So classify is the one list of the files that are tested.
+harmless() {
+  local go=false browser=false containers=false audit=false # classify sets these, not the plan
+  classify
+  [ "$go$browser$containers$audit" = falsefalsefalsefalse ]
+}
+
+# needed_jobs: the jobs this change needs, by their names in ci.yaml.
+needed_jobs() {
+  if [ "$go" = true ]; then echo "Go tests"; fi
+  if [ "$browser" = true ]; then echo "Browser tests"; fi
+  if [ "$containers" = true ]; then echo "Compose files and container smoke test"; fi
+  if [ "$audit" = true ]; then echo "Dependency audit"; fi
+}
+
+# passed_in_pull_request: every job this push needs already passed in one pull request run with the
+# same files. That is so only when all of this holds; an error or anything unclear is a no.
+# 1. The tested files of the pull request's commit are those of this one. Texts may differ.
+# 2. No commit that main gained beside the pull request touched them: the run tested the pull request
+#    merged into main. Every commit is looked at, so a change that was taken back counts too.
+# 3. Each of those jobs really ran there and passed.
+passed_in_pull_request() {
+  local runs id sha files passed job missing
+  # What main was before this push. After a force push it is no part of the history.
+  [[ "${BEFORE:-}" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null || return 1
+  runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?event=pull_request&status=success&per_page=30" \
+    --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')" || return 1
+  while read -r id sha <&3; do
+    [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+    # After a squash or a deleted branch the commit is not in the clone.
+    git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$sha" 2>/dev/null || continue
+    files="$(git -c core.quotePath=false diff --name-only --no-renames "$sha" HEAD)" || continue
+    harmless <<<"$files" || continue
+    # The states main went through, a merge as what it brought to main.
+    files="$(git -c core.quotePath=false log --first-parent -m --format= --name-only --no-renames "$sha..$BEFORE")" || continue
+    harmless <<<"$files" || continue
+    passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+      --jq '.jobs[] | select(.conclusion == "success") | .name')" || continue
+    missing=false
+    while IFS= read -r job; do
+      grep -qxF -- "$job" <<<"$passed" || missing=true
+    done < <(needed_jobs)
+    [ "$missing" = false ] || continue
+    echo "Run $id passed with the same files, in the pull request of $sha."
+    return 0
+  done 3<<<"$runs"
+  return 1
+}
+
 plan() {
   local base files
   if [ "$GITHUB_EVENT_NAME" != push ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
@@ -90,9 +140,14 @@ if [ "${1:-}" = --classify ]; then
   exit 0
 fi
 plan
-if [ "$GITHUB_EVENT_NAME" = push ] && [ "$containers" = true ] && unreleased; then
-  echo "This version is not released yet: everything, and the image is the candidate."
-  everything
-  candidate=true
+if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$(needed_jobs)" ]; then
+  if [ "$containers" = true ] && unreleased; then
+    echo "This version is not released yet: everything, and the image is the candidate."
+    everything
+    candidate=true
+  elif passed_in_pull_request; then
+    echo "Nothing is tested again."
+    go=false browser=false containers=false audit=false
+  fi
 fi
 print | tee -a "$GITHUB_OUTPUT"

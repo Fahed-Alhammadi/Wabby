@@ -2,7 +2,7 @@
 # (codeql.yaml) have their own; none waits for another.
 # - Every push to main / pull request: Go format, vet and tests, browser tests, the compose file, shell scripts, the
 #   Dockerfile, the image with its tests, and a dependency audit. The job "plan" starts only those that the change can
-#   break (scripts/ci-plan.sh).
+#   break (scripts/ci-plan.sh), and after a merge none that passed in the pull request with the same files.
 # - A push to main whose version has no release tag yet, or a start by hand on main: everything runs, and the image is
 #   the release candidate. It is built once, pushed without a tag, tested, and its digest is kept. Nobody gets it with
 #   `docker compose pull`. This is the time to try it.
@@ -51,7 +51,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # which commit passed last
+      actions: read # which commit passed last, and in which pull request
     outputs:
       go: ${{ steps.plan.outputs.go }}
       browser: ${{ steps.plan.outputs.browser }}
@@ -68,6 +68,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }} # what main was before this push
         run: scripts/ci-plan.sh
 
   go:

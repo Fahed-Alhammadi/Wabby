@@ -36,9 +36,8 @@ servers you own.
 ## What happens next
 
 - You get an answer within a few days, saying whether the report is confirmed.
-- Confirmed issues are fixed in a new release, usually together with a GitHub security advisory. Fixes are listed in
-  [CHANGELOG.md](CHANGELOG.md), with a **Before you update** note when administrators must act.
-- With your permission, you're credited in the advisory.
+- Confirmed issues are fixed in a new release. Fixes are listed in [CHANGELOG.md](CHANGELOG.md), with a **Before you update** note when administrators must act.
+- With your permission, you're credited in the changelog.
 - Please keep the details private until a fixed release is out.
 
 ## Scope

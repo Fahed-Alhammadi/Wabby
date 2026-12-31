@@ -1,13 +1,37 @@
-# Every push to main / pull request: Go format, vet and tests, the web build, browser tests, the compose file, shell
-# scripts, the Dockerfile, a container smoke test, and a dependency audit. The job "plan" starts only those that the
-# change can break (scripts/ci-plan.sh); started by hand, everything runs. The audit also runs weekly for new
-# advisories and opens an issue when it finds one.
+# The one workflow of the server, from a push to the published image. The website (pages.yaml) and the CodeQL scan
+# (codeql.yaml) have their own; none waits for another.
+# - Every push to main / pull request: Go format, vet and tests, browser tests, the compose file, shell scripts, the
+#   Dockerfile, the image with its tests, and a dependency audit. The job "plan" starts only those that the change can
+#   break (scripts/ci-plan.sh).
+# - A push to main whose version has no release tag yet, or a start by hand on main: everything runs, and the image is
+#   the release candidate. It is built once, pushed without a tag, tested, and its digest is kept. Nobody gets it with
+#   `docker compose pull`. This is the time to try it.
+# - The release tag on the same commit gives that digest its version. Nothing is built or tested again.
+# - Weekly: only the audit, for new advisories. It opens an issue when it finds one.
 name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
+    # Texts, pictures and the other workflows start nothing here (a tag always does). ci-plan-test.sh checks that
+    # ci-plan.sh agrees with this list.
+    paths-ignore: &others
+      - README.md
+      - CONTRIBUTING.md
+      - CODE_OF_CONDUCT.md
+      - SECURITY.md
+      - SUPPORT.md
+      - docs/**
+      - Website/**
+      - screenshots/**
+      - .github/ISSUE_TEMPLATE/**
+      - .github/PULL_REQUEST_TEMPLATE.md
+      - .github/dependabot.yml
+      - .github/workflows/codeql.yaml
+      - .github/workflows/pages.yaml
   pull_request:
     branches: [main]
+    paths-ignore: *others
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
@@ -15,12 +39,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces the run of an older one. The weekly audit replaces nothing, and a second release tag waits
+  # instead of racing for the :latest tag.
+  group: ci-${{ github.ref_type == 'tag' && 'release' || github.event_name == 'schedule' && 'weekly' || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 jobs:
   plan:
     name: What to test
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -28,15 +54,15 @@ jobs:
       actions: read # which commit passed last
     outputs:
       go: ${{ steps.plan.outputs.go }}
-      web: ${{ steps.plan.outputs.web }}
       browser: ${{ steps.plan.outputs.browser }}
       containers: ${{ steps.plan.outputs.containers }}
       audit: ${{ steps.plan.outputs.audit }}
+      candidate: ${{ steps.plan.outputs.candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # to compare with the commit that passed last
+          fetch-depth: 0 # to compare with the commit that passed last, and for the release tags
       - run: shellcheck scripts/ci-plan.sh scripts/ci-plan-test.sh
       - run: scripts/ci-plan-test.sh
       - id: plan
@@ -63,29 +89,6 @@ jobs:
       # The tests of the console alone come close to Go's own limit of 10 minutes on a slow runner.
       - run: go test -race -timeout 25m ./...
 
-  web:
-    name: Web interface
-    needs: plan
-    if: needs.plan.outputs.web == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm build # type check, then the production build
-        working-directory: web
-
   browser:
     name: Browser tests
     needs: plan
@@ -107,7 +110,7 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - name: Build the web interface and the programs
+      - name: Build the web interface (with its type check) and the programs
         run: make
       # Uses the Google Chrome that the runner already has; no browser is downloaded.
       - name: Click through the console in a real browser
@@ -135,18 +138,23 @@ jobs:
         run: shellcheck docker/entrypoint.sh tests/smoke.sh tests/update.sh tests/restore.sh tests/web/run.sh scripts/run-local.sh
       - name: Dockerfile check
         run: docker build --check -f docker/Dockerfile .
+      # A release candidate is built and tested by the jobs below instead, never both.
       - name: Build the image
+        if: needs.plan.outputs.candidate != 'true'
         run: docker build -f docker/Dockerfile -t wabby:local .
       - name: Smoke test with the hardened compose file
+        if: needs.plan.outputs.candidate != 'true'
         run: tests/smoke.sh wabby:local
       - name: Update from the released version, with its data
+        if: needs.plan.outputs.candidate != 'true'
         run: tests/update.sh wabby:local
       - name: Restore a backup of 1.5.3 on a new installation
+        if: needs.plan.outputs.candidate != 'true'
         run: tests/restore.sh wabby:local
 
   audit:
     name: Dependency audit
-    needs: plan # not in the weekly run, which has no plan
+    needs: plan # not in the weekly run, which has no plan; a release tag has none either and skips this
     if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.plan.outputs.audit == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15 # a stuck step ends here instead of holding a runner for six hours
@@ -184,3 +192,169 @@ jobs:
           if [ "$open" != "0" ]; then echo "An audit issue is already open"; exit 0; fi
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
             --body "The weekly audit of Wabby's Go and web dependencies found a vulnerability: $RUN_URL"
+
+  # ---- the release: the candidate, then its tag ----
+
+  build:
+    name: Build the candidate
+    # Only after every other job really ran and passed: a skipped one skips this too.
+    needs: [plan, go, browser, containers, audit]
+    if: needs.plan.outputs.candidate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # a stuck step ends here instead of holding a runner for six hours
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: version
+        run: |
+          # The two places in the code must agree, or the image would call itself something else in
+          # places (a forgotten version bump).
+          version="$(sed -n 's/^VERSION ?= //p' Makefile)"
+          go_v="$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/version/version.go)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $version"; exit 1; }
+          [ "$version" = "$go_v" ] || { echo "::error::Makefile says $version, version.go $go_v"; exit 1; }
+          {
+            echo "version=$version"
+            echo "build=${GITHUB_SHA::7}"
+            echo "geoip=$(date -u +%Y-%m)" # the month picks the release of the built-in country database
+          } >> "$GITHUB_OUTPUT"
+      - name: Build and push without a tag
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            BUILD=${{ steps.version.outputs.build }}
+            GEOIP_MONTH=${{ steps.version.outputs.geoip }}
+          outputs: type=image,name=ghcr.io/fahed-alhammadi/wabby,push-by-digest=true,name-canonical=true,push=true
+          # From nothing: what is published never depends on an older build, and the system packages are of today.
+          no-cache: true
+          pull: true
+          provenance: mode=max
+          sbom: true
+
+  check:
+    name: Check the candidate (${{ matrix.runner }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm] # both kinds of processor the image is for
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/fahed-alhammadi/wabby@${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A new installation
+        run: tests/smoke.sh "$IMAGE"
+      - name: An update from the released version, with its data
+        run: tests/update.sh "$IMAGE"
+      - name: A backup of 1.5.3 restored on a new installation
+        run: tests/restore.sh "$IMAGE"
+
+  candidate:
+    name: Keep the checked digest
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/fahed-alhammadi/wabby
+          subject-digest: ${{ needs.build.outputs.digest }}
+      - env:
+          VERSION: ${{ needs.build.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          echo "$VERSION $DIGEST" > candidate.txt
+          echo "Candidate $VERSION: \`ghcr.io/fahed-alhammadi/wabby@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate
+          path: candidate.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish the checked image
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the run that checked the candidate
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # every release tag, to tell whether this one is the newest
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Find the candidate of this commit
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: |
+          # A run of this commit on main that passed as a whole and kept a candidate, the newest first.
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yaml/runs?head_sha=$GITHUB_SHA&branch=main&status=success" \
+            --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | .id')"
+          for run in $runs; do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate; then break; fi
+          done
+          [ -s candidate.txt ] || { echo "::error::No checked candidate for this commit. Start CI by hand on main first."; exit 1; }
+          read -r version digest < candidate.txt
+          [ "v$version" = "$REF" ] || { echo "::error::Tag $REF, but the candidate is $version"; exit 1; }
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest"; exit 1; }
+          gh attestation verify "oci://ghcr.io/fahed-alhammadi/wabby@$digest" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yaml" --source-digest "$GITHUB_SHA" --source-ref refs/heads/main
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # 1.2.3 always gets its own tag. 1.2, 1 and latest move to it only when it is the newest
+      # release among them, so a fix for an older version never takes latest away from a newer one.
+      - name: Give the tested digest its release tags
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+          IMAGE: ghcr.io/fahed-alhammadi/wabby
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release version: $VERSION"; exit 1; }
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid digest"; exit 1; }
+          newest() { git tag -l "$1" | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1; }
+          tags=(--tag "$IMAGE:$VERSION")
+          [ "$(newest "v${VERSION%.*}.*")" = "$VERSION" ] && tags+=(--tag "$IMAGE:${VERSION%.*}")
+          [ "$(newest "v${VERSION%%.*}.*")" = "$VERSION" ] && tags+=(--tag "$IMAGE:${VERSION%%.*}")
+          [ "$(newest 'v*')" = "$VERSION" ] && tags+=(--tag "$IMAGE:latest")
+          echo "Tags: ${tags[*]}"
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
+          # What users get is what was checked.
+          [ "$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')" = "$DIGEST" ] || { echo "::error::The published image is another one"; exit 1; }

@@ -5,15 +5,17 @@
 #   scripts/ci-plan.sh             in CI: reads the GITHUB_* variables, writes to GITHUB_OUTPUT
 #   scripts/ci-plan.sh --classify  reads changed paths from stdin, prints what they need
 #
-# Result: go, web, browser, containers and audit, each true or false.
-# - Manual run: everything. container.yaml releases only a commit with a run that skipped nothing.
+# Result: go, browser, containers, audit and candidate, each true or false. The web interface has no
+# job of its own: the browser tests build it, with its type check.
+# - Manual run: everything. On main also candidate: the image is built as the one to release.
 # - Pull request, push to main: what changed since the newest commit of main whose run passed, so
 #   a run that failed or was cancelled is made up for by the next one.
+# - Push to main of code whose version (Makefile) has no release tag yet: everything, and candidate.
 # Tested by scripts/ci-plan-test.sh.
 set -euo pipefail
 
-go=false web=false browser=false containers=false audit=false
-everything() { go=true web=true browser=true containers=true audit=true; }
+go=false browser=false containers=false audit=false candidate=false
+everything() { go=true browser=true containers=true audit=true; }
 
 # classify: adds up what the paths on stdin need. The order matters: first match wins.
 classify() {
@@ -26,16 +28,16 @@ classify() {
       README.md | CONTRIBUTING.md | CODE_OF_CONDUCT.md | SECURITY.md | SUPPORT.md | docs/* | Website/* | screenshots/* | \
         tests/screenshots/*.mjs | tests/screenshots/run.sh | .github/ISSUE_TEMPLATE/* | \
         .github/PULL_REQUEST_TEMPLATE.md | .github/dependabot.yml) ;;
-      # The weekly CodeQL scan is a workflow of its own: no job here uses it.
-      .github/workflows/codeql.yaml) ;;
+      # The CodeQL scan and the website are workflows of their own: no job here uses them.
+      .github/workflows/codeql.yaml | .github/workflows/pages.yaml) ;;
       # Only tests: they run, and nothing else.
       cmd/*_test.go | internal/*_test.go | tests/screenshots/mkgeo/*) go=true ;;
       tests/web/*) browser=true containers=true ;; # containers: shellcheck of run.sh
       tests/smoke.sh | tests/update.sh | tests/restore.sh | tests/compose-1.5.yaml) containers=true ;;
       # A new package or version: also the audit.
       go.mod | go.sum) go=true browser=true containers=true audit=true ;;
-      web/package.json | web/pnpm-lock.yaml) web=true browser=true containers=true audit=true ;;
-      web/*) web=true browser=true containers=true ;;
+      web/package.json | web/pnpm-lock.yaml) browser=true containers=true audit=true ;;
+      web/*) browser=true containers=true ;;
       cmd/*.go | internal/*.go) go=true browser=true containers=true audit=true ;;
       # Dockerfile, compose file, workflows, this script and every path nobody thought of.
       *) everything ;;
@@ -43,7 +45,11 @@ classify() {
   done
 }
 
-print() { printf 'go=%s\nweb=%s\nbrowser=%s\ncontainers=%s\naudit=%s\n' "$go" "$web" "$browser" "$containers" "$audit"; }
+print() { printf 'go=%s\nbrowser=%s\ncontainers=%s\naudit=%s\ncandidate=%s\n' "$go" "$browser" "$containers" "$audit" "$candidate"; }
+
+# unreleased: the version in the Makefile has no release tag. Unreadable counts as unreleased; the
+# job that builds the candidate then says what is wrong.
+unreleased() { ! git rev-parse -q --verify "refs/tags/v$(sed -n 's/^VERSION ?= //p' Makefile)" >/dev/null; }
 
 # passed_commit: the newest commit in this history whose run on main passed. The weekly run does
 # not count: it only checks the dependencies.
@@ -65,6 +71,7 @@ plan() {
   if [ "$GITHUB_EVENT_NAME" != push ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
     echo "Started by hand: everything."
     everything
+    if [ "$GITHUB_REF" = refs/heads/main ]; then candidate=true; fi
     return
   fi
   if ! base="$(passed_commit)" || ! files="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"; then
@@ -83,4 +90,9 @@ if [ "${1:-}" = --classify ]; then
   exit 0
 fi
 plan
+if [ "$GITHUB_EVENT_NAME" = push ] && [ "$containers" = true ] && unreleased; then
+  echo "This version is not released yet: everything, and the image is the candidate."
+  everything
+  candidate=true
+fi
 print | tee -a "$GITHUB_OUTPUT"

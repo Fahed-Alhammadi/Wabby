@@ -10,7 +10,6 @@
 <p align="center">
   <a href="https://github.com/Fahed-Alhammadi/Wabby/releases/latest"><img src="https://img.shields.io/github/v/release/Fahed-Alhammadi/Wabby?label=release&color=2563EB" alt="Latest release"></a>
   <a href="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/ci.yaml"><img src="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/ci.yaml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/container.yaml"><img src="https://github.com/Fahed-Alhammadi/Wabby/actions/workflows/container.yaml/badge.svg" alt="Container build status"></a>
   <a href="https://github.com/Fahed-Alhammadi/Wabby/pkgs/container/wabby"><img src="https://img.shields.io/badge/image-amd64%20%7C%20arm64-7C3AED?logo=docker&logoColor=white" alt="Container image for amd64 and arm64"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0D9F6E" alt="MIT License"></a>
 </p>

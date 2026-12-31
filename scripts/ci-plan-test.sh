@@ -76,7 +76,7 @@ commit() { # FILE
 }
 run() { # NAME WANT EVENT, with the FAKE_ answers, REF and BEFORE
   : >"$WORK/out"
-  if PATH="$WORK/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_REF="${REF:-refs/heads/main}" GITHUB_EVENT_NAME="$3" GITHUB_OUTPUT="$WORK/out" \
+  if PATH="$WORK/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 GITHUB_REF="${REF:-refs/heads/main}" GITHUB_EVENT_NAME="$3" GITHUB_OUTPUT="$WORK/out" \
     bash "$PLAN" >"$WORK/log" 2>&1; then
     expect "$1" "$2" "$(values <"$WORK/out")"
   else
@@ -170,6 +170,7 @@ run "a run by hand too" "$CANDIDATE" workflow_dispatch
 FAKE_PULLS="6 $OTHER"$'\n'"7 $PULL" && run "a commit that is not found does not hide the right one" "$NOTHING" push
 FAKE_PULLS="6 $OTHER" && run "commit not found" "$GO" push
 FAKE_PULLS="" && run "no pull request passed" "$GO" push
+FAKE_PULLS="10 $PULL" && run "the pull request passed after this push" "$GO" push
 FAKE_PULLS=error && run "no answer about pull requests" "$GO" push
 FAKE_PULLS="7 $PULL"
 FAKE_JOBS=error && run "no answer about the jobs" "$GO" push

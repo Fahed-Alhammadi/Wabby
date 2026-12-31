@@ -86,7 +86,7 @@ needed_jobs() {
 # same files. That is so only when all of this holds; an error or anything unclear is a no.
 # 1. The tested files of the pull request's commit are those of this one. Texts may differ.
 # 2. No commit that main gained beside the pull request touched them: the run tested the pull request
-#    merged into main. Every commit is looked at, so a change that was taken back counts too.
+#    merged into main, as it was then: only runs from before this one count. Every commit is looked at, so a change that was taken back counts too.
 # 3. Each of those jobs really ran there and passed.
 passed_in_pull_request() {
   local runs id sha files passed job missing
@@ -96,6 +96,8 @@ passed_in_pull_request() {
     --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')" || return 1
   while read -r id sha <&3; do
     [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+    # A later one was tested with a newer main. That matters when this run is started again.
+    [ "$id" -lt "$GITHUB_RUN_ID" ] || continue
     # After a squash or a deleted branch the commit is not in the clone.
     git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$sha" 2>/dev/null || continue
     files="$(git -c core.quotePath=false diff --name-only --no-renames "$sha" HEAD)" || continue

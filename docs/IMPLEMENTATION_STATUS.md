@@ -202,4 +202,6 @@ First run on 13 December 2026, after the repository was created:
 
 Since 31 December 2026 `ci.yaml` is the one workflow from a push to the published image, and `container.yaml` is gone. Run on GitHub that day: a push without a new version (all tests, the image tested once), and a start by hand (all tests, then the candidate for both processors, its tests, and its digest kept). The search of the release tag for that digest was run by hand, with a commit that has a candidate and one that has none. The job that gives the digest its version has not run in the new file yet: the next release is its first run.
 
+Since 1 January 2027 a merged pull request is not tested a second time on `main` when its run passed with the same tested files. Run on GitHub that day with the pull request that brought it: all jobs ran there, and after the merge none ran again. That texts or the website may change on `main` in between, and that a change of code in between is tested, is covered by `scripts/ci-plan-test.sh` and was not run on GitHub.
+
 A later CI run found a data race: a request finishing during shutdown could log after the access logger was closed. Fixed, with `TestAccessLoggerLogAfterClose`.

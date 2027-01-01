@@ -58,8 +58,8 @@ You need Docker with the Compose plugin.
 
 ```bash
 mkdir wabby && cd wabby
-curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.7.1/docker-compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.7.1/.env.example
+curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.8.0/docker-compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.8.0/.env.example
 ```
 
 Open `.env` and choose your own administrator password, 12 characters or more. Wabby does not start with the example
@@ -154,7 +154,7 @@ docker compose pull && docker compose up -d
 ```
 
 A section marked **Before you update** needs something from you. Your websites are away for a few seconds while the
-container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.7.1`.
+container restarts. To stay on one version, write it in the compose file: `ghcr.io/fahed-alhammadi/wabby:1.8.0`.
 
 ## Backup and restore
 
@@ -193,7 +193,7 @@ newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new
 
 </details>
 
-The pictures come from Wabby 1.7 with sample websites. More are in [`screenshots/web`](screenshots/web).
+The pictures come from Wabby 1.8 with sample websites. More are in [`screenshots/web`](screenshots/web).
 
 ## Development
 

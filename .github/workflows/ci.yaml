@@ -3,8 +3,8 @@
 # - Every push to main / pull request: Go format, vet and tests, browser tests, the compose file, shell scripts, the
 #   Dockerfile, the image with its tests, and a dependency audit. The job "plan" starts only those that the change can
 #   break (scripts/ci-plan.sh), and after a merge none that passed in the pull request with the same files.
-# - A push to main whose version has no release tag yet, or a start by hand on main: everything runs, and the image is
-#   the release candidate. It is built once, pushed without a tag, tested, and its digest is kept. Nobody gets it with
+# - A push to main whose version has no release tag yet, or a start by hand on main: everything runs (after a merge only
+#   what did not pass in the pull request with the same files), and the image is the release candidate. It is built once, pushed without a tag, tested, and its digest is kept. Nobody gets it with
 #   `docker compose pull`. This is the time to try it.
 # - The release tag on the same commit gives that digest its version. Nothing is built or tested again.
 # - The last job, "CI passed", is the one check that main asks for before a pull request is merged. So every pull request
@@ -199,9 +199,9 @@ jobs:
 
   build:
     name: Build the candidate
-    # Only after every other job really ran and passed: a skipped one skips this too.
+    # Only after every other job really ran and passed, here or ("proven") in the pull request with the same files.
     needs: [plan, go, browser, containers, audit]
-    if: needs.plan.outputs.candidate == 'true'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.candidate == 'proven' || (needs.plan.outputs.candidate == 'true' && needs.go.result == 'success' && needs.browser.result == 'success' && needs.containers.result == 'success' && needs.audit.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60 # a stuck step ends here instead of holding a runner for six hours
     permissions:
@@ -254,6 +254,8 @@ jobs:
   check:
     name: Check the candidate (${{ matrix.runner }})
     needs: build
+    # Said here and below, because a skipped test would skip these jobs too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -276,6 +278,7 @@ jobs:
   candidate:
     name: Keep the checked digest
     needs: [build, check]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

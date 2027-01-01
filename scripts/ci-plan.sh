@@ -6,13 +6,15 @@
 #   scripts/ci-plan.sh --classify  reads changed paths from stdin, prints what they need
 #
 # Result: go, browser, containers, audit and candidate, each true or false. The web interface has no
-# job of its own: the browser tests build it, with its type check.
+# job of its own: the browser tests build it, with its type check. candidate can also be "proven": the
+# image is built, and every test it needs has passed already.
 # - Manual run: everything. On main also candidate: the image is built as the one to release.
 # - Pull request, push to main: what changed since the newest commit of main whose run passed, so
 #   a run that failed or was cancelled is made up for by the next one.
 # - Pull request of only texts, the website or pictures: nothing, whatever main is waiting for.
 # - Push to main of files that a pull request already passed with: nothing (see passed_in_pull_request).
-# - Push to main of code whose version (Makefile) has no release tag yet: everything, and candidate.
+# - Push to main of code whose version (Makefile) has no release tag yet: everything, and candidate. When
+#   a pull request already passed every job with the same files, only the candidate ("proven").
 # Tested by scripts/ci-plan-test.sh.
 set -euo pipefail
 
@@ -152,9 +154,14 @@ fi
 plan
 if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$(needed_jobs)" ]; then
   if [ "$containers" = true ] && unreleased; then
-    echo "This version is not released yet: everything, and the image is the candidate."
-    everything
+    everything # a release needs the proof of every job, also of those this change cannot break
     candidate=true
+    if passed_in_pull_request; then
+      echo "This version is not released yet: the image is the candidate. Nothing else is tested again."
+      go=false browser=false containers=false audit=false candidate=proven
+    else
+      echo "This version is not released yet: everything, and the image is the candidate."
+    fi
   elif passed_in_pull_request; then
     echo "Nothing is tested again."
     go=false browser=false containers=false audit=false

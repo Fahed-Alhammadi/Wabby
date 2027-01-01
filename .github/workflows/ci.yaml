@@ -7,6 +7,8 @@
 #   the release candidate. It is built once, pushed without a tag, tested, and its digest is kept. Nobody gets it with
 #   `docker compose pull`. This is the time to try it.
 # - The release tag on the same commit gives that digest its version. Nothing is built or tested again.
+# - The last job, "CI passed", is the one check that main asks for before a pull request is merged. So every pull request
+#   starts this workflow; one of only texts has nothing to test and is done in a minute.
 # - Weekly: only the audit, for new advisories. It opens an issue when it finds one.
 name: CI
 on:
@@ -14,8 +16,8 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
     # Texts, pictures and the other workflows start nothing here (a tag always does). ci-plan-test.sh checks that
-    # ci-plan.sh agrees with this list.
-    paths-ignore: &others
+    # ci-plan.sh agrees with this list. Not for a pull request: it always needs the answer of "CI passed".
+    paths-ignore:
       - README.md
       - CONTRIBUTING.md
       - CODE_OF_CONDUCT.md
@@ -31,7 +33,6 @@ on:
       - .github/workflows/pages.yaml
   pull_request:
     branches: [main]
-    paths-ignore: *others
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
@@ -359,3 +360,22 @@ jobs:
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
           # What users get is what was checked.
           [ "$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')" = "$DIGEST" ] || { echo "::error::The published image is another one"; exit 1; }
+
+  # ---- the one check that main asks for ----
+
+  passed:
+    name: CI passed
+    needs: [plan, go, browser, containers, audit, build, check, candidate, publish]
+    if: always() # also after a failed or cancelled job: that must be a no, not a check that never answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed, or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) echo "::error::A job ended with: $result"; exit 1 ;; esac
+          done

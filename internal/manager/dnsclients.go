@@ -540,10 +540,15 @@ func unifiAddress(s string) (string, error) {
 type unifiCert struct {
 	Fingerprint string `json:"fingerprint"`
 	// Trusted: a certificate authority that everybody trusts vouches for it, so there is nothing to compare.
-	Trusted bool   `json:"trusted"`
+	Trusted bool `json:"trusted"`
+	// Name is one at which the certificate would be trusted, when it is not at this address.
+	Name    string `json:"name,omitempty"`
 	Subject string `json:"subject"`
 	EndsAt  string `json:"endsAt"`
 }
+
+// testRoots takes the place of the certificate authorities of this machine in tests.
+var testRoots *x509.CertPool
 
 // lookAtUnifi reads the certificate of an address. It sends no key.
 func lookAtUnifi(ctx context.Context, address string) (*unifiCert, error) {
@@ -564,9 +569,18 @@ func lookAtUnifi(ctx context.Context, address string) (*unifiCert, error) {
 	for _, c := range certs[1:] {
 		pool.AddCert(c)
 	}
-	_, err = certs[0].Verify(x509.VerifyOptions{DNSName: u.Hostname(), Intermediates: pool})
-	return &unifiCert{Fingerprint: fingerprintOf(certs[0]), Trusted: err == nil, Subject: truncate(cmp.Or(certs[0].Subject.CommonName, strings.Join(certs[0].DNSNames, ", ")), 200),
-		EndsAt: certs[0].NotAfter.UTC().Format(time.RFC3339)}, nil
+	trusted := func(name string) bool {
+		_, err := certs[0].Verify(x509.VerifyOptions{DNSName: name, Intermediates: pool, Roots: testRoots})
+		return err == nil
+	}
+	out := &unifiCert{Fingerprint: fingerprintOf(certs[0]), Trusted: trusted(u.Hostname()), Subject: truncate(cmp.Or(certs[0].Subject.CommonName, strings.Join(certs[0].DNSNames, ", ")), 200),
+		EndsAt: certs[0].NotAfter.UTC().Format(time.RFC3339)}
+	for _, n := range certs[0].DNSNames {
+		if !out.Trusted && out.Name == "" && !strings.HasPrefix(n, "*") && trusted(n) {
+			out.Name = n
+		}
+	}
+	return out, nil
 }
 
 type unifiClient struct {
@@ -577,7 +591,7 @@ type unifiClient struct {
 // newUnifi makes a client that talks only to the server with this certificate. Without a fingerprint the
 // certificate is checked as usual.
 func newUnifi(address, fingerprint, key, site string) *unifiClient {
-	conf := &tls.Config{MinVersion: tls.VersionTLS12}
+	conf := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRoots}
 	if fingerprint != "" {
 		conf.InsecureSkipVerify = true // VerifyConnection takes its place, and runs on resumed connections as well
 		conf.VerifyConnection = func(st tls.ConnectionState) error {

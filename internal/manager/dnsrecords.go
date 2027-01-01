@@ -907,7 +907,7 @@ func (c *ctx) connectCloudflare() error {
 	if err := m.saveSetting(rctx, m.db, dnsSettingsKey, s); err != nil {
 		return err
 	}
-	c.audit("dns.connect", "dns", "cloudflare", "Cloudflare", fmt.Sprintf("%d domains", len(zones)))
+	c.audit("dns.connect", "dns", "cloudflare", "Cloudflare", fmt.Sprintf("Domains: %d", len(zones)))
 	m.dnsChanged()
 	return c.ok(map[string]any{"records": len(records), "zones": zones})
 }

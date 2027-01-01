@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -431,6 +432,32 @@ func TestUnifiConnection(t *testing.T) {
 	r.call("DELETE", "/dns/unifi", nil, nil)
 	if s := r.m.dnsSettings(t.Context()); s.Unifi.Key != "" || s.hasUnifi() {
 		t.Error("the key is still stored")
+	}
+}
+
+// A certificate that everybody trusts needs no comparing, and stays good when it is renewed. Somebody who enters
+// another address of the same console hears of the name.
+func TestUnifiWithAPublicCertificate(t *testing.T) {
+	r := newRig(t)
+	r.login()
+	f := newFakeUnifi(t)
+	testRoots = x509.NewCertPool()
+	testRoots.AddCert(f.Certificate())
+	defer func() { testRoots = nil }()
+	look := func(address string) unifiCert {
+		var seen struct{ Certificate unifiCert }
+		r.call("POST", "/dns/unifi/look", map[string]any{"address": address}, &seen)
+		return seen.Certificate
+	}
+	if c := look(f.URL); !c.Trusted || c.Name != "" {
+		t.Errorf("at its own address: %+v", c)
+	}
+	if c := look(strings.Replace(f.URL, "127.0.0.1", "localhost", 1)); c.Trusted || c.Name != "example.com" {
+		t.Errorf("at another address: %+v", c)
+	}
+	r.call("PUT", "/dns/unifi", map[string]any{"address": f.URL, "apiKey": unifiKey}, nil)
+	if o := r.overview(); o.Home.Error != "" || o.Home.Pinned != "" {
+		t.Errorf("connected: %+v", o.Home)
 	}
 }
 

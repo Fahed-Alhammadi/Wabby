@@ -14,6 +14,7 @@ You need UniFi Network 10.1 or newer on a UniFi console (a Dream Machine, a Clou
 
 1. In UniFi, open **Settings → Integrations** and create an API key. You see it only once.
 2. In Wabby, open **DNS records → Connect UniFi**, and enter the address, such as `https://192.168.1.1`, and the key.
+   If your UniFi has a name with a certificate of its own (for example from Let's Encrypt), enter that name. Then step 3 falls away.
 3. Wabby shows the certificate of UniFi. Compare the fingerprint with the one your browser shows at the same address, and choose
    **Trust and connect**. Nothing was sent to UniFi until now.
 

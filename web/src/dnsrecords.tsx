@@ -50,17 +50,31 @@ export function wildcardFor(name: string, place: DNSPlace, records: DNSRecord[])
   return records.find((r) => r.place === place && r.enabled && canProxy(r.type) && r.name.startsWith('*.') && name !== r.name && name.endsWith(r.name.slice(1)))
 }
 
-/** Where most websites of Wabby point to. New records start with that. */
-export function usualTarget(d: DNSOverview, place: DNSPlace, type: string, notFor = ''): string {
+/** Where most websites of Wabby point to, with records of these types. New records start with that. */
+export function usualTarget(d: DNSOverview, place: DNSPlace, types: string[], notFor = ''): string {
   const own = new Set(d.names.map((n) => n.name))
   const count = new Map<string, number>()
   for (const r of d.records) {
-    if (r.place === place && r.type === type && own.has(r.name) && r.value !== notFor) count.set(r.value, (count.get(r.value) ?? 0) + 1)
+    if (r.place === place && types.includes(r.type) && own.has(r.name) && r.value !== notFor) count.set(r.value, (count.get(r.value) ?? 0) + 1)
   }
   const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
   // Somebody who opened the console at the IP address of the server is looking at that address.
-  if (!best && place === 'home' && type === 'A' && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) && !location.hostname.startsWith('127.')) return location.hostname
+  if (!best && place === 'home' && types.includes('A') && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) && !location.hostname.startsWith('127.')) return location.hostname
   return best
+}
+
+const targetType = (v: string) => (/^\d+\.\d+\.\d+\.\d+$/.test(v) ? 'A' : v.includes(':') ? 'AAAA' : 'CNAME')
+
+/** What a new name would point to: what the others do, an address or a name. */
+function suggested(d: DNSOverview, place: DNSPlace, names: string[]): string {
+  const best = usualTarget(d, place, ['A', 'CNAME'], names[0])
+  // A name cannot point to itself, and UniFi takes no CNAME for all names (*).
+  return names.includes(best) || (place === 'home' && names.some((n) => n.startsWith('*.'))) ? usualTarget(d, place, ['A']) : best
+}
+
+/** Whether a record at home leads to an address, itself or through the name it points to. */
+export function leadsTo(d: DNSOverview, r: DNSRecord, address: string): boolean {
+  return !!address && r.place === 'home' && canProxy(r.type) && (r.value === address || (r.type === 'CNAME' && d.records.some((x) => x.place === 'home' && x.type === 'A' && x.name === r.value && x.value === address)))
 }
 
 const blank = (place: DNSPlace): DNSRecord => ({ place, id: '', type: 'A', name: '', value: '', ttl: place === 'home' ? 300 : 0, priority: 10, weight: 0, port: 443, proxied: false, comment: '', enabled: true })
@@ -114,10 +128,13 @@ function RecordForm({ start, data, onClose }: { start: RecordStart; data: DNSOve
   const open = bothPlaces.filter((p) => data[p].connected)
   const first = start.place ?? (open.length === 2 ? 'both' : open[0] ?? 'home')
   const [place, setPlace] = useState<DNSPlace | 'both'>(was?.place ?? first)
-  const [r, setR] = useState<DNSRecord>(() => was ? { comment: '', ...(start.next ?? was) } : {
-    ...blank(first === 'internet' ? 'internet' : 'home'), name: start.name ?? '', value: start.name ? usualTarget(data, first === 'internet' ? 'internet' : 'home', 'A') : '',
+  const [r, setR] = useState<DNSRecord>(() => {
+    if (was) return { comment: '', ...(start.next ?? was) }
+    const at = first === 'internet' ? 'internet' : 'home'
+    const value = start.name ? (first === 'both' ? usualTarget(data, at, ['A']) : suggested(data, at, [start.name])) : ''
+    return { ...blank(at), name: start.name ?? '', value, type: value ? targetType(value) : 'A' }
   })
-  const [value2, setValue2] = useState(() => (start.name && first === 'both' ? usualTarget(data, 'internet', 'A') : ''))
+  const [value2, setValue2] = useState(() => (start.name && first === 'both' ? usualTarget(data, 'internet', ['A']) : ''))
   const [half, setHalf] = useState(false) // added at home, and Cloudflare refused
   const [asking, setAsking] = useState(false)
   const set = (p: Partial<DNSRecord>) => setR((x) => ({ ...x, ...p }))
@@ -156,7 +173,7 @@ function RecordForm({ start, data, onClose }: { start: RecordStart; data: DNSOve
   const console_ = data.names.some((x) => x.kind === 'console' && x.name === was?.name)
   const [valueLabel, example] = valueWords[r.type] ?? ['Value', '']
   const quick = (at: DNSPlace, now: string, use: (v: string) => void) => {
-    const v = usualTarget(data, at, r.type, r.name)
+    const v = usualTarget(data, at, [r.type], r.name)
     return v && v !== now ? <button type="button" className="min-h-7 text-[13px] font-semibold text-primary-ink hover:underline" onClick={() => use(v)}>{at === 'home' && r.type === 'A' ? `Use Wabby, ${v}` : `As your other websites, ${v}`}</button> : null
   }
   const ttls = [...new Set([...(atHome ? [] : [0]), 300, 3600, 86400, r.ttl])].filter((x) => atHome || x === 0 || x >= 60).sort((a, b) => a - b)
@@ -301,7 +318,7 @@ export function DeleteRecord({ record: r, data, onClose, onDeleted }: { record: 
 
 // ---- connect ----
 
-type Seen = { address: string; certificate: { fingerprint: string; trusted: boolean; subject: string; endsAt: string } }
+type Seen = { address: string; certificate: { fingerprint: string; trusted: boolean; name?: string; subject: string; endsAt: string } }
 const pairs = (hex: string) => (hex.toUpperCase().match(/../g) ?? []).join(':')
 
 export function ConnectDialog({ place, data, onClose }: { place: DNSPlace | null; data: DNSOverview; onClose: () => void }) {
@@ -358,8 +375,13 @@ function ConnectUnifi({ state, onClose }: { state: DNSPlaceState; onClose: () =>
         {seen ? (
           <div className="space-y-5">
             <Notice tone="warn" title={state.connected && same ? 'UniFi shows another certificate than before' : 'Is this your UniFi?'}>
-              {state.connected && same ? 'That is normal after UniFi was set up again or its certificate was renewed. If not, somebody may stand in between. ' : ''}No certificate authority vouches for it, which is usual for UniFi. Your key is sent only after you trust it, and never to another certificate.
+              {state.connected && same ? 'That is normal after UniFi was set up again or its certificate was renewed. If not, somebody may stand in between. ' : ''}{seen.certificate.name ? 'Its certificate is for a name, not for this address. ' : 'No certificate authority vouches for it, which is usual for UniFi. '}Your key is sent only after you trust it, and never to another certificate.
             </Notice>
+            {seen.certificate.name ? (
+              <Notice tone="info" title={`Better: use its name, ${seen.certificate.name}`} actions={<Button small onClick={() => { setAddress(`https://${seen.certificate.name}${new URL(seen.address).port ? ':' + new URL(seen.address).port : ''}`); setSeen(null) }}>Use this name</Button>}>
+                There is nothing to compare then, and Wabby stays connected when the certificate is renewed.
+              </Notice>
+            ) : null}
             <dl className="divide-y divide-line rounded-card border border-line">
               {[['Address', seen.address], ['Name in it', seen.certificate.subject || 'None'], ['Valid until', fmtDate(seen.certificate.endsAt)], ['Fingerprint (SHA-256)', pairs(seen.certificate.fingerprint)]].map(([k, v]) => (
                 <div key={k} className="px-3.5 py-2.5"><dt className="text-[13px] text-muted">{k}</dt><dd className={cls('break-all', k.startsWith('Finger') && 'font-mono text-[12.5px] leading-5')}>{v}</dd></div>
@@ -429,7 +451,6 @@ function ConnectCloudflare({ state, onClose }: { state: DNSPlaceState; onClose: 
 export type SiteRecords = { home: boolean; internet: boolean; homeTarget: string | null; internetTarget: string | null; proxied: boolean }
 export const noSiteRecords: SiteRecords = { home: true, internet: false, homeTarget: null, internetTarget: null, proxied: false }
 
-const targetType = (v: string) => (/^\d+\.\d+\.\d+\.\d+$/.test(v) ? 'A' : v.includes(':') ? 'AAAA' : 'CNAME')
 
 /** What would be made for a website, and what stands in the way, for each place. */
 export function siteRecordPlan(d: DNSOverview | undefined, domains: string[], v: SiteRecords) {
@@ -444,7 +465,7 @@ export function siteRecordPlan(d: DNSOverview | undefined, domains: string[], v:
       else if (place === 'internet' && !d.internet.zones?.some((z) => name === z.name || name.endsWith('.' + z.name))) foreign.push(name)
       else free.push(name)
     }
-    const usual = place === 'home' ? usualTarget(d, 'home', 'A') : usualTarget(d, 'internet', 'CNAME', free[0]) || usualTarget(d, 'internet', 'A')
+    const usual = suggested(d, place, free)
     const target = (typed ?? usual).trim()
     const make = target ? free.map((name) => ({ ...blank(place), type: targetType(target), name, value: target, proxied: place === 'internet' && v.proxied })) : []
     return { place, usable: free.length > 0, target: typed ?? usual, make, there, foreign }
@@ -471,7 +492,7 @@ export function SiteRecordFields({ domains, value: v, onChange }: { domains: str
     const on = v[place]
     return [
       <Toggle key={place} label={label} hint={on && x.make.length ? x.make.map((r) => `${r.name} points to ${r.value}`).join(', ') + '.' : place === 'internet' ? 'People on the internet can then find this website.' : 'Devices in your network can then find this website.'} checked={on} onChange={(c) => onChange({ ...v, [place]: c })} />,
-      on ? <TextField key={place + 't'} label={place === 'home' ? 'Address of Wabby at home' : 'Your address on the internet'} hint={place === 'home' ? undefined : 'An IP address, or a name that already leads to your home.'} value={x.target} onChange={(t) => onChange({ ...v, [place === 'home' ? 'homeTarget' : 'internetTarget']: t })} placeholder={place === 'home' ? '192.168.1.10' : 'example.com'} mono spellCheck={false} /> : null,
+      on ? <TextField key={place + 't'} label={place === 'home' ? 'Wabby at home' : 'Your home on the internet'} hint={place === 'home' ? 'The address of Wabby, or a name that leads to it.' : 'Its IP address, or a name that leads to it.'} value={x.target} onChange={(t) => onChange({ ...v, [place === 'home' ? 'homeTarget' : 'internetTarget']: t })} placeholder={place === 'home' ? '192.168.1.10' : 'example.com'} mono spellCheck={false} /> : null,
       on && place === 'internet' ? <Toggle key="proxy" label="Through the Cloudflare proxy" hint="Hides your home address from visitors. Turn it off for large uploads or video." checked={v.proxied} onChange={(proxied) => onChange({ ...v, proxied })} /> : null,
       on && place === 'internet' && v.proxied && !d.trustsCloudflare ? <UntoldCloudflare key="told" /> : null,
     ]

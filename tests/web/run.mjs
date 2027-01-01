@@ -2001,7 +2001,8 @@ step('the list of websites fits beside the menu, also with long names', async ()
 
 step('DNS records: UniFi is connected, and records are added, changed and deleted there and at Cloudflare', async () => {
   const a = (domain, ipv4Address, more) => ({ type: 'A_RECORD', domain, ipv4Address, ttlSeconds: 300, ...more })
-  const unifi = await startUnifi([a('nas.example.com', '192.0.2.20'), a('printer.example.com', '192.0.2.31', { enabled: false }), { type: 'FORWARD_DOMAIN', domain: 'office.example.net', ipAddress: '192.0.2.53' }])
+  const unifi = await startUnifi([a('nas.example.com', '192.0.2.20'), a('printer.example.com', '192.0.2.31', { enabled: false }), { type: 'FORWARD_DOMAIN', domain: 'office.example.net', ipAddress: '192.0.2.53' },
+    a('example.com', '192.0.2.5'), ...['cloud', 'auth'].map((n) => ({ type: 'CNAME_RECORD', domain: n + '.example.com', targetDomain: 'example.com', ttlSeconds: 300 }))])
   const dialog = (name) => page.getByRole('dialog', { name, exact: true })
   const records = page.getByRole('list', { name: 'Records' })
   let cloud
@@ -2025,9 +2026,18 @@ step('DNS records: UniFi is connected, and records are added, changed and delete
     cloud = await pretendCloudflare(page, [
       { type: 'A', name: 'example.com', value: '203.0.113.10', proxied: true }, { type: 'MX', name: 'example.com', value: 'mail.example.net', priority: 10 },
       { type: 'CNAME', name: '*.apps.example.com', value: 'example.com' }, { type: 'CAA', name: 'example.com', value: '0 issue "letsencrypt.org"', locked: 'Wabby does not change records of this type. Change it at Cloudflare.' },
-    ])
+    ], ['example.com', 'cloud.example.com', 'auth.example.com', 'new.example.com'])
     await page.getByRole('button', { name: 'Read UniFi again' }).click()
     await page.getByRole('button', { name: 'Edit A example.com on the internet' }).waitFor()
+
+    // A website without a record gets what the others have: here a name that leads to Wabby.
+    await page.getByRole('region', { name: 'UniFi' }).getByText('3to Wabby').waitFor()
+    await page.getByRole('tab', { name: /No record yet/ }).click()
+    await page.getByRole('button', { name: 'Add new.example.com at home' }).click()
+    check(await dialog('Add record').getByRole('radio', { name: 'CNAME' }).getAttribute('aria-checked') === 'true', 'not the type of the others')
+    check(await dialog('Add record').getByLabel('Points to this name').inputValue() === 'example.com', 'not the target of the others')
+    await dialog('Add record').getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('tab', { name: /All names/ }).click()
 
     // Both places in one window. Cloudflare refuses first: the record at home stays, and only the other one is sent again.
     await page.getByRole('button', { name: 'Add record' }).click()
@@ -2120,7 +2130,7 @@ step('DNS records: a new website gets its record when it is published', async ()
     await page.keyboard.press('Enter')
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.getByRole('heading', { name: 'DNS records' }).waitFor()
-    await page.getByLabel('Address of Wabby at home').fill('192.0.2.5')
+    await page.getByLabel('Wabby at home').fill('192.0.2.5')
     await page.getByText('recipes.test points to 192.0.2.5.').waitFor()
     if (shots) await page.screenshot({ path: `${shots}/dns-wizard.png`, fullPage: true })
     await page.getByRole('button', { name: 'Review website' }).click()

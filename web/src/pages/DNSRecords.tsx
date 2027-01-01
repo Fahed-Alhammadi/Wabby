@@ -4,7 +4,7 @@ import { Check, Cloud, Columns2, Globe, House, List, Mail, Pencil, Plug, Plus, R
 import type { DNSOverview, DNSPlace, DNSRecord } from '../api'
 import { CategoryIcon } from '../CategoryIcon'
 import { useAuth } from '../data'
-import { ConnectDialog, DeleteRecord, RecordDialog, TypeBadge, bothPlaces, canProxy, places, recordText, ttlText, useDNS, useQuickChange, usualTarget, wildcardFor } from '../dnsrecords'
+import { ConnectDialog, DeleteRecord, RecordDialog, TypeBadge, bothPlaces, canProxy, leadsTo, places, recordText, ttlText, useDNS, useQuickChange, usualTarget, wildcardFor } from '../dnsrecords'
 import type { RecordStart } from '../dnsrecords'
 import { RequestPath } from '../flow'
 import { cls } from '../lib'
@@ -79,7 +79,7 @@ function FirstStart({ onConnect }: { onConnect?: (p: DNSPlace) => void }) {
 function PlaceCard({ place, data, wabby, busy, refresh, onConnect }: { place: DNSPlace; data: DNSOverview; wabby: string; busy: boolean; refresh: () => void; onConnect?: () => void }) {
   const p = places[place], s = data[place], mine = data.records.filter((r) => r.place === place)
   const figures: [number, string][] = place === 'home'
-    ? [[mine.length, mine.length === 1 ? 'record' : 'records'], ...(wabby ? [[mine.filter((r) => r.value === wabby).length, 'to Wabby'] as [number, string]] : [])]
+    ? [[mine.length, mine.length === 1 ? 'record' : 'records'], ...(wabby ? [[mine.filter((r) => leadsTo(data, r, wabby)).length, 'to Wabby'] as [number, string]] : [])]
     : [[mine.length, mine.length === 1 ? 'record' : 'records'], [mine.filter((r) => r.proxied).length, 'proxied'], [s.zones?.length ?? 0, s.zones?.length === 1 ? 'domain' : 'domains']]
   return (
     <section aria-label={p.service} className="flex items-start gap-3.5 rounded-card border border-line bg-surface p-5 shadow-card">
@@ -108,7 +108,7 @@ function Records({ data, busy, refresh, onAdd, onRemove, onConnect }: { data: DN
   const [find, setFind] = useState('')
   const [domain, setDomain] = useState('')
   const [limit, setLimit] = useState(pageSize)
-  const wabby = usualTarget(data, 'home', 'A')
+  const wabby = usualTarget(data, 'home', ['A'])
   const kinds = new Map(data.names.map((n) => [n.name, n.kind]))
   const zones = (data.internet.zones ?? []).map((z) => z.name).sort((a, b) => b.length - a.length)
   // Names of one domain stand together, the domain itself first.
@@ -149,7 +149,7 @@ function Records({ data, busy, refresh, onAdd, onRemove, onConnect }: { data: DN
       </button>
     }
     return list.map((r) => {
-      const under = !r.enabled ? 'Off' : r.place === 'internet' && canProxy(r.type) ? (r.proxied ? 'Proxied' : 'DNS only') : p === 'home' && r.value === wabby ? 'Wabby' : ''
+      const under = !r.enabled ? 'Off' : r.place === 'internet' && canProxy(r.type) ? (r.proxied ? 'Proxied' : 'DNS only') : leadsTo(data, r, wabby) ? 'Wabby' : ''
       const inner = <>
         <TypeBadge type={r.type} />
         <span className="min-w-0 flex-1"><span className="font-data block truncate" title={recordText(r)}>{recordText(r)}</span>{under ? <span className={cls('block text-[12.5px] leading-4', r.proxied ? 'text-(--tone-orange-ink)' : 'text-muted')}>{under}</span> : null}</span>
@@ -220,7 +220,7 @@ function Records({ data, busy, refresh, onAdd, onRemove, onConnect }: { data: DN
                   <li key={r.id} className={cls(rowLine, byPlace, !r.enabled && 'text-muted')}>
                     {nameCell(r.name, r.locked ? r.locked : r.comment || more({ name: r.name, kind: kinds.get(r.name), home: [], internet: [] }))}
                     <span className="hidden @min-[820px]/list:block"><TypeBadge type={r.type} /></span>
-                    <div className="flex min-w-0 items-start gap-2.5 @max-[820px]/list:col-span-2 @max-[820px]/list:row-start-2"><TypeBadge type={r.type} className="@min-[820px]/list:hidden" /><span className="min-w-0"><span className="font-data line-clamp-3 break-all">{recordText(r)}</span>{r.place === 'home' && r.value === wabby ? <span className="w-hint block">Wabby</span> : null}</span></div>
+                    <div className="flex min-w-0 items-start gap-2.5 @max-[820px]/list:col-span-2 @max-[820px]/list:row-start-2"><TypeBadge type={r.type} className="@min-[820px]/list:hidden" /><span className="min-w-0"><span className="font-data line-clamp-3 break-all">{recordText(r)}</span>{leadsTo(data, r, wabby) ? <span className="w-hint block">Wabby</span> : null}</span></div>
                     <div className="flex items-center gap-2.5 @max-[820px]/list:col-span-2">
                       {isAdmin && !r.locked && (r.place === 'home' || canProxy(r.type)) ? (
                         <button type="button" role="switch" aria-checked={onState(r)} aria-label={`${r.place === 'home' ? 'Active' : 'Proxy'}: ${r.type} ${r.name}`} disabled={quick.isPending} onClick={() => flip(r)}

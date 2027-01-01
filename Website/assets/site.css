@@ -104,6 +104,8 @@ figcaption { padding: 14px 10px 8px; font-size: 15.5px; line-height: 1.45; color
 .shots figure { grid-column: span 6; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .shots figure:first-child { grid-column: span 7; }
 #protect .shots figure:not(:first-child) { grid-column: span 4; }
+#route .shots figure:last-child { grid-column: 1 / -1; }
+@media (min-width: 700px) { #route .shots figure:last-child .frame { aspect-ratio: 16 / 9; } #route .shots figure:last-child .frame img { width: 123%; margin-left: -22.3%; } }
 /* The caption stands above; the picture runs out at the right and lower edge. */
 .shots figcaption { order: -1; padding: 24px 26px 18px; font-size: 16.5px; font-weight: 600; color: var(--ink); }
 .shots .frame { flex: 1; margin-left: 26px; border-radius: var(--r-in) 0 0 0; aspect-ratio: 16 / 10; }

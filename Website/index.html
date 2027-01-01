@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/site.css?v=1.7.1">
+<link rel="stylesheet" href="assets/site.css?v=1.8.0">
 </head>
 <body>
 <header class="top">
@@ -83,6 +83,7 @@
     </div>
     <div class="shots">
       <figure class="panel"><div class="frame"><img loading="lazy" src="assets/upstreams.webp" width="1680" height="1050" alt="Upstream pools with their servers and health: one pool has one of two servers up"></div><figcaption>Two pools of app servers. One server of the second pool is down, and Wabby says so.</figcaption></figure>
+      <figure class="panel"><div class="frame"><img loading="lazy" src="assets/dns-records.webp" width="1680" height="1050" alt="DNS records: each name with its record at home in UniFi and on the internet at Cloudflare, side by side"></div><figcaption>The names of your home network and your domains, side by side.</figcaption></figure>
     </div>
       <ul class="has panel">
         <li>Reverse proxy with HTTP/2 and HTTP/3</li>
@@ -90,6 +91,7 @@
         <li>Load balancing, backup servers, sticky sessions</li>
         <li>Response cache, in memory and on disk</li>
         <li>Redirects, and TCP and UDP forwarding</li>
+        <li>DNS records of your home network (UniFi) and your domains (Cloudflare) on one page</li>
       </ul>
   </div>
 </section>
@@ -197,8 +199,8 @@
         <b>Get the files</b>
         <p>The compose file and an example <code>.env</code>.</p>
 <pre><code>mkdir wabby &amp;&amp; cd wabby
-curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.7.1/docker-compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.7.1/.env.example</code></pre>
+curl -fsSLO https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.8.0/docker-compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/Fahed-Alhammadi/Wabby/v1.8.0/.env.example</code></pre>
       </li>
       <li>
         <b>Choose your password</b>
@@ -219,7 +221,7 @@ WABBY_ADMIN_PASSWORD=YOUR_OWN_LONG_PASSWORD</code></pre>
 
 <section class="looks" id="screens">
   <div class="wrap">
-    <div><h2>Light and dark, desk and phone</h2><p class="lead">All pictures on this page come from a running Wabby 1.7 with sample websites.</p></div>
+    <div><h2>Light and dark, desk and phone</h2><p class="lead">All pictures on this page come from a running Wabby 1.8 with sample websites.</p></div>
     <div class="row">
       <figure class="panel"><div class="frame"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/dashboard-light.webp"><img loading="lazy" src="assets/dashboard.webp" width="1680" height="1050" alt="The dashboard in the other mode: light for a dark device, dark for a light one"></picture></div><figcaption><span class="day">The same dashboard in dark mode.</span><span class="night">The same dashboard in light mode.</span></figcaption></figure>
       <figure class="panel"><div class="frame"><img loading="lazy" src="assets/dashboard-phone.webp" width="416" height="900" alt="The dashboard on a phone"></div><figcaption>On a phone.</figcaption></figure>

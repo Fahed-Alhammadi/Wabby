@@ -1,6 +1,7 @@
 // The screenshots in screenshots/web, from the Wabby that run.sh started. usage: node shoot.mjs <outdir>
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
+import { pretendCloudflare, startUnifi, unifiKey } from '../web/dns.mjs'
 const require = createRequire(new URL('../web/', import.meta.url))
 const { chromium } = require('playwright-core')
 const out = process.argv[2]
@@ -81,6 +82,31 @@ await session(big, 'dark', async (page, go, shot) => {
 })
 await session(big, 'light', async (page, go, shot) => { await go('/'); await shot('21-dashboard-light') })
 await session({ width: 390, height: 844 }, 'dark', async (page, go, shot) => { await shot('22-dashboard-phone') })
+// DNS records, with stand-ins for UniFi and Cloudflare. They are taken out again.
+{
+  const a = (name, ipv4Address, more) => ({ type: 'A_RECORD', domain: name + '.example.com', ipv4Address, ttlSeconds: 300, ...more }), c = (name) => ({ type: 'CNAME_RECORD', domain: name + '.example.com', targetDomain: 'example.com', ttlSeconds: 300 })
+  const unifi = await startUnifi([{ ...a('', '192.168.1.10'), domain: 'example.com' }, c('photos'), c('cloud'), c('home'), a('nas', '192.168.1.20'), a('printer', '192.168.1.31', { enabled: false }), { type: 'FORWARD_DOMAIN', domain: 'office.example.net', ipAddress: '10.8.0.1' }])
+  await session(big, 'dark', async (page, go, shot) => {
+    const call = (method, path, data) => page.evaluate(async ([method, path, data]) => {
+      const { csrf } = await (await fetch('/api/v1/auth/me')).json()
+      const r = await fetch('/api/v1/dns/' + path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: data && JSON.stringify(data) })
+      return r.status === 204 ? null : r.json()
+    }, [method, path, data])
+    const { address, certificate } = await call('POST', 'unifi/look', { address: unifi.address })
+    await call('PUT', 'unifi', { address, apiKey: unifiKey, fingerprint: certificate.fingerprint })
+    await pretendCloudflare(page, [
+      { type: 'A', name: 'example.com', value: '203.0.113.10', proxied: true }, { type: 'MX', name: 'example.com', value: 'mail.example.net', priority: 10 },
+      { type: 'CNAME', name: 'photos.example.com', value: 'example.com', proxied: true, comment: 'Family photos' }, { type: 'CNAME', name: 'cloud.example.com', value: 'example.com', comment: 'Large uploads, so not proxied' },
+    ], ['example.com', 'photos.example.com', 'cloud.example.com', 'home.example.com', 'status.example.com'], { address: 'https://192.168.1.1' })
+    await go('/dns-records'); await page.getByText('photos.example.com', { exact: true }).waitFor(); await shot('41-dns-records')
+    await page.getByRole('button', { name: 'Add record' }).click()
+    const dlg = page.getByRole('dialog')
+    await dlg.getByLabel('Name', { exact: true }).fill('music.example.com'); await dlg.getByLabel('IPv4 address at home').fill('192.168.1.10'); await dlg.getByLabel('IPv4 address on the internet').fill('203.0.113.10')
+    await shot('42-add-dns-record'); await dlg.getByRole('button', { name: 'Cancel' }).click()
+    await call('DELETE', 'unifi')
+  })
+  await unifi.stop()
+}
 // Passkeys: browsers give them to localhost and HTTPS only, so this part opens the console as
 // localhost. Chrome's virtual authenticator stands in for a fingerprint reader.
 {

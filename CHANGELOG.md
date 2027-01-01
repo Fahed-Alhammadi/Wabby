@@ -12,6 +12,8 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+## 1.8.0 (2027-01-02)
+
 **DNS records of your home network and your domains, on one page.**
 
 Nothing changes in your websites, settings or data. The new page is empty until you connect a service.

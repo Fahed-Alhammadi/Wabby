@@ -21,7 +21,7 @@ const names = readdirSync(from).filter((f) => f.endsWith('.png')).map((f) => f.s
 for (const n of names) await save(n, `screenshots/web/${n}.webp`)
 // The website's copies have names without a number.
 for (const n of ['16-backups', '08-certificates', '21-dashboard-light', '01-dashboard', '12-insights', '03-new-website', '15-revisions', '11-security-events', '09-shield', '02-websites',
-  '07-upstreams', '24-request-certificate', '31-custom-rules', '30-ip-lists', '33-git-deploy', '35-visitor-sign-in', '37-who-can-open-what']) await save(n, `Website/assets/${n.slice(3)}.webp`, 1680)
+  '07-upstreams', '24-request-certificate', '31-custom-rules', '30-ip-lists', '33-git-deploy', '35-visitor-sign-in', '37-who-can-open-what', '41-dns-records']) await save(n, `Website/assets/${n.slice(3)}.webp`, 1680)
 await save('22-dashboard-phone', 'Website/assets/dashboard-phone.webp', 416)
 await save('01-dashboard', 'Website/assets/social.jpg', 1200, 'image/jpeg', 0.88) // for previews of a shared link: not every app shows WebP
 await browser.close()

@@ -47,7 +47,7 @@ export async function startUnifi(records) {
 }
 
 /** Cloudflare has one fixed address, so its part of the console's answers is made up in the page. */
-export async function pretendCloudflare(page, records, sites) {
+export async function pretendCloudflare(page, records, sites, home = {}) {
   let n = 0
   const zone = '0123456789abcdef0123456789abcdef'
   const add = (r) => ({ place: 'internet', id: String(++n).padStart(32, '0'), zone, ttl: 0, priority: 0, weight: 0, port: 0, proxied: false, enabled: true, ...r })
@@ -57,7 +57,7 @@ export async function pretendCloudflare(page, records, sites) {
     if (route.request().method() === 'GET') {
       const resp = await route.fetch()
       const d = await resp.json()
-      return route.fulfill({ json: { ...d, names: sites.map((name) => ({ name, kind: 'site' })), internet: { connected: true, zones: [{ id: zone, name: 'example.com' }, { id: zone, name: 'example.org' }] }, records: [...d.records, ...all] } })
+      return route.fulfill({ json: { ...d, home: { ...d.home, ...home }, names: sites.map((name) => ({ name, kind: 'site' })), internet: { connected: true, zones: [{ id: zone, name: 'example.com' }, { id: zone, name: 'example.org' }] }, records: [...d.records, ...all] } })
     }
     const r = route.request().postDataJSON()
     if (r.place !== 'internet') return route.continue()

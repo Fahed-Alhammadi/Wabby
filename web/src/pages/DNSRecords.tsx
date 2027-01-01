@@ -132,7 +132,7 @@ function Records({ data, busy, refresh, onAdd, onRemove, onConnect }: { data: DN
   const edit = (r: DNSRecord) => onAdd({ record: r })
   const more = (r: Row) => [...r.home, ...r.internet].find((x) => x.comment)?.comment ?? { console: 'This console', site: 'Website in Wabby', redirect: 'Redirect in Wabby' }[r.kind ?? ''] ?? (r.name.startsWith('_') ? 'For a service' : 'Other device or service')
 
-  const mark = (name: string) => kinds.has(name) ? <CategoryIcon icon={Globe} variant="metric" /> : <span className="w-tile-icon">{name.startsWith('_') ? <Mail size={17} aria-hidden /> : <Server size={17} aria-hidden />}</span>
+  const mark = (name: string) => kinds.has(name) ? <span className="grid w-[36px] shrink-0 place-items-center"><CategoryIcon icon={Globe} variant="metric" /></span> : <span className="w-tile-icon">{name.startsWith('_') ? <Mail size={17} aria-hidden /> : <Server size={17} aria-hidden />}</span>
   const nameCell = (name: string, under: ReactNode) => <div className="flex min-w-0 items-center gap-3">{mark(name)}<div className="min-w-0"><div className="font-data font-semibold break-words">{name}</div><div className="w-hint break-words">{under}</div></div></div>
 
   const cell = (row: Row, p: DNSPlace) => {

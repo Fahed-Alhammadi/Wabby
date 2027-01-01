@@ -11,6 +11,7 @@ failed=0
 ALL="true true true true false"
 CANDIDATE="true true true true true"
 NOTHING="false false false false false"
+PROVEN="false false false false proven"
 
 expect() { # NAME WANT GOT
   if [ "$2" = "$3" ]; then echo "ok    $1"; else
@@ -250,7 +251,21 @@ run "a pull request of code and texts" "$GO" pull_request
 pull_request internal/a.go
 g tag -d v1.0.1 >/dev/null
 squash
-run "a version without a release is still tested in full" "$CANDIDATE" push
+run "a new version that passed in its pull request: only the image" "$PROVEN" push
+FAKE_JOBS="$(grep -v 'audit' <<<"$JOBS")" && run "a job was skipped there: a release needs them all" "$CANDIDATE" push
+FAKE_JOBS="$JOBS" FAKE_PULLS="" && run "a new version without a passed pull request" "$CANDIDATE" push
+pull_request internal/a.go
+commit internal/c.go >/dev/null
+squash
+run "a new version, and tested files changed in between" "$CANDIDATE" push
+
+# --- the release jobs: a skipped test counts only when the plan says that it is proven
+condition() { sed -n "/^  $1:/,/^    runs-on:/s/^    if: //p" "$CI"; } # JOB
+want='needs.plan.outputs.candidate == '"'true'"
+for job in go browser containers audit; do want="$want && needs.$job.result == 'success'"; done
+expect "the image is built only with proof" "\${{ !cancelled() && needs.plan.result == 'success' && (needs.plan.outputs.candidate == 'proven' || ($want)) }}" "$(condition build)"
+expect "it is checked only when it was built" "\${{ !cancelled() && needs.build.result == 'success' }}" "$(condition check)"
+expect "its digest is kept only when the check passed" "\${{ !cancelled() && needs.build.result == 'success' && needs.check.result == 'success' }}" "$(condition candidate)"
 
 [ "$failed" = 0 ] || { echo "ci-plan test failed" >&2; exit 1; }
 echo "ci-plan test passed"

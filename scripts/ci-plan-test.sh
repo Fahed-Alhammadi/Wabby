@@ -29,7 +29,7 @@ paths() { # WANT PATH...
 paths "$NOTHING" README.md docs/adr/README.md Website/index.html screenshots/web/01.png .github/dependabot.yml \
   .github/ISSUE_TEMPLATE/config.yml tests/screenshots/shoot.mjs tests/screenshots/run.sh
 # What starts no run at all must also be nothing to the plan.
-mapfile -t ignored < <(sed -n '/paths-ignore: &others/,/^  [a-z]/s/^      - //p' "$(dirname "$PLAN")/../.github/workflows/ci.yaml" | sed 's#\*\*#x/y#')
+mapfile -t ignored < <(sed -n '/paths-ignore:/,/^  [a-z]/s/^      - //p' "$(dirname "$PLAN")/../.github/workflows/ci.yaml" | sed 's#\*\*#x/y#')
 [ "${#ignored[@]}" -gt 5 ] || { echo "FAIL  paths-ignore of ci.yaml not found" >&2; failed=1; }
 for f in "${ignored[@]}"; do paths "$NOTHING" "$f"; done
 paths "true false false false false" internal/engine/engine_test.go README.md
@@ -227,6 +227,18 @@ BEFORE="$(g rev-parse HEAD)"
 g fetch -q origin "$PULL"
 g merge -q --no-ff -m merge "$PULL"
 run "merged with a merge commit" "$NOTHING" push
+
+# --- a pull request, checked out merged into main, whose last run did not pass
+pull_request README.md
+commit internal/c.go >/dev/null
+g fetch -q origin "$PULL"
+g merge -q --no-ff -m merge "$PULL"
+run "a pull request of texts, main not passed yet" "$NOTHING" pull_request
+pull_request internal/a.go README.md
+commit README.md >/dev/null
+g fetch -q origin "$PULL"
+g merge -q --no-ff -X ours -m merge "$PULL"
+run "a pull request of code and texts" "$GO" pull_request
 
 pull_request internal/a.go
 g tag -d v1.0.1 >/dev/null

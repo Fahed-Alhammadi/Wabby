@@ -10,6 +10,7 @@
 # - Manual run: everything. On main also candidate: the image is built as the one to release.
 # - Pull request, push to main: what changed since the newest commit of main whose run passed, so
 #   a run that failed or was cancelled is made up for by the next one.
+# - Pull request of only texts, the website or pictures: nothing, whatever main is waiting for.
 # - Push to main of files that a pull request already passed with: nothing (see passed_in_pull_request).
 # - Push to main of code whose version (Makefile) has no release tag yet: everything, and candidate.
 # Tested by scripts/ci-plan-test.sh.
@@ -125,6 +126,12 @@ plan() {
     echo "Started by hand: everything."
     everything
     if [ "$GITHUB_REF" = refs/heads/main ]; then candidate=true; fi
+    return
+  fi
+  # A pull request is checked out merged into main: the first parent is main. Not such a merge: go on.
+  if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify 'HEAD^2' >/dev/null &&
+    files="$(git -c core.quotePath=false diff --name-only --no-renames 'HEAD^1' HEAD)" && harmless <<<"$files"; then
+    echo "The pull request changes nothing that is tested."
     return
   fi
   if ! base="$(passed_commit)" || ! files="$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)"; then

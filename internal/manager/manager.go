@@ -116,8 +116,8 @@ type Manager struct {
 	accessDirty   atomic.Bool
 	accessSeen    time.Time // when reviewAccess ran last; only syncAddress uses it
 	listsDirty    atomic.Bool
-	listSyncMu    sync.Mutex // one list download at a time
-	dnsMu         sync.Mutex // one change of DNS records or of their settings at a time
+	listSyncMu    sync.Mutex   // one list download at a time
+	dnsMu         sync.Mutex   // one change of DNS records or of their settings at a time
 	dnsGen        atomic.Int64 // counts the changes of DNS records
 	dnsRead       dnsCache
 	dnsPendingMu  sync.Mutex // the records that wait for their website

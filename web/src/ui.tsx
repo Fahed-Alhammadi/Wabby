@@ -1083,16 +1083,17 @@ export function TopList({ items, total, format = (n) => String(n), label, empty 
 
 // ---- toasts ----
 
-type Toast = { id: number; tone: Tone; text: string }
-const ToastCtx = createContext<(text: string, tone?: Tone) => void>(() => {})
+type ToastAction = { label: string; onClick: () => void }
+type Toast = { id: number; tone: Tone; text: string; action?: ToastAction }
+const ToastCtx = createContext<(text: string, tone?: Tone, action?: ToastAction) => void>(() => {})
 export const useToast = () => useContext(ToastCtx)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
-  const push = useCallback((text: string, tone: Tone = 'ok') => {
+  const push = useCallback((text: string, tone: Tone = 'ok', action?: ToastAction) => {
     const id = Date.now() + Math.random()
-    setToasts((t) => [...t.slice(-3), { id, tone, text }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'bad' ? 9000 : 4500)
+    setToasts((t) => [...t.slice(-3), { id, tone, text, action }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'bad' || action ? 9000 : 4500)
   }, [])
   return (
     <ToastCtx.Provider value={push}>
@@ -1103,7 +1104,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           return (
             <div key={t.id} className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-[18px] border border-line bg-float px-3.5 py-3 shadow-pop">
               <Icon size={18} className={cls('mt-0.5 shrink-0', t.tone === 'ok' && 'text-ok', t.tone === 'bad' && 'text-bad', t.tone === 'warn' && 'text-warn', t.tone === 'info' && 'text-primary-ink')} aria-hidden />
-              <span className="min-w-0 flex-1">{t.text}</span>
+              <span className="min-w-0 flex-1 break-words">{t.text}</span>
+              {t.action ? <Button small className="-my-1" onClick={() => { setToasts((x) => x.filter((y) => y.id !== t.id)); t.action?.onClick() }}>{t.action.label}</Button> : null}
               <IconButton icon={X} label="Dismiss" className="-my-1 -mr-1.5" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} />
             </div>
           )

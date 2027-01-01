@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArchiveRestore, ArrowLeftRight, Ban, ListChecks, ListFilter, BarChart3, Bell, Bot, ChevronDown, CircleUser, CloudCog, CornerDownLeft, CornerUpRight, FileClock,
   FolderOpen, Gauge, Globe, Globe2, HeartPulse, History, Info, KeyRound, LayoutDashboard, Lock, LogOut, Menu, Monitor, Moon, PanelLeftClose,
-  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, DoorOpen, Waypoints,
+  PanelLeftOpen, PencilLine, Plus, ScrollText, Search, Server, Settings, ShieldAlert, Signpost, ShieldCheck, SlidersHorizontal, Sun, Upload, UserRoundCheck, Users, DoorOpen, Waypoints,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ApiError, del, get, post, put, setCsrf } from './api'
@@ -35,6 +35,7 @@ const nav: { title: string; tone?: Tone; items: NavItem[] }[] = [
     items: [
       { to: '/routes', label: 'Reverse proxies', icon: Waypoints },
       { to: '/pools', label: 'Upstreams', icon: Server },
+      { to: '/dns-records', label: 'DNS records', icon: Signpost },
       { to: '/redirects', label: 'Redirects', icon: CornerUpRight },
       { to: '/streams', label: 'TCP / UDP', icon: ArrowLeftRight },
       { to: '/files', label: 'Files', icon: FolderOpen },

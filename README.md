@@ -97,6 +97,7 @@ console closes at the IP address. Wabby makes its own keys on the first start, s
 - Load balancing with health checks, backup servers and sticky sessions
 - Response cache in memory and on disk
 - Redirects, and TCP and UDP forwarding
+- DNS records of your home network (UniFi) and your domains (Cloudflare) on one page
 
 ### Protect
 
@@ -142,7 +143,7 @@ restart the engine is back before the console is. If the engine cannot start, a 
 so that you can repair it.
 
 Wabby contacts only what you set up: the certificate authority, your DNS provider, notification channels, the place for
-backup copies, IP lists you download, your Git repositories, and services for sign-in or CrowdSec if you use them.
+backup copies, IP lists you download, UniFi and Cloudflare for their DNS records, your Git repositories, and services for sign-in or CrowdSec if you use them.
 
 ## Updating
 
@@ -171,6 +172,7 @@ newest backup and restore it ([the steps](docs/guides/install.md#moving-to-a-new
 | [Everyday use](docs/guides/using-wabby.md) | Websites, certificates, passkeys, the command line, a lost password |
 | [App guides](docs/guides/apps.md) | Nextcloud, Home Assistant, Jellyfin, Vaultwarden, Immich, Gitea, Grafana, PHP apps |
 | [One sign-in for all your apps](docs/guides/sign-in-page.md) | Setting it up, people and groups, phone apps |
+| [DNS records](docs/guides/dns-records.md) | The names of your home network (UniFi) and your domains (Cloudflare) |
 | [Behind a CDN](docs/guides/behind-a-cdn.md) | Cloudflare and others: the visitor's address, and protected websites |
 | [All features](docs/features.md) · [What is tested](docs/IMPLEMENTATION_STATUS.md) · [Design decisions](docs/adr/README.md) | For the details |
 

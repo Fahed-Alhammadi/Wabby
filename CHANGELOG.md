@@ -12,6 +12,18 @@ Sections marked **Before you update** need an action from you. Each version also
 
 ## Unreleased
 
+**DNS records of your home network and your domains, on one page.**
+
+Nothing changes in your websites, settings or data. The new page is empty until you connect a service.
+
+**Added**
+
+- **Hosting → DNS records** shows and changes the records of UniFi (the names at home, UniFi Network 10.1 or newer) and of Cloudflare (your domains).
+  Switch between one line per name, with both places side by side, and one list per place. Changes work at once, without publishing, and
+  can be taken back. Only administrators can change records, and the audit log has the value before and after.
+- A new website can get its DNS records when you publish it. The one on the internet is off until you switch it on.
+- The [guide](docs/guides/dns-records.md) says how to connect both, and what the key of UniFi can do.
+
 ## 1.7.1 (2026-12-29)
 
 **Lists fit beside the menu, also with long names.**

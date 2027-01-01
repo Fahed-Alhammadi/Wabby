@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
+import { pretendCloudflare, startUnifi, unifiKey } from './dns.mjs'
 
 const base = process.env.WABBY_WEB_BASE
 const sites = process.env.WABBY_WEB_SITES
@@ -42,7 +43,7 @@ async function visitAs(host, path = '/', headers = {}) {
 async function menu(name) {
   const nav = page.getByRole('navigation', { name: 'Main' })
   const link = nav.getByRole('link', { name, exact: true })
-  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', Redirects: 'Hosting', 'Audit log': 'Administration', 'Configuration history': 'Administration' }[name]
+  const group = { Certificates: 'HTTPS', "Let's Encrypt account": 'HTTPS', 'Reverse proxies': 'Hosting', Redirects: 'Hosting', 'DNS records': 'Hosting', 'Audit log': 'Administration', 'Configuration history': 'Administration' }[name]
   if (group && !(await link.isVisible())) await nav.getByRole('button', { name: group, exact: true }).click()
   await link.click()
 }
@@ -1996,6 +1997,159 @@ step('the list of websites fits beside the menu, also with long names', async ()
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(base + '/', { waitUntil: 'domcontentloaded' })
   check(!wide.length, 'the list is cut off at ' + wide.join(', '))
+})
+
+step('DNS records: UniFi is connected, and records are added, changed and deleted there and at Cloudflare', async () => {
+  const a = (domain, ipv4Address, more) => ({ type: 'A_RECORD', domain, ipv4Address, ttlSeconds: 300, ...more })
+  const unifi = await startUnifi([a('nas.example.com', '192.0.2.20'), a('printer.example.com', '192.0.2.31', { enabled: false }), { type: 'FORWARD_DOMAIN', domain: 'office.example.net', ipAddress: '192.0.2.53' },
+    a('example.com', '192.0.2.5'), ...['cloud', 'auth'].map((n) => ({ type: 'CNAME_RECORD', domain: n + '.example.com', targetDomain: 'example.com', ttlSeconds: 300 }))])
+  const dialog = (name) => page.getByRole('dialog', { name, exact: true })
+  const records = page.getByRole('list', { name: 'Records' })
+  let cloud
+  try {
+    await menu('DNS records')
+    await page.getByRole('heading', { name: 'DNS records', level: 1 }).waitFor()
+    await page.getByRole('button', { name: 'Connect UniFi' }).click()
+    await dialog('Connect UniFi').getByLabel('Address of UniFi').fill('http://192.0.2.1')
+    await dialog('Connect UniFi').getByLabel('API key').fill(unifiKey)
+    await dialog('Connect UniFi').getByRole('button', { name: 'Connect', exact: true }).click()
+    await page.getByText('The address must start with https://.').first().waitFor()
+    await dialog('Connect UniFi').getByLabel('Address of UniFi').fill(unifi.address)
+    await dialog('Connect UniFi').getByRole('button', { name: 'Connect', exact: true }).click()
+    // Its certificate is shown before the key goes there.
+    await page.getByText('Is this your UniFi?').waitFor()
+    await page.getByText('unifi.local', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Trust and connect' }).click()
+    await page.getByText('UniFi is connected.').waitFor()
+    await page.getByRole('list', { name: 'Names' }).getByText('nas.example.com', { exact: true }).waitFor()
+
+    cloud = await pretendCloudflare(page, [
+      { type: 'A', name: 'example.com', value: '203.0.113.10', proxied: true }, { type: 'MX', name: 'example.com', value: 'mail.example.net', priority: 10 },
+      { type: 'CNAME', name: '*.apps.example.com', value: 'example.com' }, { type: 'CAA', name: 'example.com', value: '0 issue "letsencrypt.org"', locked: 'Wabby does not change records of this type. Change it at Cloudflare.' },
+    ], ['example.com', 'cloud.example.com', 'auth.example.com', 'new.example.com'])
+    await page.getByRole('button', { name: 'Read UniFi again' }).click()
+    await page.getByRole('button', { name: 'Edit A example.com on the internet' }).waitFor()
+
+    // A website without a record gets what the others have: here a name that leads to Wabby.
+    await page.getByRole('region', { name: 'UniFi' }).getByText('3to Wabby').waitFor()
+    await page.getByRole('tab', { name: /No record yet/ }).click()
+    await page.getByRole('button', { name: 'Add new.example.com at home' }).click()
+    check(await dialog('Add record').getByRole('radio', { name: 'CNAME' }).getAttribute('aria-checked') === 'true', 'not the type of the others')
+    check(await dialog('Add record').getByLabel('Points to this name').inputValue() === 'example.com', 'not the target of the others')
+    await dialog('Add record').getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('tab', { name: /All names/ }).click()
+
+    // Both places in one window. Cloudflare refuses first: the record at home stays, and only the other one is sent again.
+    await page.getByRole('button', { name: 'Add record' }).click()
+    const add = dialog('Add record')
+    await add.getByLabel('Name', { exact: true }).fill('Music.example.com')
+    await add.getByLabel('IPv4 address at home').fill('192.0.2.300')
+    await add.getByLabel('IPv4 address on the internet').fill('203.0.113.99')
+    await add.getByRole('button', { name: 'Add both' }).click()
+    await add.getByText('Enter an IPv4 address').first().waitFor()
+    check(!unifi.records().some((r) => r.domain === 'music.example.com'), 'a wrong record went to UniFi')
+    cloud.refuse('Not this address.')
+    await add.getByLabel('IPv4 address at home').fill('192.0.2.5')
+    await add.getByRole('button', { name: 'Add both' }).click()
+    await add.getByText('The record at home was added').waitFor()
+    await add.getByText('Not this address.').first().waitFor()
+    cloud.refuse('')
+    await add.getByLabel('IPv4 address on the internet').fill('203.0.113.10')
+    await add.getByRole('button', { name: 'Add both' }).click()
+    await add.waitFor({ state: 'detached' })
+    check(unifi.records().filter((r) => r.domain === 'music.example.com').length === 1, 'not exactly one record at home')
+    check(cloud.records().some((r) => r.name.toLowerCase() === 'music.example.com'), 'no record at Cloudflare')
+
+    // A change shows old and new, and can be taken back.
+    await page.getByRole('button', { name: 'Edit A nas.example.com at home' }).click()
+    const edit = dialog('Edit record')
+    check(await edit.getByRole('button', { name: 'Save now' }).isDisabled(), 'nothing changed, and it can be saved')
+    await edit.getByLabel('IPv4 address').fill('192.0.2.21')
+    await edit.locator('del', { hasText: '192.0.2.20' }).waitFor()
+    await edit.getByRole('button', { name: 'Save now' }).click()
+    await edit.waitFor({ state: 'detached' })
+    check(unifi.records()[0].ipv4Address === '192.0.2.21', 'the change is not at UniFi')
+    await page.getByRole('button', { name: 'Undo' }).last().click()
+    await page.getByText('Changed back.').waitFor()
+    check(unifi.records()[0].ipv4Address === '192.0.2.20', 'the change was not taken back')
+
+    // The search stays when the view changes, and the view is remembered.
+    await page.getByLabel('Search name or address').fill('printer')
+    await page.getByRole('radio', { name: 'By place' }).click()
+    await records.getByText('printer.example.com', { exact: true }).waitFor()
+    check((await records.getByRole('listitem').count()) === 1, 'the search was lost')
+    await records.getByRole('switch', { name: 'Active: A printer.example.com' }).click()
+    await page.getByText('printer.example.com: on.').waitFor()
+    check(unifi.records()[1].enabled === true, 'the record was not switched on')
+    await open('/dns-records')
+    await page.getByRole('tab', { name: /On the internet/ }).click()
+    check((await records.getByRole('button', { name: 'Edit CAA example.com' }).count()) === 0, 'a record of a type that Wabby does not know can be changed')
+    // The proxy asks first while Wabby does not know Cloudflare.
+    await records.getByRole('switch', { name: 'Proxy: CNAME *.apps.example.com' }).click()
+    await edit.getByText('Add Cloudflare to the proxies in front of Wabby first').waitFor()
+    await edit.getByRole('button', { name: 'Cancel' }).click()
+
+    await page.getByRole('tab', { name: /At home/ }).click()
+    await records.getByRole('button', { name: 'Delete A music.example.com' }).click()
+    await dialog('Delete this record?').getByRole('button', { name: 'Delete record' }).click()
+    await page.getByText('Deleted music.example.com at UniFi.').waitFor()
+    check(!unifi.records().some((r) => r.domain === 'music.example.com'), 'the record is still at UniFi')
+
+    // Nothing sticks out, in both views.
+    const wide = []
+    for (const view of ['By place', 'By name']) {
+      await page.getByRole('radio', { name: view }).click()
+      for (const width of [320, 360, 768, 1024, 1280, 1600]) {
+        await page.setViewportSize({ width, height: 900 })
+        const over = await page.locator('#main').evaluate((m) => Math.max(m.scrollWidth - m.clientWidth, ...[...m.querySelectorAll('li, section')].map((x) => x.scrollWidth - x.clientWidth)))
+        if (over > 1) wide.push(`${view} at ${width} px: ${over} px`)
+        if (shots) await page.screenshot({ path: `${shots}/dns-${view === 'By name' ? 'name' : 'place'}-${width}.png` })
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 })
+    check(!wide.length, 'too wide: ' + wide.join(', '))
+  } finally {
+    await cloud?.stop()
+    await unifi.stop()
+  }
+})
+
+step('DNS records: a new website gets its record when it is published', async () => {
+  const unifi = await startUnifi([])
+  const call = (method, path, data) => page.evaluate(async ([method, path, data]) => {
+    const me = await (await fetch('/api/v1/auth/me')).json()
+    const r = await fetch('/api/v1' + path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrf }, body: data && JSON.stringify(data) })
+    return r.status === 204 ? null : r.json()
+  }, [method, path, data])
+  try {
+    const { address, certificate } = await call('POST', '/dns/unifi/look', { address: unifi.address })
+    await call('PUT', '/dns/unifi', { address, apiKey: unifiKey, fingerprint: certificate.fingerprint })
+    await open('/sites/new')
+    await page.getByText('Serve files').click()
+    await page.getByLabel('Domains').fill('recipes.test')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('heading', { name: 'DNS records' }).waitFor()
+    await page.getByLabel('Wabby at home').fill('192.0.2.5')
+    await page.getByText('recipes.test points to 192.0.2.5.').waitFor()
+    if (shots) await page.screenshot({ path: `${shots}/dns-wizard.png`, fullPage: true })
+    await page.getByRole('button', { name: 'Review website' }).click()
+    await page.getByText('recipes.test at UniFi').waitFor()
+    await page.getByRole('button', { name: 'Save as draft' }).click()
+    await page.getByRole('heading', { name: /Recipes/ }).waitFor()
+    check(unifi.records().length === 0, 'the record was made before the website was published')
+    await call('POST', '/config/publish', { comment: 'test' })
+    for (let i = 0; i < 50 && !unifi.records().length; i++) await page.waitForTimeout(100)
+    check(unifi.records()[0]?.domain === 'recipes.test' && unifi.records()[0].ipv4Address === '192.0.2.5', 'the record was not made')
+    // Leave things as they were.
+    const site = (await call('GET', '/sites')).find((s) => s.data.domains.includes('recipes.test'))
+    await call('DELETE', '/sites/' + site.id)
+    await call('POST', '/config/publish', { comment: 'test' })
+    await call('DELETE', '/dns/unifi')
+  } finally {
+    await unifi.stop()
+    await open('/')
+  }
 })
 
 step('sign out', async () => {

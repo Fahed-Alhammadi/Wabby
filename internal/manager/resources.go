@@ -899,6 +899,9 @@ func (m *Manager) usedBy(ctx context.Context, kind, id string) []string {
 				out = append(out, "redirect "+r.Name)
 			}
 		}
+		if m.dnsSettings(ctx).Cloudflare.ProviderID == id {
+			out = append(out, "the page DNS records")
+		}
 	}
 	if kind == kindSite || kind == kindProfile {
 		rules, _ := listRes[IPRuleRes](m, ctx, kindIPRule)

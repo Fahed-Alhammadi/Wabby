@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppWindow, ArrowLeft, ArrowRight, BadgeCheck, Check, CodeXml, FileBadge, FileText, FolderOpen, Globe, KeyRound, Layers, Lock, LockOpen, Pencil, ShieldCheck, Waypoints } from 'lucide-react'
-import { ApiError, del, get, post } from '../api'
+import { AppWindow, ArrowLeft, ArrowRight, BadgeCheck, Check, CodeXml, FileBadge, FileText, FolderOpen, Globe, KeyRound, Layers, Lock, LockOpen, Pencil, ShieldCheck, Signpost, Waypoints } from 'lucide-react'
+import { ApiError, del, get, post, put } from '../api'
 import type { Certificate, FieldError, Pool, Res, Route, Site } from '../api'
+import { SiteRecordFields, noSiteRecords, places, plannedRecords, useDNS } from '../dnsrecords'
 import { RequestPath, siteStops } from '../flow'
-import { invalidateConfig, managedRoot } from '../data'
+import { invalidateConfig, managedRoot, useAuth } from '../data'
 import { clone, cls, siteAddress } from '../lib'
 import { CertFields } from '../certs'
 import { ProfilePicker, RootField, blankPool, blankSite, coveredBy, useLookups } from '../parts'
-import { Button, Choice, Disclosure, FormErrors, FormSection, ListField, Notice, PageHeader, SaveError, Segmented, SelectField, TextField } from '../ui'
+import { Button, Choice, Disclosure, FormErrors, FormSection, ListField, Notice, PageHeader, SaveError, Segmented, SelectField, TextField, errText, useToast } from '../ui'
 
 type Kind = 'static' | 'spa' | 'proxy' | 'php'
 const steps = ['Website', 'HTTPS & access', 'Review'] as const
@@ -24,6 +25,10 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const qc = useQueryClient()
   const about = useQuery({ queryKey: ['about'], queryFn: () => get<{ publicHttpPort?: number; publicHttpsPort?: number }>('/system/about'), staleTime: Infinity })
   const look = useLookups()
+  const toast = useToast()
+  const { isAdmin } = useAuth()
+  const dns = useDNS(isAdmin).data
+  const [records, setRecords] = useState(noSiteRecords)
   const certs = useQuery({ queryKey: ['certificates'], queryFn: () => get<Certificate[]>('/certificates') })
   const [step, setStep] = useState(0)
   const [nameEdited, setNameEdited] = useState(false)
@@ -115,6 +120,9 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
         pool = createdPool = r.id
       }
       const created = await post<Res<Site>>('/sites', { data: finalSite(pool) })
+      const make = plannedRecords(dns, site, records)
+      // The website is saved by now. Its records can also be added later.
+      if (make.length) await put('/dns/website/' + created.id, { records: make }).catch((e) => toast('The website is saved, but not its DNS records: ' + errText(e), 'bad'))
       invalidateConfig(qc)
       navigate(`/sites/${created.id}`, { state: { created: true } })
     } catch (e) {
@@ -139,12 +147,14 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
   const kindName = { static: 'Files', spa: 'Single-page app', proxy: 'Reverse proxy', php: 'PHP' }[kind]
   const kindIcon = { static: FolderOpen, spa: Layers, proxy: AppWindow, php: CodeXml }[kind]
   const address = siteAddress(firstDomain, https === 'on', about.data)
+  const planned = plannedRecords(dns, site, records)
   const connection = https === 'off' ? 'http' : site.certMode
   const review: { icon: typeof Globe; title: string; value: ReactNode; more?: string; step: number }[] = [
     { icon: Globe, title: site.domains.length > 1 ? 'Domains' : 'Domain', value: site.domains.join(', '), more: `Named ${site.name} in the console.`, step: 0 },
     { icon: kindIcon, title: kindName, value: target || 'Not set', more: kind === 'php' ? `PHP runs at ${php.address}.` : healthPath && kind === 'proxy' ? `Health check at ${healthPath}.` : undefined, step: 0 },
     { icon: https === 'on' ? Lock : LockOpen, title: 'Connection', value: certificate || 'HTTP only', more: https === 'on' && site.certMode === 'auto' ? 'Visitors see a warning until the certificate arrives.' : https === 'on' && site.certMode === 'internal' ? 'Browsers warn until the device trusts the Wabby CA.' : https === 'off' ? 'Not encrypted.' : undefined, step: 1 },
     { icon: ShieldCheck, title: 'Protection', value: profile || 'None', more: policy ? `Sign-in: ${policy}.` : 'Open to everyone, without a sign-in.', step: 1 },
+    ...(planned.length ? [{ icon: Signpost, title: 'DNS records', value: planned.map((r) => `${r.name} at ${places[r.place].service}`).join(', '), more: 'Made when you publish the website.', step: 1 }] : []),
   ]
 
   return (
@@ -238,6 +248,7 @@ export default function SiteWizard({ preset }: { preset?: 'proxy' }) {
               <ProfilePicker value={site.profileId} onChange={(v) => patch({ profileId: v })} />
               <SelectField label="Sign-in protection" hint="Asks people to sign in before anything is shown. Policies are kept under Security, Sign-in protection." value={site.accessPolicyId} onChange={(v) => patch({ accessPolicyId: v })} options={look.policyOptions('None: open to everyone')} />
             </FormSection>
+            <SiteRecordFields domains={site.domains} value={records} onChange={setRecords} />
           </div>
         ) : null}
         {step === 2 ? (

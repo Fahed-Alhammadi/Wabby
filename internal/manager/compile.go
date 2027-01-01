@@ -462,6 +462,7 @@ func (m *Manager) publish(ctx context.Context, author, comment string) (*Revisio
 		m.log.Error("cannot forget an address of the console", "error", err.Error())
 	}
 	m.dropOrphanRules(ctx)
+	m.publishRecords(ctx, d)
 	if err := m.reviewAccess(ctx); err != nil {
 		m.log.Error("cannot tell whether the console still has a name of its own", "error", err.Error())
 	}

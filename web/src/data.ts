@@ -111,7 +111,7 @@ export function useLiveUpdates(): { live: boolean; closed: Closed | null } {
     let stopped = false
     const topics: Record<string, string[][]> = {
       config: [['res'], ['config'], ['engine']], engine: [['engine'], ['config']], certificates: [['certificates'], ['engine']],
-      access: [['access']], releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']],
+      access: [['access']], releases: [['files'], ['releases']], backups: [['backups']], job: [['jobs'], ['job']], notification: [['notifications']], events: [['events'], ['insights']], iplists: [['iplists']], visitors: [['visitors']], dns: [['dns']],
     }
     const look = (why: Closed) => {
       addressClosed().then((gone) => {

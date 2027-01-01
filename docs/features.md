@@ -12,6 +12,7 @@ The full list. The [README](../README.md#features) has the short version, and th
 - Website defaults under Settings: the HTTP to HTTPS redirect, HSTS and the error page are set once, and a website can make its own choice
 - Upstream pools with load balancing (in turn, weighted, least busy, by visitor), health checks, backup servers and sticky sessions
 - Apps below a path: an upstream address may contain one (`http://app:3000/base`), and a route can remove its own path before passing on ([guide](guides/apps.md#an-app-below-a-path))
+- DNS records of your home network (UniFi Network 10.1 or newer) and your domains (Cloudflare) on one page: see what is missing, add a name in both places at once, change, switch off or delete it. A new website can get its records when you publish it ([guide](guides/dns-records.md))
 - PHP through FastCGI, with a limit you set for the space that uploads may take on the server
 - Redirects, and raw TCP / UDP forwarding with TLS passthrough by server name
 - Edit, upload and delete a website's files in the browser, live at once

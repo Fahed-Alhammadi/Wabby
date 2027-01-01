@@ -49,6 +49,13 @@ for f in CHANGELOG.md LICENSE NOTICE legal.go Makefile docker/Dockerfile docker/
   paths "$ALL" README.md "$f"
 done
 
+# --- "CI passed" looks at every other job: one it does not know could fail and still be merged
+CI="$(dirname "$PLAN")/../.github/workflows/ci.yaml"
+jobs="$(sed -n '/^jobs:/,$s/^  \([a-z][a-z_-]*\):$/\1/p' "$CI" | grep -vx passed | sort | xargs)"
+needs="$(sed -n '/^  passed:/,$s/^    needs: \[\(.*\)\]$/\1/p' "$CI" | tr -d ' ' | tr , '\n' | sort | xargs)"
+[ -n "$needs" ] || { echo "FAIL  the needs of \"CI passed\" not found" >&2; failed=1; }
+expect '"CI passed" needs every other job' "$jobs" "$needs"
+
 # --- what a change is compared with
 mkdir "$WORK/bin" "$WORK/repo"
 # The fake gh: FAKE_RUNS (runs of main), FAKE_PULLS (runs of pull requests, "ID COMMIT") and FAKE_JOBS

@@ -228,6 +228,21 @@ export type CustomRule = {
   action: 'allow' | 'block' | 'log' | 'redirect'; status?: number; redirectTo?: string; redirectCode?: number
 }
 export type ProxyGroup = { name: string; ranges: string[]; lists?: string[]; header: string }
+export type DNSPlace = 'home' | 'internet'
+/** One record of UniFi (home) or Cloudflare (internet). `locked` says why Wabby only shows it. */
+export type DNSRecord = {
+  place: DNSPlace; id: string; zone?: string; type: string; name: string; value: string; ttl: number; priority: number; weight: number; port: number
+  proxied: boolean; comment?: string; enabled: boolean; locked?: string
+}
+export type UnifiSite = { id: string; name: string }
+export type DNSPlaceState = {
+  connected: boolean; error?: string; code?: string
+  address?: string; site?: string; siteId?: string; version?: string; fingerprint?: string
+  providerId?: string; zones?: { id: string; name: string }[]
+}
+export type DNSOverview = {
+  home: DNSPlaceState; internet: DNSPlaceState; records: DNSRecord[]; names: { name: string; kind: 'site' | 'redirect' | 'console' }[]; trustsCloudflare: boolean
+}
 export type DNSProvider = { name: string; type: string; token: string; tokenSet?: boolean; credentials?: Record<string, string | boolean> }
 export type DNSField = { key: string; label: string; secret: boolean; optional: boolean; hint?: string; placeholder?: string }
 export type DNSProviderType = { id: string; label: string; note?: string; fields: DNSField[] }

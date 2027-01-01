@@ -8,6 +8,7 @@
 | add a website, get a certificate, use the command line | [Everyday use](guides/using-wabby.md) |
 | put Nextcloud, Home Assistant, Jellyfin, Gitea, Grafana or another app behind it | [App guides](guides/apps.md) |
 | have one sign-in for all my apps | [One sign-in for all your apps](guides/sign-in-page.md) |
+| change the DNS records of my home network and my domains | [DNS records](guides/dns-records.md) |
 | run it behind Cloudflare or another CDN | [Behind a CDN](guides/behind-a-cdn.md) |
 | know everything it can do | [All features](features.md) |
 | know what was tested, and what was not | [Implementation status](IMPLEMENTATION_STATUS.md) |

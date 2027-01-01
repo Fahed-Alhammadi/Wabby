@@ -23,6 +23,7 @@ const Streams = lazy(() => import('./pages/Streams'))
 const Files = lazy(() => import('./pages/Files'))
 const Certificates = lazy(() => import('./pages/Certificates'))
 const DNSProviders = lazy(() => import('./pages/DNSProviders'))
+const DNSRecords = lazy(() => import('./pages/DNSRecords'))
 const InternalCA = lazy(() => import('./pages/InternalCA'))
 const Security = lazy(() => import('./pages/Security'))
 const Profiles = lazy(() => import('./pages/Profiles'))
@@ -145,6 +146,7 @@ function App() {
           <Route path="/deployments" element={<Navigate to="/files" replace />} />
           <Route path="/certificates" element={page(<Certificates />)} />
           <Route path="/certificates/account" element={page(<LetsEncryptAccount />)} />
+          <Route path="/dns-records" element={page(<DNSRecords />)} />
           <Route path="/dns" element={page(<DNSProviders />)} />
           <Route path="/ca" element={page(<InternalCA />)} />
           <Route path="/security" element={page(<Security />)} />

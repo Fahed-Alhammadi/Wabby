@@ -12,6 +12,7 @@ func (m *Manager) buildRoutes() {
 	m.customRuleRoutes()
 	m.configRoutes()
 	m.certRoutes()
+	m.dnsRoutes()
 	m.insightRoutes()
 	m.topRoutes()
 	m.cacheRoutes()

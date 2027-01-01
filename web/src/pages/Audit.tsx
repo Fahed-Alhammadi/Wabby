@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArchiveRestore, ArrowLeftRight, Ban, Bell, ClipboardList, CloudCog, CornerUpRight, Download, Eraser, FolderOpen, GitBranch, Globe, History, KeyRound, Layers,
-  ListChecks, Lock, LogIn, Server, Settings2, ShieldCheck, SlidersHorizontal, UserRoundCheck, Users,
+  ListChecks, Lock, LogIn, Server, Settings2, ShieldCheck, SlidersHorizontal, UserRoundCheck, Users, Signpost,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { get, qs } from '../api'
@@ -78,7 +78,8 @@ const areas = [
   ['config,import', 'Publishing and import'],
   ['site,redirect,stream,cache', 'Websites, redirects, TCP / UDP'],
   ['pool', 'Upstreams'],
-  ['certificate,dnsProvider', 'Certificates and DNS'],
+  ['certificate,dnsProvider', 'Certificates and DNS providers'],
+  ['dns', 'DNS records'],
   ['profile,accessPolicy,ipRule,ban', 'Protection'],
   ['file,release,deploy', 'Files, versions and Git deploy'],
   ['backup', 'Backups'],
@@ -90,7 +91,7 @@ const areas = [
 // What an entry is about, by the part of its action before the dot. The icons are those of the menu.
 const looks: Record<string, [LucideIcon, Tone]> = {
   auth: [LogIn, 'cyan'], config: [History, 'indigo'], import: [History, 'indigo'], site: [Globe, 'cyan'], redirect: [CornerUpRight, 'amber'], stream: [ArrowLeftRight, 'purple'], cache: [Eraser, 'slate'],
-  pool: [Server, 'purple'], certificate: [Lock, 'green'], dnsProvider: [CloudCog, 'green'], profile: [SlidersHorizontal, 'red'], accessPolicy: [ShieldCheck, 'red'], ipRule: [Ban, 'red'], ban: [Ban, 'red'],
+  pool: [Server, 'purple'], certificate: [Lock, 'green'], dnsProvider: [CloudCog, 'green'], dns: [Signpost, 'purple'], profile: [SlidersHorizontal, 'red'], accessPolicy: [ShieldCheck, 'red'], ipRule: [Ban, 'red'], ban: [Ban, 'red'],
   iplist: [ListChecks, 'red'], file: [FolderOpen, 'teal'], release: [Layers, 'teal'], deploy: [GitBranch, 'teal'], backup: [ArchiveRestore, 'indigo'], user: [Users, 'purple'], token: [KeyRound, 'amber'],
   visitor: [UserRoundCheck, 'cyan'], settings: [Settings2, 'slate'], channel: [Bell, 'orange'],
 }

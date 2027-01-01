@@ -204,4 +204,6 @@ Since 31 December 2026 `ci.yaml` is the one workflow from a push to the publishe
 
 Since 1 January 2027 a merged pull request is not tested a second time on `main` when its run passed with the same tested files. Run on GitHub that day with the pull request that brought it: all jobs ran there, and after the merge none ran again. That texts or the website may change on `main` in between, and that a change of code in between is tested, is covered by `scripts/ci-plan-test.sh` and was not run on GitHub.
 
+Every pull request starts `ci.yaml` and gets one answer, the job "CI passed". It fails when a job failed or was cancelled. Seen on GitHub on 1 January 2027: the answer after a run of all jobs. A failed or cancelled job was not tried there.
+
 A later CI run found a data race: a request finishing during shutdown could log after the access logger was closed. Fixed, with `TestAccessLoggerLogAfterClose`.

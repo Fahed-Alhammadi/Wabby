@@ -35,7 +35,8 @@ make web-test   # the console in a real browser (needs Google Chrome)
 make image && make smoke   # the container: a new installation, an update and a restore
 ```
 
-GitHub runs the same checks on every pull request.
+GitHub runs the checks your change needs on every pull request. Every change to `main` comes in this way, and it is merged only when
+the check `CI passed` is green.
 
 ## What a good pull request looks like
 
